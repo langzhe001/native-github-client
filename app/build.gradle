@@ -1,0 +1,61 @@
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+}
+
+android {
+    namespace 'com.prism.githubclient'
+    // 定稿 compile/target 36；本地无 36 平台时可用 -PsdkOverride=34 编译检查
+    compileSdk (findProperty('sdkOverride') ?: '36') as int
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = '17' }
+
+    defaultConfig {
+        applicationId "com.prism.githubclient"
+        minSdk 31
+        targetSdk (findProperty('sdkOverride') ?: '36') as int
+        versionCode 1
+        versionName "0.1.0"
+        buildConfigField "String", "OAUTH_CLIENT_ID", "\"${findProperty('oauthClientId') ?: ''}\""
+    }
+
+    // 独立签名钥匙：云端由 Environment Secrets 解码传入，本地无钥匙不签 release
+    signingConfigs {
+        release {
+            def ksFile = System.getenv('KEYSTORE_FILE')
+            if (ksFile) {
+                storeFile file(ksFile)
+                storePassword System.getenv('KEYSTORE_PASSWORD')
+                keyAlias System.getenv('KEY_ALIAS')
+                keyPassword System.getenv('KEY_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            debuggable false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (System.getenv('KEYSTORE_FILE')) {
+                signingConfig signingConfigs.release
+            }
+        }
+        debug { minifyEnabled false }
+    }
+
+    buildFeatures { buildConfig true }
+
+    packaging {
+        resources { excludes += ['/META-INF/{AL2.0,LGPL2.1}'] }
+    }
+}
+
+// 零第三方运行时依赖：只用 Android 框架与 Kotlin 标准库（插件自带）
+dependencies {
+}

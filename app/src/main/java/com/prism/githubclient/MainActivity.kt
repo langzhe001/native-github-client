@@ -1,0 +1,649 @@
+package com.prism.githubclient
+
+import android.app.Activity
+import android.content.Intent
+import android.graphics.Color
+import android.net.Uri
+import android.os.Bundle
+import android.text.InputType
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
+import android.widget.Button
+import android.widget.EditText
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import com.prism.githubclient.api.GithubApi
+import com.prism.githubclient.api.Issue
+import com.prism.githubclient.api.Repo
+import com.prism.githubclient.auth.DeviceFlow
+import com.prism.githubclient.auth.TokenStore
+import com.prism.githubclient.core.Markdown
+import com.prism.githubclient.net.ApiException
+import com.prism.githubclient.net.GithubHttp
+import com.prism.githubclient.ui.Palette
+import com.prism.githubclient.ui.card
+import com.prism.githubclient.ui.dp
+import com.prism.githubclient.ui.palette
+import com.prism.githubclient.ui.rounded
+import com.prism.githubclient.ui.scrollColumn
+import com.prism.githubclient.ui.spacer
+import com.prism.githubclient.ui.textView
+import java.util.concurrent.atomic.AtomicBoolean
+
+class MainActivity : Activity() {
+    private lateinit var p: Palette
+    private lateinit var tokenStore: TokenStore
+    private var token: String? = null
+    private var tokenKind: String = "pat"
+    private lateinit var http: GithubHttp
+    private lateinit var api: GithubApi
+    private val navStack = mutableListOf<Pair<String, () -> View>>()
+    private var tab = 0
+    private val polling = AtomicBoolean(false)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        p = palette()
+        tokenStore = TokenStore(this)
+        tokenStore.load()?.let { (kind, tok) -> tokenKind = kind; token = tok }
+        http = GithubHttp(tokenProvider = { token })
+        api = GithubApi(http)
+        if (token == null) showLogin() else showShell()
+    }
+
+    override fun onDestroy() {
+        polling.set(false)
+        super.onDestroy()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (navStack.size > 1) {
+            navStack.removeAt(navStack.lastIndex)
+            renderTop()
+        } else super.onBackPressed()
+    }
+
+    // ---------- 壳与导航 ----------
+    private fun showShell() {
+        window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        navStack.clear()
+        push(tabTitle(tab)) { tabView(tab) }
+    }
+
+    private fun tabTitle(t: Int) = when (t) { 0 -> "我的仓库"; 1 -> "搜索"; else -> "我的" }
+
+    private fun push(title: String, builder: () -> View) {
+        navStack.add(title to builder)
+        renderTop()
+    }
+
+    private fun renderTop() {
+        val (title, builder) = navStack.last()
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(p.bg)
+        }
+        // 顶栏
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), dp(10), dp(16), dp(6))
+        }
+        if (navStack.size > 1) {
+            val back = ImageView(this).apply {
+                setImageResource(R.drawable.ic_back)
+                setColorFilter(p.accent)
+                setPadding(dp(8), dp(8), dp(8), dp(8))
+                setOnClickListener { onBackPressed() }
+            }
+            bar.addView(back)
+        }
+        bar.addView(textView(title, 22f, p.text, bold = true).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        root.addView(bar)
+        val content = builder()
+        root.addView(content, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
+        ))
+        // 底栏（仅根层显示）
+        if (navStack.size == 1) root.addView(bottomBar())
+        setContentView(root)
+    }
+
+    private fun bottomBar(): View {
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor(p.surface)
+            setPadding(0, dp(6), 0, dp(10))
+        }
+        val items = listOf(
+            Triple(R.drawable.ic_repo, "仓库", 0),
+            Triple(R.drawable.ic_search, "搜索", 1),
+            Triple(R.drawable.ic_person, "我的", 2),
+        )
+        for ((icon, label, idx) in items) {
+            val cell = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                setOnClickListener {
+                    if (tab != idx) {
+                        tab = idx
+                        navStack.clear()
+                        push(tabTitle(tab)) { tabView(tab) }
+                    }
+                }
+            }
+            cell.addView(ImageView(this).apply {
+                setImageResource(icon)
+                setColorFilter(if (tab == idx) p.accent else p.textDim)
+            })
+            cell.addView(textView(label, 12f, if (tab == idx) p.accent else p.textDim))
+            bar.addView(cell)
+        }
+        return bar
+    }
+
+    private fun tabView(t: Int): View = when (t) {
+        0 -> repoListView()
+        1 -> searchView()
+        else -> meView()
+    }
+
+    // ---------- 通用 ----------
+    private fun async(
+        container: LinearLayout,
+        work: () -> View,
+    ) {
+        container.addView(textView("加载中…", 15f, p.textDim))
+        Thread {
+            try {
+                val v = work()
+                runOnUiThread {
+                    container.removeAllViews()
+                    container.addView(v)
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    container.removeAllViews()
+                    val msg = when {
+                        e is ApiException && e.status == 401 -> "登录已失效，请重新登录"
+                        e is ApiException && e.rateLimited -> "触发 GitHub 限流，请稍后再试"
+                        else -> e.message ?: "请求失败"
+                    }
+                    container.addView(card(p).apply {
+                        addView(textView(msg, 15f, p.danger))
+                    })
+                }
+            }
+        }.start()
+    }
+
+    private fun primaryButton(label: String, onClick: () -> Unit): Button = Button(this).apply {
+        text = label
+        setTextColor(Color.WHITE)
+        background = rounded(p.accent, 12)
+        setPadding(dp(16), dp(12), dp(16), dp(12))
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(10) }
+        setOnClickListener { onClick() }
+    }
+
+    private fun ghostButton(label: String, onClick: () -> Unit): Button = Button(this).apply {
+        text = label
+        setTextColor(p.accent)
+        background = rounded(p.surfaceMuted, 12, p.border)
+        setPadding(dp(16), dp(12), dp(16), dp(12))
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(10) }
+        setOnClickListener { onClick() }
+    }
+
+    private fun repoCard(repo: Repo): View = card(p).apply {
+        addView(textView(repo.fullName, 16f, p.text, bold = true))
+        if (!repo.description.isNullOrBlank()) {
+            addView(textView(repo.description, 14f, p.textDim))
+        }
+        val meta = listOfNotNull(
+            if (repo.private) "私有" else "公开",
+            repo.language,
+            "★ ${repo.stars}",
+            "⑂ ${repo.forks}",
+        ).joinToString("  ·  ")
+        addView(spacer(4))
+        addView(textView(meta, 13f, p.textDim))
+        setOnClickListener { push(repo.fullName) { repoDetailView(repo) } }
+    }
+
+    // ---------- 登录 ----------
+    private fun showLogin() {
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        val (scroll, col) = scrollColumn(p)
+        col.addView(textView("GitHub 客户端", 28f, p.text, bold = true))
+        col.addView(textView("原生客户端 · 只连 GitHub 官方域名 · 无遥测无代理", 14f, p.textDim))
+        col.addView(spacer(16))
+
+        val status = textView("", 14f, p.textDim)
+        // 设备码
+        col.addView(card(p).apply {
+            addView(textView("设备码登录（推荐便利档）", 16f, p.text, bold = true))
+            addView(textView(
+                "标准档权限 repo + workflow，不申请删仓与组织管理。点击后在浏览器输入一次性码确认，本应用不接触密码。",
+                14f, p.textDim,
+            ))
+            addView(spacer(8))
+            addView(primaryButton("获取设备码并登录") { startDeviceFlow(status) })
+        })
+        // PAT
+        val patInput = EditText(this).apply {
+            hint = "粘贴 fine-grained PAT"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setTextColor(p.text)
+            setHintTextColor(p.textDim)
+            background = rounded(p.surfaceMuted, 12, p.border)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+        }
+        col.addView(card(p).apply {
+            addView(textView("PAT 登录（主推收窄档）", 16f, p.text, bold = true))
+            addView(textView(
+                "推荐 fine-grained PAT：只选需要的仓库并设过期；权限 Metadata 只读，Contents/Actions/Secrets/Variables/Administration/Issues/Pull requests/Workflows 写。粘贴后请清空剪贴板。",
+                14f, p.textDim,
+            ))
+            addView(spacer(8))
+            addView(patInput)
+            addView(spacer(8))
+            addView(primaryButton("用 PAT 登录") {
+                val tok = patInput.text.toString().trim()
+                if (tok.isEmpty()) { status.text = "请先粘贴 PAT"; return@primaryButton }
+                patInput.setText("")
+                verifyAndSave(tok, "pat", status)
+            })
+        })
+        col.addView(status)
+        col.addView(textView(
+            "防钓鱼：设备码只在 github.com 官方页面输入；任何让你把码或 Token 发给他人/第三方网站的都是诈骗。",
+            13f, p.danger,
+        ))
+        setContentView(scroll)
+    }
+
+    private fun startDeviceFlow(status: TextView) {
+        val clientId = BuildConfig.OAUTH_CLIENT_ID
+        if (clientId.isBlank() || clientId.startsWith("REPLACE")) {
+            status.text = "尚未配置 OAuth App client_id：请先在 GitHub 建 OAuth App（开设备流），把 client_id 填入构建配置；或先用 PAT 登录。"
+            return
+        }
+        status.text = "正在获取设备码…"
+        Thread {
+            try {
+                val dc = DeviceFlow.requestCode(http, clientId, DeviceFlow.ScopeTier.STANDARD)
+                runOnUiThread {
+                    status.text = "一次性码：${dc.userCode}\n已打开浏览器，请在官方页面输入确认（${dc.expiresInSec / 60} 分钟内有效）"
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(dc.verificationUri)))
+                }
+                polling.set(true)
+                var interval = dc.intervalSec
+                val deadline = System.currentTimeMillis() + dc.expiresInSec * 1000
+                while (polling.get() && System.currentTimeMillis() < deadline) {
+                    Thread.sleep(interval * 1000)
+                    when (val r = DeviceFlow.poll(http, clientId, dc.deviceCode)) {
+                        is DeviceFlow.PollResult.Success -> {
+                            polling.set(false)
+                            runOnUiThread { verifyAndSave(r.token, "device", status) }
+                            return@Thread
+                        }
+                        is DeviceFlow.PollResult.Pending -> Unit
+                        is DeviceFlow.PollResult.SlowDown -> interval = r.intervalSec
+                        is DeviceFlow.PollResult.Failed -> {
+                            polling.set(false)
+                            runOnUiThread { status.text = r.message }
+                            return@Thread
+                        }
+                    }
+                }
+                runOnUiThread { status.text = "设备码已过期，请重新获取" }
+            } catch (e: Exception) {
+                runOnUiThread { status.text = e.message ?: "获取设备码失败" }
+            }
+        }.start()
+    }
+
+    private fun verifyAndSave(tok: String, kind: String, status: TextView) {
+        status.text = "正在验证…"
+        val old = token
+        token = tok
+        Thread {
+            try {
+                val me = api.me()
+                tokenStore.save(tok, kind)
+                tokenKind = kind
+                runOnUiThread {
+                    status.text = "已登录 @${me.login}"
+                    showShell()
+                }
+            } catch (e: Exception) {
+                token = old
+                runOnUiThread { status.text = "验证失败：${e.message}" }
+            }
+        }.start()
+    }
+
+    // ---------- 仓库列表 / 搜索 / 我的 ----------
+    private fun repoListView(): View {
+        val (scroll, col) = scrollColumn(p)
+        async(col) {
+            val page = api.myRepos()
+            val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            if (page.items.isEmpty()) inner.addView(textView("暂无仓库", 15f, p.textDim))
+            page.items.forEach { inner.addView(repoCard(it)) }
+            inner
+        }
+        return scroll
+    }
+
+    private fun searchView(): View {
+        val (scroll, col) = scrollColumn(p)
+        val input = EditText(this).apply {
+            hint = "搜索公开仓库，如 kotlin android"
+            setTextColor(p.text); setHintTextColor(p.textDim)
+            background = rounded(p.surface, 12, p.border)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+        }
+        col.addView(input)
+        col.addView(spacer(8))
+        val results = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(primaryButton("搜索") {
+            val q = input.text.toString().trim()
+            if (q.isEmpty()) return@primaryButton
+            results.removeAllViews()
+            async(results) {
+                val page = api.searchRepos(q)
+                val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                if (page.items.isEmpty()) inner.addView(textView("无结果", 15f, p.textDim))
+                page.items.forEach { inner.addView(repoCard(it)) }
+                inner
+            }
+        })
+        col.addView(results)
+        return scroll
+    }
+
+    private fun meView(): View {
+        val (scroll, col) = scrollColumn(p)
+        val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(holder)
+        async(holder) {
+            val me = api.me()
+            val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            inner.addView(card(p).apply {
+                addView(textView("@${me.login}", 20f, p.text, bold = true))
+                if (!me.name.isNullOrBlank()) addView(textView(me.name, 15f, p.textDim))
+                addView(textView("登录方式：${if (tokenKind == "device") "设备码（标准档）" else "PAT"}", 14f, p.textDim))
+                addView(textView("外连：仅 GitHub 官方域名 + 下载窄例外", 14f, p.textDim))
+            })
+            inner.addView(card(p).apply {
+                addView(textView("设置", 16f, p.text, bold = true))
+                addView(textView("主题跟随系统 · 权限只留联网 · 无遥测 · 无自填代理", 14f, p.textDim))
+            })
+            inner.addView(ghostButton("退出登录") {
+                token = null
+                tokenStore.clear()
+                navStack.clear()
+                showLogin()
+            })
+            inner.addView(textView(
+                "退出只删本机令牌；彻底撤销请到 github.com 设置里撤销授权/PAT（应用内无法撤销）。",
+                13f, p.textDim,
+            ))
+            inner
+        }
+        return scroll
+    }
+
+    // ---------- 仓库详情 ----------
+    private fun repoDetailView(repo: Repo): View {
+        val (scroll, col) = scrollColumn(p)
+        col.addView(card(p).apply {
+            if (!repo.description.isNullOrBlank()) addView(textView(repo.description, 15f, p.text))
+            addView(textView(
+                "${if (repo.private) "私有" else "公开"} · 默认分支 ${repo.defaultBranch} · ★ ${repo.stars} · ⑂ ${repo.forks}",
+                14f, p.textDim,
+            ))
+            if (repo.topics.isNotEmpty()) addView(textView(repo.topics.joinToString("  ") { "#$it" }, 13f, p.accent))
+        })
+        val sections = listOf(
+            "文件" to { push("文件") { fileTreeView(repo, "") } },
+            "Issue / PR" to { push("Issue / PR") { issueListView(repo) } },
+            "Actions" to { push("Actions") { actionsView(repo) } },
+            "Releases" to { push("Releases") { releasesView(repo) } },
+        )
+        for ((label, action) in sections) col.addView(ghostButton(label, action))
+        val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(holder)
+        async(holder) {
+            val readme = api.readme(repo.owner, repo.name)
+            val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            if (readme != null) {
+                inner.addView(textView("README", 16f, p.text, bold = true))
+                inner.addView(spacer(6))
+                inner.addView(markdownView(readme))
+            }
+            inner
+        }
+        return scroll
+    }
+
+    private fun fileTreeView(repo: Repo, path: String): View {
+        val (scroll, col) = scrollColumn(p)
+        if (path.isNotEmpty()) col.addView(textView(path, 14f, p.textDim, mono = true))
+        val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(holder)
+        async(holder) {
+            val items = api.contents(repo.owner, repo.name, path, repo.defaultBranch)
+            val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            if (items.isEmpty()) inner.addView(textView("空目录", 15f, p.textDim))
+            for (item in items) {
+                inner.addView(card(p).apply {
+                    val row = LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                    }
+                    row.addView(ImageView(this@MainActivity).apply {
+                        setImageResource(if (item.type == "dir") R.drawable.ic_folder else R.drawable.ic_file)
+                        setColorFilter(if (item.type == "dir") p.accent else p.textDim)
+                    })
+                    row.addView(textView("  ${item.name}", 15f, p.text).apply {
+                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    })
+                    if (item.type == "file") row.addView(textView("${item.size} B", 12f, p.textDim))
+                    addView(row)
+                    setOnClickListener {
+                        if (item.type == "dir") push(item.name) { fileTreeView(repo, item.path) }
+                        else push(item.name) { fileView(repo, item.path) }
+                    }
+                })
+            }
+            inner
+        }
+        return scroll
+    }
+
+    private fun fileView(repo: Repo, path: String): View {
+        val (scroll, col) = scrollColumn(p)
+        val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(holder)
+        async(holder) {
+            val text = api.fileText(repo.owner, repo.name, path, repo.defaultBranch)
+            if (path.endsWith(".md", true)) markdownView(text)
+            else card(p).apply {
+                addView(textView(text, 13f, p.text, mono = true))
+            }
+        }
+        return scroll
+    }
+
+    private fun markdownView(md: String): View {
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        for (block in Markdown.parse(md)) {
+            when (block) {
+                is Markdown.Block.Heading -> col.addView(
+                    textView(block.text, when (block.level) { 1 -> 24f; 2 -> 20f; else -> 17f }, p.text, bold = true)
+                )
+                is Markdown.Block.Para -> col.addView(textView(block.text, 15f, p.text))
+                is Markdown.Block.Code -> col.addView(card(p).apply {
+                    addView(textView(block.text, 13f, p.text, mono = true))
+                })
+                is Markdown.Block.Quote -> col.addView(textView("│ ${block.text}", 15f, p.textDim))
+                is Markdown.Block.ListItem -> col.addView(
+                    textView("${if (block.ordered) "·" else "•"} ${block.text}", 15f, p.text)
+                )
+                is Markdown.Block.Image -> col.addView(textView(
+                    if (block.allowed) "[图片: ${block.alt}]" else "[外链图片已拦截: ${block.alt.ifEmpty { block.url }}]",
+                    13f, p.textDim,
+                ))
+                Markdown.Block.Rule -> col.addView(spacer(8))
+            }
+            col.addView(spacer(6))
+        }
+        return col
+    }
+
+    // ---------- Issue/PR ----------
+    private fun issueListView(repo: Repo): View {
+        val (scroll, col) = scrollColumn(p)
+        val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(holder)
+        async(holder) {
+            val items = api.issues(repo.owner, repo.name)
+            val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            if (items.isEmpty()) inner.addView(textView("暂无开放 Issue/PR", 15f, p.textDim))
+            for (issue in items) {
+                inner.addView(card(p).apply {
+                    addView(textView(
+                        "${if (issue.isPullRequest) "PR" else "Issue"} #${issue.number}  ${issue.title}",
+                        15f, p.text, bold = true,
+                    ))
+                    addView(textView("@${issue.author} · ${issue.state} · 评论 ${issue.comments}", 13f, p.textDim))
+                    setOnClickListener { push("#${issue.number}") { issueDetailView(repo, issue) } }
+                })
+            }
+            inner
+        }
+        return scroll
+    }
+
+    private fun issueDetailView(repo: Repo, issue: Issue): View {
+        val (scroll, col) = scrollColumn(p)
+        col.addView(textView(issue.title, 20f, p.text, bold = true))
+        col.addView(textView("@${issue.author} · ${issue.state}", 14f, p.textDim))
+        col.addView(spacer(8))
+        if (!issue.body.isNullOrBlank()) col.addView(markdownView(issue.body))
+        val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(holder)
+        fun loadComments() {
+            holder.removeAllViews()
+            async(holder) {
+                val comments = api.issueComments(repo.owner, repo.name, issue.number)
+                val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                inner.addView(textView("评论 ${comments.size}", 16f, p.text, bold = true))
+                for (c in comments) {
+                    inner.addView(card(p).apply {
+                        addView(textView("@${c.author}", 14f, p.text, bold = true))
+                        if (!c.body.isNullOrBlank()) addView(markdownView(c.body))
+                    })
+                }
+                inner
+            }
+        }
+        loadComments()
+        val input = EditText(this).apply {
+            hint = "写评论…"
+            setTextColor(p.text); setHintTextColor(p.textDim)
+            background = rounded(p.surface, 12, p.border)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            minLines = 2
+        }
+        col.addView(spacer(8))
+        col.addView(input)
+        col.addView(spacer(8))
+        col.addView(primaryButton("发表评论") {
+            val body = input.text.toString().trim()
+            if (body.isEmpty()) return@primaryButton
+            input.setText("")
+            Thread {
+                try {
+                    api.addComment(repo.owner, repo.name, issue.number, body)
+                    runOnUiThread { loadComments() }
+                } catch (e: Exception) {
+                    runOnUiThread { input.hint = "发表失败：${e.message}" }
+                }
+            }.start()
+        })
+        col.addView(ghostButton(if (issue.state == "open") "关闭此 Issue/PR" else "重新打开") {
+            Thread {
+                try {
+                    api.setIssueState(repo.owner, repo.name, issue.number, issue.state != "open")
+                    runOnUiThread { onBackPressed() }
+                } catch (_: Exception) { }
+            }.start()
+        })
+        return scroll
+    }
+
+
+    // ---------- Actions / Releases ----------
+    private fun actionsView(repo: Repo): View {
+        val (scroll, col) = scrollColumn(p)
+        val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(holder)
+        async(holder) {
+            val runs = api.workflowRuns(repo.owner, repo.name)
+            val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            if (runs.isEmpty()) inner.addView(textView("暂无运行记录", 15f, p.textDim))
+            for (run in runs) {
+                inner.addView(card(p).apply {
+                    addView(textView(run.name, 15f, p.text, bold = true))
+                    val state = run.conclusion ?: run.status
+                    addView(textView(
+                        "$state · ${run.branch ?: ""} · ${run.event ?: ""} · ${run.createdAt ?: ""}",
+                        13f, if (state == "success") p.success else if (state == "failure") p.danger else p.textDim,
+                    ))
+                })
+            }
+            inner
+        }
+        return scroll
+    }
+
+    private fun releasesView(repo: Repo): View {
+        val (scroll, col) = scrollColumn(p)
+        val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(holder)
+        async(holder) {
+            val releases = api.releases(repo.owner, repo.name)
+            val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            if (releases.isEmpty()) inner.addView(textView("暂无 Release", 15f, p.textDim))
+            for (rel in releases) {
+                inner.addView(card(p).apply {
+                    addView(textView(rel.name?.takeIf { it.isNotBlank() } ?: rel.tag, 16f, p.text, bold = true))
+                    addView(textView(
+                        "${rel.tag}${if (rel.prerelease) " · 预发布" else ""}${if (rel.draft) " · 草稿" else ""} · ${rel.publishedAt ?: ""}",
+                        13f, p.textDim,
+                    ))
+                    for (asset in rel.assets) {
+                        addView(textView("附件 ${asset.name}（${asset.size / 1024}KB，下载 ${asset.downloadCount}）", 13f, p.textDim))
+                    }
+                    if (!rel.body.isNullOrBlank()) addView(markdownView(rel.body))
+                })
+            }
+            inner
+        }
+        return scroll
+    }
+}

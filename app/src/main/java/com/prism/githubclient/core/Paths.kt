@@ -1,0 +1,69 @@
+package com.prism.githubclient.core
+
+/** 仓库内路径校验：防穿越、绝对路径、控制字符；workflow 路径单独标记红色确认。 */
+object Paths {
+    sealed class Result {
+        data class Ok(val normalized: String, val isWorkflow: Boolean, val sensitiveName: Boolean) : Result()
+        data class Bad(val reason: String) : Result()
+    }
+
+    private val SENSITIVE_NAMES = setOf(
+        ".env", "id_rsa", "id_ed25519", "credentials", "credentials.json",
+        "keystore", "release.keystore", ".keystore", "secrets.json",
+    )
+    private val SENSITIVE_SUFFIX = listOf(".pem", ".key", ".p12", ".jks", ".keystore", ".pfx")
+
+    fun validateRepoPath(raw: String): Result {
+        if (raw.isEmpty()) return Result.Bad("路径为空")
+        if (raw.any { it.code < 0x20 || it.code == 0x7f }) return Result.Bad("路径含控制字符")
+        if (raw.contains('\\')) return Result.Bad("路径不许反斜杠")
+        val trimmed = raw.trim()
+        if (trimmed.startsWith("/")) return Result.Bad("不许绝对路径")
+        val segments = trimmed.split('/')
+        val out = mutableListOf<String>()
+        for (seg in segments) {
+            when {
+                seg.isEmpty() || seg == "." -> return Result.Bad("路径含空段或 . 段")
+                seg == ".." -> return Result.Bad("路径含 .. 穿越段")
+                seg.endsWith(".git") && out.isEmpty() -> return Result.Bad("不许写入 .git")
+                else -> out.add(seg)
+            }
+        }
+        if (out.isEmpty()) return Result.Bad("路径为空")
+        val normalized = out.joinToString("/")
+        val isWorkflow = normalized.startsWith(".github/workflows/") &&
+            (normalized.endsWith(".yml") || normalized.endsWith(".yaml"))
+        val base = out.last().lowercase()
+        val sensitive = base in SENSITIVE_NAMES || SENSITIVE_SUFFIX.any { base.endsWith(it) } ||
+            base.startsWith(".env.")
+        return Result.Ok(normalized, isWorkflow, sensitive)
+    }
+
+    /** 下载落盘文件名净化：只取 basename，剥路径与危险字符。 */
+    fun safeFileName(raw: String): String {
+        val base = raw.substringAfterLast('/').substringAfterLast('\\').trim()
+        val cleaned = base.map { c ->
+            if (c.code < 0x20 || c in "<>:\"|?*") '_' else c
+        }.joinToString("")
+        return when {
+            cleaned.isEmpty() || cleaned == "." || cleaned == ".." -> "download.bin"
+            cleaned.startsWith(".") -> "_" + cleaned
+            else -> cleaned.take(200)
+        }
+    }
+
+    /** Zip 条目解压目标校验（zip-slip）：规范化后必须仍在目标目录内。 */
+    fun isInsideDir(dirCanonical: String, entryName: String): Boolean {
+        if (entryName.startsWith("/") || entryName.contains('\\')) return false
+        val parts = mutableListOf<String>()
+        for (seg in entryName.split('/')) {
+            when (seg) {
+                "", "." -> Unit
+                ".." -> if (parts.isEmpty()) return false else parts.removeAt(parts.lastIndex)
+                else -> parts.add(seg)
+            }
+        }
+        val target = dirCanonical.trimEnd('/') + "/" + parts.joinToString("/")
+        return target.startsWith(dirCanonical.trimEnd('/') + "/")
+    }
+}
