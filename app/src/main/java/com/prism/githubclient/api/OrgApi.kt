@@ -553,3 +553,43 @@ fun GithubApi.addOrgVariableRepo(org: String, name: String, repoId: Long) {
 fun GithubApi.removeOrgVariableRepo(org: String, name: String, repoId: Long) {
     deleteJson("${orgBase(org)}/actions/variables/${enc(name)}/repositories/$repoId")
 }
+
+// ---------------------------------------------------------------- 审计日志（只读）
+
+/**
+ * GET /orgs/{org}/audit-log：组织审计日志，只读。需组织管理员权限；
+ * 无权限服务端回 403/404，上层如实标注「无权限或未开启」，不编造条目。
+ * 走 requestRaw 不进页面缓存（审计内容敏感，不落缓存）。
+ * phrase 为官方搜索语法（如 action:repo.create actor:alice），可空。
+ */
+fun GithubApi.orgAuditLog(org: String, phrase: String? = null, page: Int = 1): List<Json.Obj> {
+    val q = StringBuilder("${orgBase(org)}/audit-log?per_page=50&page=$page&include=all")
+    if (!phrase.isNullOrBlank()) q.append("&phrase=").append(enc(phrase.trim()))
+    val resp = requestRaw("GET", q.toString())
+    val j = Json.parse(resp.bodyText())
+    return (j as? Json.Arr)?.items?.mapNotNull { it as? Json.Obj } ?: emptyList()
+}
+
+// ---------------------------------------------------------------- 组织互动限制
+
+/** GET /orgs/{org}/interaction-limits。无限制回空对象 -> null；有限制回 {limit, expires_at}。 */
+fun GithubApi.orgInteractionLimit(org: String): Json.Obj? {
+    val (j, _) = getJson("${orgBase(org)}/interaction-limits")
+    val o = j as? Json.Obj ?: return null
+    return if (o.map.isEmpty()) null else o
+}
+
+/** PUT /orgs/{org}/interaction-limits。limit/expiry 取值见 OrgLogic 常量。 */
+fun GithubApi.setOrgInteractionLimit(org: String, limit: String, expiry: String) {
+    require(limit in OrgLogic.interactionLimits) { "互动限制范围取值非法：$limit" }
+    require(expiry in OrgLogic.interactionExpiries) { "互动限制时长取值非法：$expiry" }
+    putJson(
+        "${orgBase(org)}/interaction-limits",
+        Json.objOf("limit" to limit, "expiry" to expiry),
+    )
+}
+
+/** DELETE /orgs/{org}/interaction-limits：解除组织互动限制。 */
+fun GithubApi.removeOrgInteractionLimit(org: String) {
+    deleteJson("${orgBase(org)}/interaction-limits")
+}
