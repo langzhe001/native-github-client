@@ -206,6 +206,21 @@ class GithubApi(internal val http: GithubHttp) {
         return bytes.toString(Charsets.UTF_8)
     }
 
+    /** 文件原始字节（图片预览）：contents raw 形态，上限 8MB，超限抛错走下载管理。 */
+    fun fileBytes(owner: String, name: String, path: String, ref: String?): ByteArray {
+        val refQ = if (ref.isNullOrBlank()) "" else "?ref=${enc(ref)}"
+        val url = "https://api.github.com/repos/${enc(owner)}/${enc(name)}/contents/${encPath(path)}$refQ"
+        val resp = http.request(
+            "GET", url,
+            accept = "application/vnd.github.raw+json",
+            maxBodyBytes = 8 * 1024 * 1024,
+        )
+        if (resp.status !in 200..299) {
+            throw com.prism.githubclient.net.ApiException(resp.status, "读取文件失败（${resp.status}）")
+        }
+        return resp.body
+    }
+
     fun readme(owner: String, name: String): String? {
         return try {
             val (j, _) = getJson("https://api.github.com/repos/${enc(owner)}/${enc(name)}/readme")

@@ -35,6 +35,7 @@ import com.prism.githubclient.ui.spacer
 import com.prism.githubclient.ui.textView
 import com.prism.githubclient.ui.uploadView
 import com.prism.githubclient.ui.accountsView
+import com.prism.githubclient.ui.enhancedFileView
 import com.prism.githubclient.ui.newFileView
 import com.prism.githubclient.ui.fileActionsView
 import com.prism.githubclient.ui.repoSettingsView
@@ -1258,29 +1259,7 @@ class MainActivity : Activity() {
         return scroll
     }
 
-    internal fun fileView(repo: Repo, path: String): View {
-        val (scroll, col) = scrollColumn(p)
-        col.addView(ghostButton("编辑 / 重命名 / 删除") { push("文件操作") { fileActionsView(repo, path) } })
-        col.addView(ghostButton("Blame 逐行归属") { push("Blame") { blameView(repo, path) } })
-        col.addView(ghostButton("下载文件") {
-            enqueueDownload(DownloadRecord(
-                id = "", kind = DownloadKind.REPO_FILE,
-                owner = repo.owner, repo = repo.name,
-                aux1 = path, aux2 = repo.defaultBranch,
-                fileName = path.substringAfterLast('/'),
-            ))
-        })
-        val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        col.addView(holder)
-        async(holder) {
-            val text = api.fileText(repo.owner, repo.name, path, repo.defaultBranch)
-            if (path.endsWith(".md", true)) markdownView(text)
-            else card(p).apply {
-                addView(textView(text, 13f, p.text, mono = true))
-            }
-        }
-        return scroll
-    }
+    internal fun fileView(repo: Repo, path: String): View = enhancedFileView(repo, path)
 
     internal fun markdownView(md: String): View {
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
