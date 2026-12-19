@@ -156,3 +156,176 @@ fun GithubApi.publicizeOrgMembership(org: String, username: String) {
 fun GithubApi.concealOrgMembership(org: String, username: String) {
     deleteJson("${orgBase(org)}/public_members/${enc(username.trim().removePrefix("@"))}")
 }
+
+// ---------------------------------------------------------------- 团队增删改查
+
+data class TeamDetail(
+    val id: Long,
+    val name: String,
+    val slug: String,
+    val description: String?,
+    val privacy: String?,
+    val permission: String?,
+    val parentSlug: String?,
+    val membersCount: Long?,
+    val reposCount: Long?,
+)
+
+private fun parseTeamDetail(o: Json.Obj) = TeamDetail(
+    id = o.long("id") ?: 0,
+    name = o.str("name") ?: "",
+    slug = o.str("slug") ?: "",
+    description = o.str("description"),
+    privacy = o.str("privacy"),
+    permission = o.str("permission"),
+    parentSlug = o.obj("parent")?.str("slug"),
+    membersCount = o.long("members_count"),
+    reposCount = o.long("repos_count"),
+)
+
+/**
+ * POST /orgs/{org}/teams。privacy: closed/secret；permission 为默认仓库权限
+ * pull/push/admin（旧式字段，细粒度权限走团队仓库权限端点）；
+ * parentTeamId 非空建子团队；repoNames 为 "org/repo" 列表，建队同时授权。
+ */
+fun GithubApi.createTeam(
+    org: String,
+    name: String,
+    description: String?,
+    privacy: String,
+    permission: String?,
+    parentTeamId: Long?,
+    repoNames: List<String>,
+): TeamDetail {
+    OrgLogic.validateTeamName(name)?.let { throw IllegalArgumentException(it) }
+    require(privacy in listOf("closed", "secret")) { "团队可见性取值非法：$privacy" }
+    if (permission != null) {
+        require(permission in listOf("pull", "push", "admin")) { "团队默认权限取值非法：$permission" }
+    }
+    val j = postJson(
+        "${orgBase(org)}/teams",
+        Json.objOf(
+            "name" to name.trim(),
+            "description" to description?.takeIf { it.isNotBlank() },
+            "privacy" to privacy,
+            "permission" to permission,
+            "parent_team_id" to parentTeamId,
+            "repo_names" to repoNames.takeIf { it.isNotEmpty() },
+        ),
+    )
+    return parseTeamDetail(j as Json.Obj)
+}
+
+/** GET /orgs/{org}/teams/{team_slug}：团队详情。 */
+fun GithubApi.teamDetail(org: String, teamSlug: String): TeamDetail {
+    val (j, _) = getJson("${orgBase(org)}/teams/${enc(teamSlug)}")
+    return parseTeamDetail(j as Json.Obj)
+}
+
+/** PATCH /orgs/{org}/teams/{team_slug}：改名/描述/可见性/默认权限/父团队（parentTeamId=null 不动，-1 表示脱离父团队）。 */
+fun GithubApi.updateTeam(
+    org: String,
+    teamSlug: String,
+    name: String?,
+    description: String?,
+    privacy: String?,
+    permission: String?,
+    parentTeamId: Long?,
+): TeamDetail {
+    if (name != null) OrgLogic.validateTeamName(name)?.let { throw IllegalArgumentException(it) }
+    if (privacy != null) require(privacy in listOf("closed", "secret")) { "团队可见性取值非法：$privacy" }
+    if (permission != null) {
+        require(permission in listOf("pull", "push", "admin")) { "团队默认权限取值非法：$permission" }
+    }
+    val pairs = mutableListOf<Pair<String, Any?>>(
+        "name" to name?.trim(),
+        "description" to description,
+        "privacy" to privacy,
+        "permission" to permission,
+    )
+    // parent_team_id 传 null 才是脱离父团队，objOf 会丢 null，故手动组装
+    val base = Json.objOf(*pairs.toTypedArray())
+    val payload = when {
+        parentTeamId == null -> base
+        parentTeamId == -1L -> Json.Obj(LinkedHashMap(base.map).apply { put("parent_team_id", Json.Null) })
+        else -> Json.Obj(LinkedHashMap(base.map).apply {
+            put("parent_team_id", Json.Num(parentTeamId.toString(), parentTeamId, parentTeamId.toDouble()))
+        })
+    }
+    require(payload.map.isNotEmpty()) { "没有改动，未发送" }
+    val j = patchJson("${orgBase(org)}/teams/${enc(teamSlug)}", payload)
+    return parseTeamDetail(j as Json.Obj)
+}
+
+/** DELETE /orgs/{org}/teams/{team_slug}：删除团队（成员的团队仓库访问随之撤销，不可逆）。 */
+fun GithubApi.deleteTeam(org: String, teamSlug: String) {
+    deleteJson("${orgBase(org)}/teams/${enc(teamSlug)}")
+}
+
+// ---------------------------------------------------------------- 团队仓库权限
+
+data class TeamRepo(val repo: Repo, val permission: String?)
+
+/** GET /orgs/{org}/teams/{team_slug}/repos：团队有权限的仓库及各自权限档。 */
+fun GithubApi.teamRepos(org: String, teamSlug: String): List<TeamRepo> {
+    val (j, _) = getJson("${orgBase(org)}/teams/${enc(teamSlug)}/repos?per_page=100")
+    return (j as? Json.Arr)?.items?.mapNotNull { item ->
+        (item as? Json.Obj)?.let { o ->
+            TeamRepo(Parse.repo(o), OrgLogic.highestTeamPermission(o.obj("permissions")))
+        }
+    } ?: emptyList()
+}
+
+/**
+ * GET /orgs/{org}/teams/{team_slug}/repos/{owner}/{repo}：
+ * 有权限回仓库对象（含 permissions），无权限 404 映射为 null。
+ */
+fun GithubApi.teamRepoPermission(org: String, teamSlug: String, owner: String, repo: String): String? = try {
+    val (j, _) = getJson(
+        "${orgBase(org)}/teams/${enc(teamSlug)}/repos/${enc(owner)}/${enc(repo)}"
+    )
+    OrgLogic.highestTeamPermission((j as? Json.Obj)?.obj("permissions")) ?: "pull"
+} catch (e: ApiException) {
+    if (e.status == 404) null else throw e
+}
+
+/** PUT /orgs/{org}/teams/{team_slug}/repos/{owner}/{repo}：授/改团队仓库权限。 */
+fun GithubApi.setTeamRepoPermission(
+    org: String, teamSlug: String, owner: String, repo: String, permission: String,
+) {
+    require(permission in OrgLogic.teamRepoPermissions) { "团队仓库权限取值非法：$permission" }
+    putJson(
+        "${orgBase(org)}/teams/${enc(teamSlug)}/repos/${enc(owner)}/${enc(repo)}",
+        Json.objOf("permission" to permission),
+    )
+}
+
+/** DELETE /orgs/{org}/teams/{team_slug}/repos/{owner}/{repo}：撤销团队对该仓的权限。 */
+fun GithubApi.removeTeamRepo(org: String, teamSlug: String, owner: String, repo: String) {
+    deleteJson("${orgBase(org)}/teams/${enc(teamSlug)}/repos/${enc(owner)}/${enc(repo)}")
+}
+
+// ---------------------------------------------------------------- 团队成员资格角色
+
+/** GET /orgs/{org}/teams/{team_slug}/memberships/{username}：role/state，非成员 404 -> null。 */
+fun GithubApi.teamMembershipOf(org: String, teamSlug: String, username: String): Json.Obj? = try {
+    val (j, _) = getJson(
+        "${orgBase(org)}/teams/${enc(teamSlug)}/memberships/${enc(username.trim().removePrefix("@"))}"
+    )
+    j as? Json.Obj
+} catch (e: ApiException) {
+    if (e.status == 404) null else throw e
+}
+
+/**
+ * PUT /orgs/{org}/teams/{team_slug}/memberships/{username} 带 role（member/maintainer）：
+ * 添加成员并定角色，或改现有成员角色。SocialApi.addTeamMember 为无 role 的旧形态。
+ */
+fun GithubApi.setTeamMembership(org: String, teamSlug: String, username: String, role: String): Json.Obj {
+    require(role in listOf("member", "maintainer")) { "团队角色取值非法：$role" }
+    val j = putJson(
+        "${orgBase(org)}/teams/${enc(teamSlug)}/memberships/${enc(username.trim().removePrefix("@"))}",
+        Json.objOf("role" to role),
+    )
+    return j as? Json.Obj ?: Json.objOf()
+}
