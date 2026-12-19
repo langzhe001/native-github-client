@@ -59,6 +59,14 @@ import com.prism.githubclient.api.userEvents
 import com.prism.githubclient.api.userOrgs
 import com.prism.githubclient.api.userProfile
 import com.prism.githubclient.api.userRepos
+import com.prism.githubclient.api.blockUser
+import com.prism.githubclient.api.deleteGistComment
+import com.prism.githubclient.api.gistCommits
+import com.prism.githubclient.api.isBlocked
+import com.prism.githubclient.api.markNotificationDone
+import com.prism.githubclient.api.searchDiscussions
+import com.prism.githubclient.api.unblockUser
+import com.prism.githubclient.api.updateGistComment
 
 /**
  * 社交 UI（第三批）：通知 / 搜索 / 用户资料 / Gist / 组织 / 动态。
@@ -254,6 +262,20 @@ private fun MainActivity.notificationCard(n: Notification, afterRead: () -> Unit
                 }.start()
             }
         }
+        val status = textView("", 13f, p.textDim)
+        addView(spacer(6))
+        addView(ghostButton("线程订阅 / 静音") {
+            push("线程订阅") { threadSubscriptionView(n.id, n.title) }
+        })
+        addView(ghostButton("标为完成") {
+            confirm("标为完成", "把这条通知标为完成并移出收件箱？", "标为完成") {
+                runBg(status, "处理中…", {
+                    api.markNotificationDone(n.id)
+                    "已标为完成"
+                }) { afterRead() }
+            }
+        })
+        addView(status)
     }
 
 // ---------------------------------------------------------------- 搜索
@@ -265,14 +287,15 @@ private fun MainActivity.notificationCard(n: Notification, afterRead: () -> Unit
  */
 fun MainActivity.searchHomeView(): View {
     val (scroll, col) = scrollColumn(p)
-    var kind = 0 // 0 仓库 1 用户 2 代码 3 提交 4 Issue
-    val kinds = listOf("仓库", "用户", "代码", "提交", "Issue")
+    var kind = 0 // 0 仓库 1 用户 2 代码 3 提交 4 Issue 5 讨论
+    val kinds = listOf("仓库", "用户", "代码", "提交", "Issue", "讨论")
     val hints = listOf(
         "搜索仓库，如 kotlin android",
         "搜索用户，如 torvalds",
         "搜索代码，如 fun main language:kotlin",
         "搜索提交，如 fix crash",
         "搜索 Issue/PR，如 is:issue label:bug",
+        "搜索 Discussions，如 repo:owner/name 关键词",
     )
     val queryInput = input(p, hints[0])
     val results = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -330,6 +353,28 @@ fun MainActivity.searchHomeView(): View {
                         })
                     }
                 }
+                5 -> {
+                    val hits = api.searchDiscussions(q)
+                    if (hits.isEmpty()) inner.addView(textView("无结果", 15f, p.textDim))
+                    for (hit in hits) {
+                        inner.addView(card(p).apply {
+                            addView(textView(
+                                "讨论 #${hit.number}  ${hit.title}",
+                                15f, p.text, bold = true,
+                            ))
+                            addView(textView(
+                                listOfNotNull(
+                                    hit.repoFullName.takeIf { it.isNotBlank() },
+                                    "@${hit.author}",
+                                    hit.category,
+                                    "评论 ${hit.comments}",
+                                    dateShort(hit.createdAt).takeIf { it.isNotBlank() },
+                                ).joinToString("  ·  "),
+                                13f, p.textDim,
+                            ))
+                        })
+                    }
+                }
                 else -> {
                     val issues = api.searchIssues(q)
                     if (issues.isEmpty()) inner.addView(textView("无结果", 15f, p.textDim))
@@ -374,6 +419,8 @@ fun MainActivity.userProfileView(login: String): View {
             // 关注状态查不到（如权限不足）时不显示按钮，不阻断资料页
             val followingState: Boolean? =
                 if (isSelf) null else runCatching { api.isFollowing(login) }.getOrNull()
+            val blockedState: Boolean? =
+                if (isSelf) null else runCatching { api.isBlocked(login) }.getOrNull()
             val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             inner.addView(card(p).apply {
                 addView(textView(
@@ -457,6 +504,39 @@ fun MainActivity.userProfileView(login: String): View {
             inner.addView(ghostButton("动态") {
                 push("动态") { userEventsView(login) }
             })
+            inner.addView(ghostButton("社交账号链接") {
+                push("社交账号链接") { socialAccountsView(login, isSelf = isSelf) }
+            })
+            inner.addView(ghostButton("赞助与成就") {
+                push("赞助与成就") { sponsorView(login) }
+            })
+            if (blockedState != null) {
+                if (blockedState) {
+                    inner.addView(ghostButton("解除封锁") {
+                        confirm("解除封锁", "解除对 @$login 的封锁？对方将可与你互动。", "解封") {
+                            runBg(status, "处理中…", {
+                                api.unblockUser(login)
+                                "已解除封锁"
+                            }) { load() }
+                        }
+                    })
+                } else {
+                    inner.addView(dangerButton(p, "封锁此用户") {
+                        confirm(
+                            "封锁用户",
+                            "封锁 @$login？对方将不能关注你、不能在你的仓库互动，" +
+                                "且不会收到通知。",
+                            "封锁",
+                        ) {
+                            runBg(status, "处理中…", {
+                                api.blockUser(login)
+                                "已封锁 @$login"
+                            }) { load() }
+                        }
+                    })
+                }
+                if (followingState == null) inner.addView(status)
+            }
             inner
         }
     }
@@ -623,11 +703,36 @@ fun MainActivity.gistDetailView(id: String): View {
                     addView(textView(content, 13f, p.text, mono = true))
                 })
             }
+            inner.addView(ghostButton("提交历史") {
+                push("Gist 提交历史") { gistCommitsView(id) }
+            })
             inner.addView(sectionTitle(p, "评论 ${comments.size}"))
             for (c in comments) {
                 inner.addView(card(p).apply {
-                    addView(textView("@${c.author}", 14f, p.text, bold = true))
+                    addView(textView(
+                        "@${c.author} · ${dateShort(c.createdAt)}",
+                        14f, p.text, bold = true,
+                    ))
                     if (!c.body.isNullOrBlank()) addView(markdownView(c.body))
+                    if (c.author.equals(me.login, ignoreCase = true)) {
+                        addView(spacer(6))
+                        addView(ghostButton("编辑评论") {
+                            push("编辑 Gist 评论") {
+                                editTextView("评论内容", c.body ?: "", "写评论…") { body ->
+                                    api.updateGistComment(id, c.id, body)
+                                    "已保存"
+                                }
+                            }
+                        })
+                        addView(dangerButton(p, "删除评论") {
+                            confirm("删除评论", "删除后不可恢复，确定删除这条评论？", "删除") {
+                                runBg(status, "删除中…", {
+                                    api.deleteGistComment(id, c.id)
+                                    "已删除评论"
+                                }) { load() }
+                            }
+                        })
+                    }
                 })
             }
             val commentInput = input(p, "写评论…", minLines = 2)
@@ -1000,3 +1105,32 @@ fun MainActivity.userEventsView(user: String): View = eventsView { api.userEvent
 /** 某仓库的动态。 */
 fun MainActivity.repoEventsView(owner: String, name: String): View =
     eventsView { api.repoEvents(owner, name) }
+
+/** Gist 提交历史（v0.19.0）。 */
+fun MainActivity.gistCommitsView(id: String): View {
+    val (scroll, col) = scrollColumn(p)
+    val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    col.addView(holder)
+    async(holder) {
+        val commits = api.gistCommits(id)
+        val inner = LinearLayout(this@gistCommitsView).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        if (commits.isEmpty()) inner.addView(textView("暂无提交历史", 15f, p.textDim))
+        for (c in commits) {
+            inner.addView(card(p).apply {
+                addView(textView(c.version.take(12), 14f, p.text, bold = true, mono = true))
+                addView(textView(
+                    listOfNotNull(
+                        c.author.takeIf { it.isNotBlank() }?.let { "@$it" },
+                        "+${c.additions} −${c.deletions}",
+                        dateShort(c.committedAt).takeIf { it.isNotBlank() },
+                    ).joinToString("  ·  "),
+                    13f, p.textDim,
+                ))
+            })
+        }
+        inner
+    }
+    return scroll
+}

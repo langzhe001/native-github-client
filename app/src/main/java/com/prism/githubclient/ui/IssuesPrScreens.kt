@@ -42,6 +42,8 @@ import com.prism.githubclient.api.updateLabel
 import com.prism.githubclient.api.updateMilestone
 import com.prism.githubclient.api.updatePull
 import com.prism.githubclient.api.updatePullBranch
+import com.prism.githubclient.api.removeRequestedReviewers
+import com.prism.githubclient.api.searchLabels
 
 /**
  * Issue/PR 加深 UI（第三批）：Issue/PR 分段列表、Issue 详情增强（标签/指派/里程碑/反应/锁定）、
@@ -178,6 +180,7 @@ fun MainActivity.issueDetailPlusView(repo: Repo, issue: Issue): View {
                 api.issueReactions(repo.owner, repo.name, issue.number)
             }.getOrDefault(emptyMap())
             val comments = api.issueComments(repo.owner, repo.name, issue.number)
+            val meLogin = runCatching { api.me().login }.getOrNull()
             val inner = LinearLayout(this@issueDetailPlusView).apply {
                 orientation = LinearLayout.VERTICAL
             }
@@ -243,13 +246,16 @@ fun MainActivity.issueDetailPlusView(repo: Repo, issue: Issue): View {
 
             inner.addView(sectionTitle(p, "评论 ${comments.size}"))
             for (c in comments) {
-                inner.addView(card(p).apply {
-                    addView(textView("@${c.author} · ${relativeTime(c.createdAt)}", 14f, p.text, bold = true))
-                    if (!c.body.isNullOrBlank()) addView(markdownView(c.body))
-                })
+                inner.addView(issueCommentCard(repo, c, meLogin, status) { load() })
             }
 
             inner.addView(sectionTitle(p, "操作"))
+            inner.addView(ghostButton("时间线 / 事件") {
+                push("时间线") { issueTimelineView(repo, fresh.number) }
+            })
+            inner.addView(ghostButton("撤销我的反应") {
+                push("撤销反应") { issueReactionUndoView(repo, fresh.number, meLogin) }
+            })
             inner.addView(ghostButton("编辑标题与正文") {
                 push("编辑 Issue") { editIssueView(repo, fresh) }
             })
@@ -577,6 +583,7 @@ fun MainActivity.pullDetailView(repo: Repo, pr: PullRequest): View {
             val comments = runCatching {
                 api.issueComments(repo.owner, repo.name, pr.number)
             }.getOrDefault(emptyList())
+            val meLogin = runCatching { api.me().login }.getOrNull()
             val inner = LinearLayout(this@pullDetailView).apply {
                 orientation = LinearLayout.VERTICAL
             }
@@ -664,22 +671,28 @@ fun MainActivity.pullDetailView(repo: Repo, pr: PullRequest): View {
                         }, bold = true,
                     ))
                     if (!review.body.isNullOrBlank()) addView(markdownView(review.body))
+                    if (review.state == "APPROVED" || review.state == "CHANGES_REQUESTED") {
+                        addView(spacer(6))
+                        addView(dangerButton(p, "驳回此评审") {
+                            push("驳回评审") { dismissReviewView(repo, fresh.number, review) }
+                        })
+                    }
                 })
             }
-            if (reviewComments.isNotEmpty()) {
-                inner.addView(sectionTitle(p, "行内评审评论 ${reviewComments.size}"))
-                for (rc in reviewComments) {
-                    inner.addView(card(p).apply {
-                        addView(textView(
-                            "@${rc.author}" + (rc.path?.let {
-                                " · $it" + (rc.line?.let { l -> ":$l" } ?: "")
-                            } ?: ""),
-                            13f, p.textDim, mono = true,
-                        ))
-                        if (!rc.body.isNullOrBlank()) addView(markdownView(rc.body))
-                    })
-                }
+            inner.addView(sectionTitle(p, "行内评审评论 ${reviewComments.size}"))
+            if (reviewComments.isEmpty()) {
+                inner.addView(textView("暂无行内评论", 15f, p.textDim))
             }
+            for (rc in reviewComments) {
+                inner.addView(
+                    pullReviewCommentCard(repo, fresh.number, rc, meLogin, status) { load() }
+                )
+            }
+            inner.addView(ghostButton("新建行内评论") {
+                push("新建行内评论") {
+                    newInlineCommentView(repo, fresh.number, fresh.headSha)
+                }
+            })
 
             inner.addView(sectionTitle(p, "发表评审"))
             val reviewInput = input(p, "评审意见（通过时可空，请求修改时必填）", minLines = 3)
@@ -727,6 +740,25 @@ fun MainActivity.pullDetailView(repo: Repo, pr: PullRequest): View {
                     "已请求 ${reviewers.size} 位评审人"
                 }) { reviewersInput.setText("") }
             })
+            inner.addView(ghostButton("撤销评审请求（用上方输入框名单）") {
+                val reviewers = splitCsv(reviewersInput.text.toString())
+                if (reviewers.isEmpty()) {
+                    status.text = "请先在上方填写要撤销的评审人"
+                    return@ghostButton
+                }
+                confirm(
+                    "撤销评审请求",
+                    "撤销对 ${reviewers.joinToString("、")} 的评审请求？",
+                    "撤销",
+                ) {
+                    runBg(status, "撤销中…", {
+                        api.removeRequestedReviewers(
+                            repo.owner, repo.name, fresh.number, reviewers,
+                        )
+                        "已撤销 ${reviewers.size} 位评审人的请求"
+                    }) { reviewersInput.setText("") }
+                }
+            })
 
             if (!fresh.merged && fresh.state == "open") {
                 inner.addView(sectionTitle(p, "合并"))
@@ -773,12 +805,12 @@ fun MainActivity.pullDetailView(repo: Repo, pr: PullRequest): View {
                 })
             }
 
+            inner.addView(ghostButton("时间线 / 事件") {
+                push("时间线") { issueTimelineView(repo, fresh.number) }
+            })
             inner.addView(sectionTitle(p, "评论 ${comments.size}"))
             for (c in comments) {
-                inner.addView(card(p).apply {
-                    addView(textView("@${c.author} · ${relativeTime(c.createdAt)}", 14f, p.text, bold = true))
-                    if (!c.body.isNullOrBlank()) addView(markdownView(c.body))
-                })
+                inner.addView(issueCommentCard(repo, c, meLogin, status) { load() })
             }
             inner
         }
@@ -809,6 +841,36 @@ fun MainActivity.labelsView(repo: Repo): View {
     val (scroll, col) = scrollColumn(p)
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     col.addView(primaryButton("新建标签") { push("新建标签") { labelFormView(repo, null) } })
+    val searchInput = input(p, "搜索标签名（官方 search/labels）")
+    col.addView(searchInput)
+    col.addView(spacer(8))
+    col.addView(ghostButton("搜索标签") {
+        val q = searchInput.text.toString().trim()
+        if (q.isEmpty()) return@ghostButton
+        holder.removeAllViews()
+        async(holder) {
+            val repoId = if (repo.id > 0) repo.id
+            else api.repo(repo.owner, repo.name).id
+            val found = api.searchLabels(repoId, q)
+            val inner = LinearLayout(this@labelsView).apply {
+                orientation = LinearLayout.VERTICAL
+            }
+            if (found.isEmpty()) inner.addView(textView("无匹配标签", 15f, p.textDim))
+            for (label in found) {
+                inner.addView(card(p).apply {
+                    addView(textView(label.name, 15f, p.text, bold = true))
+                    addView(textView(
+                        "#${label.color}" +
+                            (label.description?.takeIf { it.isNotBlank() }
+                                ?.let { "  ·  $it" } ?: ""),
+                        13f, p.textDim,
+                    ))
+                    setOnClickListener { push("编辑标签") { labelFormView(repo, label) } }
+                })
+            }
+            inner
+        }
+    })
     col.addView(holder)
     async(holder) {
         val all = api.labels(repo.owner, repo.name)

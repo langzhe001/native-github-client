@@ -50,6 +50,7 @@ import com.prism.githubclient.ui.searchHomeView
 import com.prism.githubclient.ui.gistsHomeView
 import com.prism.githubclient.ui.orgsView
 import com.prism.githubclient.ui.userProfileView
+import com.prism.githubclient.ui.userSocialHubView
 import com.prism.githubclient.ui.branchesView
 import com.prism.githubclient.ui.commitsView
 import com.prism.githubclient.ui.compareView
@@ -1079,6 +1080,12 @@ class MainActivity : Activity() {
                 navRow(p, R.drawable.ic_book, "我的组织", "组织与团队") {
                     push("我的组织") { orgsView() }
                 },
+                navRow(
+                    p, R.drawable.ic_person, "用户与社交",
+                    "封锁 · 邮箱 · 密钥 · 邀请 · Packages · 账单 · Lists · 趋势",
+                ) {
+                    push("用户与社交") { userSocialHubView(me.login) }
+                },
             )))
             inner.addView(ghostButton("退出当前账号 @${me.login}") {
                 confirm(
@@ -1089,7 +1096,7 @@ class MainActivity : Activity() {
                 ) { removeAccountFlow(me.login) }
             })
             inner.addView(textView(
-                "退出只删本机令牌；彻底撤销请到 github.com 设置里撤销授权/PAT（应用内无法撤销）。",
+                "退出只删本机令牌；彻底撤销 OAuth 授权在「用户与社交」里（需 Client Secret），PAT 到网页删除。",
                 13f, p.textDim,
             ))
             inner

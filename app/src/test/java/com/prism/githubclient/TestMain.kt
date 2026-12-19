@@ -165,6 +165,81 @@ import com.prism.githubclient.api.CacheMissException
 import com.prism.githubclient.api.GithubApi
 import com.prism.githubclient.net.GithubHttp
 import com.prism.githubclient.net.HttpResponse
+import com.prism.githubclient.core.UserSocialLogic
+import com.prism.githubclient.api.SponsorParse
+import com.prism.githubclient.api.UserListParse
+import com.prism.githubclient.api.acceptRepoInvitation
+import com.prism.githubclient.api.addEmails
+import com.prism.githubclient.api.addGpgKey
+import com.prism.githubclient.api.addIssueCommentReaction
+import com.prism.githubclient.api.addPullCommentReaction
+import com.prism.githubclient.api.addSocialAccounts
+import com.prism.githubclient.api.addSshKey
+import com.prism.githubclient.api.addSshSigningKey
+import com.prism.githubclient.api.blockUser
+import com.prism.githubclient.api.blockedUsers
+import com.prism.githubclient.api.createPullReviewComment
+import com.prism.githubclient.api.createUserList
+import com.prism.githubclient.api.declineRepoInvitation
+import com.prism.githubclient.api.deleteEmails
+import com.prism.githubclient.api.deleteGistComment
+import com.prism.githubclient.api.deleteGpgKey
+import com.prism.githubclient.api.deleteIssueComment
+import com.prism.githubclient.api.deleteIssueCommentReaction
+import com.prism.githubclient.api.deleteIssueReaction
+import com.prism.githubclient.api.deleteMySubscription
+import com.prism.githubclient.api.deletePullComment
+import com.prism.githubclient.api.deletePullCommentReaction
+import com.prism.githubclient.api.deleteSocialAccounts
+import com.prism.githubclient.api.deleteSshKey
+import com.prism.githubclient.api.deleteSshSigningKey
+import com.prism.githubclient.api.deleteThreadSubscription
+import com.prism.githubclient.api.deleteUserList
+import com.prism.githubclient.api.dismissReview
+import com.prism.githubclient.api.feedKinds
+import com.prism.githubclient.api.gistCommits
+import com.prism.githubclient.api.isBlocked
+import com.prism.githubclient.api.issueCommentReactions
+import com.prism.githubclient.api.issueEvents
+import com.prism.githubclient.api.issueReactionDetails
+import com.prism.githubclient.api.issueTimeline
+import com.prism.githubclient.api.markNotificationDone
+import com.prism.githubclient.api.myEmails
+import com.prism.githubclient.api.myGpgKey
+import com.prism.githubclient.api.myGpgKeys
+import com.prism.githubclient.api.myIssues
+import com.prism.githubclient.api.myPackages
+import com.prism.githubclient.api.myRepoInvitations
+import com.prism.githubclient.api.mySocialAccounts
+import com.prism.githubclient.api.mySshKey
+import com.prism.githubclient.api.mySshKeys
+import com.prism.githubclient.api.mySshSigningKey
+import com.prism.githubclient.api.mySshSigningKeys
+import com.prism.githubclient.api.mySubscriptionOf
+import com.prism.githubclient.api.mySubscriptions
+import com.prism.githubclient.api.myUserLists
+import com.prism.githubclient.api.publicEvents
+import com.prism.githubclient.api.pullCommentReactions
+import com.prism.githubclient.api.removeRequestedReviewers
+import com.prism.githubclient.api.replyPullReviewComment
+import com.prism.githubclient.api.repoNodeId
+import com.prism.githubclient.api.revokeAppAuthorization
+import com.prism.githubclient.api.searchDiscussions
+import com.prism.githubclient.api.searchLabels
+import com.prism.githubclient.api.setEmailVisibility
+import com.prism.githubclient.api.setListsForItem
+import com.prism.githubclient.api.setMySubscription
+import com.prism.githubclient.api.setThreadSubscription
+import com.prism.githubclient.api.socialAccountsOf
+import com.prism.githubclient.api.sponsorInfo
+import com.prism.githubclient.api.threadSubscription
+import com.prism.githubclient.api.trendingRepos
+import com.prism.githubclient.api.unblockUser
+import com.prism.githubclient.api.updateGistComment
+import com.prism.githubclient.api.updateIssueComment
+import com.prism.githubclient.api.updatePullComment
+import com.prism.githubclient.api.updateUserList
+import com.prism.githubclient.api.userBilling
 
 private var passed = 0
 private var failed = 0
@@ -1747,6 +1822,449 @@ fun main() {
         ))
         check("act run logs source unchanged",
             runSource.url.endsWith("/actions/runs/9/logs"))
+    }
+
+    // ---- 用户与社交长尾逻辑（v0.19.0）----
+    run {
+        val L = UserSocialLogic
+        check("soc email ok", L.validateEmail("a.b+tag@example.com") == null)
+        check("soc email bad", L.validateEmail("not-an-email") != null &&
+            L.validateEmail("a@b") != null && L.validateEmail("") != null)
+        check("soc social url ok", L.validateSocialUrl("https://twitter.com/octocat") == null)
+        check("soc social url http reject", L.validateSocialUrl("http://twitter.com/octocat") != null)
+        check("soc social url userinfo reject",
+            L.validateSocialUrl("https://user@twitter.com/octocat") != null)
+        check("soc social provider guess",
+            L.socialProviderGuess("https://x.com/octocat") == "twitter" &&
+            L.socialProviderGuess("https://example.com/me") == "generic")
+        // 构造合法 ssh-ed25519 公钥 blob（线格式：长度+类型+长度+32字节）
+        val typeBytes = "ssh-ed25519".toByteArray()
+        val blob = java.io.ByteArrayOutputStream().apply {
+            write(byteArrayOf(0, 0, 0, typeBytes.size.toByte()))
+            write(typeBytes)
+            write(byteArrayOf(0, 0, 0, 32))
+            write(ByteArray(32) { it.toByte() })
+        }.toByteArray()
+        val pub = "ssh-ed25519 " + java.util.Base64.getEncoder().encodeToString(blob) + " me@host"
+        check("soc ssh key ok", L.validateSshPublicKey(pub) == null)
+        check("soc ssh fingerprint", L.sshFingerprint(pub)?.startsWith("SHA256:") == true &&
+            L.sshFingerprint(pub)!!.length == 50)
+        check("soc ssh private reject",
+            L.validateSshPublicKey("-----BEGIN OPENSSH PRIVATE KEY-----") != null)
+        check("soc ssh type mismatch reject",
+            L.validateSshPublicKey(pub.replaceFirst("ssh-ed25519", "ssh-rsa")) != null)
+        check("soc ssh bad b64 reject", L.validateSshPublicKey("ssh-ed25519 !!!") != null)
+        check("soc gpg ok", L.validateGpgPublicKey(
+            "-----BEGIN PGP PUBLIC KEY BLOCK-----\nabc\n-----END PGP PUBLIC KEY BLOCK-----") == null)
+        check("soc gpg private reject", L.validateGpgPublicKey(
+            "-----BEGIN PGP PRIVATE KEY BLOCK-----") != null)
+        check("soc reaction validate", L.validateReaction("+1") == null &&
+            L.validateReaction("bogus") != null)
+        val tq = L.trendingQuery(7, "Kotlin", nowMs = 1767225600000L) // 2026-01-01 UTC
+        check("soc trending query", tq == "created:>2025-12-25 stars:>0 language:Kotlin")
+        check("soc trending query clamp", L.trendingQuery(9999, null, 1767225600000L)
+            .startsWith("created:>2025-01-01"))
+        check("soc timeline label", L.timelineLabel("closed", "octocat") == "@octocat 关闭了" &&
+            L.timelineLabel("weird_event", null) == "weird_event")
+        check("soc lists toggle add",
+            L.listsAfterToggle(listOf("a", "b"), "c", add = true) == listOf("a", "b", "c"))
+        check("soc lists toggle remove keeps others",
+            L.listsAfterToggle(listOf("a", "b"), "a", add = false) == listOf("b"))
+        check("soc list name validate", L.validateListName("待读") == null &&
+            L.validateListName(" ") != null)
+        check("soc package type", L.validatePackageType("npm") == null &&
+            L.validatePackageType("bogus") != null)
+        check("soc human bytes", L.humanBytes(512) == "512 B" &&
+            L.humanBytes(1536) == "1.5 KB" && L.humanBytes(-1) == "未知")
+        check("soc billing label", L.billingLabel("total_minutes_used") == "已用分钟数" &&
+            L.billingLabel("unknown_key") == "unknown_key")
+        check("soc thread sub label", L.threadSubscriptionLabel(true, true) == "已静音此线程" &&
+            L.threadSubscriptionLabel(false, false) == "未订阅")
+        check("soc invitation label", L.invitationPermissionLabel("admin") == "管理员")
+        check("soc key title", L.validateKeyTitle("笔记本") == null &&
+            L.validateKeyTitle("") != null)
+    }
+
+    // ---- 用户与社交长尾 API（v0.19.0，假 HTTP 记录请求）----
+    run {
+        class SocHttp : GithubHttp(tokenProvider = { "tok" }) {
+            val calls = mutableListOf<Triple<String, String, String>>()
+            var lastHeaders: Map<String, String> = emptyMap()
+            var responder: (String, String) -> HttpResponse = { _, _ ->
+                HttpResponse(200, emptyMap(), "{}".toByteArray(), "")
+            }
+            override fun request(
+                method: String, url: String, body: ByteArray?, contentType: String?,
+                accept: String, extraHeaders: Map<String, String>,
+                downloadContext: Boolean, maxBodyBytes: Int,
+            ): HttpResponse {
+                calls.add(Triple(method, url, body?.toString(Charsets.UTF_8) ?: ""))
+                lastHeaders = extraHeaders
+                return responder(method, url)
+            }
+        }
+        val http = SocHttp()
+        val api = GithubApi(http)
+        fun last() = http.calls.last()
+        fun arr(json: String) = HttpResponse(200, emptyMap(), json.toByteArray(), "")
+        fun empty204() = HttpResponse(204, emptyMap(), ByteArray(0), "")
+
+        // 封锁
+        http.responder = { _, _ -> arr("[{\"login\":\"bad\",\"avatar_url\":null}]") }
+        check("soc api blocks list", api.blockedUsers()[0].login == "bad" &&
+            last().second.contains("/user/blocks"))
+        http.responder = { _, _ -> empty204() }
+        check("soc api is blocked", api.isBlocked("bad") &&
+            last().second.endsWith("/user/blocks/bad"))
+        http.responder = { _, _ -> HttpResponse(404, emptyMap(),
+            "{\"message\":\"Not Found\"}".toByteArray(), "") }
+        check("soc api not blocked", !api.isBlocked("good"))
+        http.responder = { _, _ -> empty204() }
+        api.blockUser("bad")
+        check("soc api block", last().first == "PUT")
+        api.unblockUser("bad")
+        check("soc api unblock", last().first == "DELETE")
+
+        // 邮箱
+        http.responder = { _, _ -> arr(
+            "[{\"email\":\"a@example.com\",\"primary\":true,\"verified\":true,\"visibility\":\"private\"}]") }
+        val emails = api.myEmails()
+        check("soc api emails", emails[0].primary && emails[0].visibility == "private" &&
+            last().second.contains("/user/emails"))
+        api.addEmails(listOf("b@example.com"))
+        check("soc api add email", last().first == "POST" &&
+            last().third.contains("\"emails\":[\"b@example.com\"]"))
+        http.responder = { _, _ -> empty204() }
+        api.deleteEmails(listOf("b@example.com"))
+        check("soc api delete email", last().first == "DELETE" &&
+            last().third.contains("b@example.com"))
+        http.responder = { _, _ -> arr("[]") }
+        api.setEmailVisibility("public")
+        check("soc api email visibility", last().first == "PATCH" &&
+            last().second.endsWith("/user/email/visibility") &&
+            last().third.contains("\"visibility\":\"public\""))
+
+        // 社交账号
+        http.responder = { _, _ -> arr("[{\"provider\":\"twitter\",\"url\":\"https://twitter.com/me\"}]") }
+        check("soc api social list", api.mySocialAccounts()[0].provider == "twitter")
+        api.socialAccountsOf("octocat")
+        check("soc api social of user", last().second.contains("/users/octocat/social_accounts"))
+        api.addSocialAccounts(listOf("https://example.com/me"))
+        check("soc api social add", last().first == "POST" &&
+            last().third.contains("\"account_urls\""))
+        http.responder = { _, _ -> empty204() }
+        api.deleteSocialAccounts(listOf("https://example.com/me"))
+        check("soc api social delete", last().first == "DELETE")
+
+        // SSH / GPG / 签名密钥（模型不带全文）
+        val typeBytes = "ssh-ed25519".toByteArray()
+        val blob = java.io.ByteArrayOutputStream().apply {
+            write(byteArrayOf(0, 0, 0, typeBytes.size.toByte())); write(typeBytes)
+            write(byteArrayOf(0, 0, 0, 32)); write(ByteArray(32) { 1 })
+        }.toByteArray()
+        val pub = "ssh-ed25519 " + java.util.Base64.getEncoder().encodeToString(blob)
+        http.responder = { _, _ -> arr(
+            "[{\"id\":5,\"title\":\"lap\",\"key\":\"$pub\",\"created_at\":\"2026-01-01T00:00:00Z\"}]") }
+        val sshKeys = api.mySshKeys()
+        check("soc api ssh keys fingerprint only",
+            sshKeys[0].fingerprint?.startsWith("SHA256:") == true &&
+            last().second.contains("/user/keys"))
+        http.responder = { _, _ -> arr("{\"id\":5,\"title\":\"lap\",\"key\":\"$pub\"}") }
+        api.mySshKey(5)
+        check("soc api ssh key detail", last().second.endsWith("/user/keys/5"))
+        http.responder = { _, _ -> HttpResponse(201, emptyMap(),
+            "{\"id\":6,\"title\":\"lap\",\"key\":\"$pub\"}".toByteArray(), "") }
+        api.addSshKey("lap", pub)
+        check("soc api ssh key add", last().first == "POST" &&
+            last().third.contains("\"title\":\"lap\""))
+        http.responder = { _, _ -> empty204() }
+        api.deleteSshKey(6)
+        check("soc api ssh key delete", last().first == "DELETE" &&
+            last().second.endsWith("/user/keys/6"))
+        http.responder = { _, _ -> arr(
+            "[{\"id\":7,\"name\":\"me\",\"key_id\":\"ABC\",\"fingerprint\":\"FP\"," +
+            "\"can_sign\":true,\"emails\":[{\"email\":\"a@example.com\"}],\"raw_key\":\"SECRET\"}]") }
+        val gpg = api.myGpgKeys()
+        check("soc api gpg keys no raw", gpg[0].canSign && gpg[0].emailCount == 1 &&
+            gpg[0].fingerprint == "FP")
+        http.responder = { _, _ -> arr("{\"id\":7,\"key_id\":\"ABC\"}") }
+        api.myGpgKey(7)
+        check("soc api gpg detail", last().second.endsWith("/user/gpg_keys/7"))
+        http.responder = { _, _ -> HttpResponse(201, emptyMap(),
+            "{\"id\":8,\"key_id\":\"DEF\"}".toByteArray(), "") }
+        api.addGpgKey(null, "-----BEGIN PGP PUBLIC KEY BLOCK-----x")
+        check("soc api gpg add", last().third.contains("\"armored_public_key\""))
+        http.responder = { _, _ -> empty204() }
+        api.deleteGpgKey(8)
+        check("soc api gpg delete", last().second.endsWith("/user/gpg_keys/8"))
+        http.responder = { _, _ -> arr("[{\"id\":9,\"title\":\"sign\",\"key\":\"$pub\"}]") }
+        check("soc api signing keys", api.mySshSigningKeys()[0].id == 9L &&
+            last().second.contains("/user/ssh_signing_keys"))
+        http.responder = { _, _ -> arr("{\"id\":9,\"title\":\"sign\",\"key\":\"$pub\"}") }
+        api.mySshSigningKey(9)
+        check("soc api signing detail", last().second.endsWith("/user/ssh_signing_keys/9"))
+        http.responder = { _, _ -> HttpResponse(201, emptyMap(),
+            "{\"id\":10,\"title\":\"sign\",\"key\":\"$pub\"}".toByteArray(), "") }
+        api.addSshSigningKey("sign", pub)
+        check("soc api signing add", last().first == "POST")
+        http.responder = { _, _ -> empty204() }
+        api.deleteSshSigningKey(10)
+        check("soc api signing delete", last().second.endsWith("/user/ssh_signing_keys/10"))
+
+        // 仓库邀请
+        http.responder = { _, _ -> arr(
+            "[{\"id\":3,\"repository\":{\"full_name\":\"o/r\"},\"inviter\":{\"login\":\"boss\"}," +
+            "\"permissions\":\"write\",\"created_at\":\"2026-01-01T00:00:00Z\"}]") }
+        val inv = api.myRepoInvitations()
+        check("soc api invitations", inv[0].repoFullName == "o/r" && inv[0].permission == "write")
+        http.responder = { _, _ -> empty204() }
+        api.acceptRepoInvitation(3)
+        check("soc api invitation accept", last().first == "PATCH" &&
+            last().second.endsWith("/user/repository_invitations/3"))
+        api.declineRepoInvitation(3)
+        check("soc api invitation decline", last().first == "DELETE")
+
+        // Packages / 账单
+        http.responder = { _, _ -> arr(
+            "[{\"id\":1,\"name\":\"pkg\",\"package_type\":\"npm\",\"visibility\":\"public\",\"version_count\":2}]") }
+        check("soc api packages", api.myPackages("npm")[0].versionCount == 2L &&
+            last().second.contains("/user/packages?package_type=npm"))
+        http.responder = { _, _ -> arr("{\"total_minutes_used\":10}") }
+        for (kind in listOf("actions", "packages", "shared-storage", "usage")) {
+            api.userBilling("me", kind)
+        }
+        check("soc api billing kinds", http.calls.takeLast(4).map {
+            it.second.substringAfter("/settings/billing/")
+        } == listOf("actions", "packages", "shared-storage", "usage"))
+
+        // 通知标完成 / 线程订阅
+        http.responder = { _, _ -> empty204() }
+        api.markNotificationDone("42")
+        check("soc api notif done", last().first == "DELETE" &&
+            last().second.endsWith("/notifications/threads/42"))
+        http.responder = { _, _ -> arr("{\"subscribed\":true,\"ignored\":false,\"reason\":\"manual\"}") }
+        check("soc api thread sub get", api.threadSubscription("42")?.subscribed == true &&
+            last().second.endsWith("/notifications/threads/42/subscription"))
+        api.setThreadSubscription("42", ignored = true)
+        check("soc api thread sub mute", last().first == "PUT" &&
+            last().third.contains("\"ignored\":true"))
+        http.responder = { _, _ -> empty204() }
+        api.deleteThreadSubscription("42")
+        check("soc api thread sub delete", last().first == "DELETE")
+
+        // 订阅仓库
+        http.responder = { _, _ -> arr(
+            "[{\"id\":1,\"full_name\":\"o/r\",\"name\":\"r\",\"owner\":{\"login\":\"o\"}}]") }
+        check("soc api subscriptions", api.mySubscriptions()[0].fullName == "o/r" &&
+            last().second.contains("/user/subscriptions"))
+        http.responder = { _, _ -> arr("{\"subscribed\":true,\"ignored\":true}") }
+        check("soc api subscription of", api.mySubscriptionOf("o", "r")?.ignored == true &&
+            last().second.endsWith("/user/subscriptions/o/r"))
+        api.setMySubscription("o", "r", ignored = false)
+        check("soc api subscription set", last().first == "PUT")
+        http.responder = { _, _ -> empty204() }
+        api.deleteMySubscription("o", "r")
+        check("soc api subscription delete", last().first == "DELETE")
+
+        // Gist 评论改删 / 提交历史
+        http.responder = { _, _ -> arr(
+            "{\"id\":11,\"user\":{\"login\":\"me\"},\"body\":\"hi2\",\"created_at\":\"2026-01-01T00:00:00Z\"}") }
+        check("soc api gist comment update",
+            api.updateGistComment("g1", 11, "hi2").body == "hi2" &&
+            last().first == "PATCH" && last().second.endsWith("/gists/g1/comments/11"))
+        http.responder = { _, _ -> empty204() }
+        api.deleteGistComment("g1", 11)
+        check("soc api gist comment delete", last().first == "DELETE")
+        http.responder = { _, _ -> arr(
+            "[{\"version\":\"abc123\",\"committed_at\":\"2026-01-01T00:00:00Z\"," +
+            "\"change_status\":{\"additions\":3,\"deletions\":1},\"user\":{\"login\":\"me\"}}]") }
+        check("soc api gist commits", api.gistCommits("g1")[0].additions == 3L &&
+            last().second.endsWith("/gists/g1/commits?per_page=100"))
+
+        // 全站事件 / Feed（不回含令牌 URL）
+        http.responder = { _, _ -> arr(
+            "[{\"type\":\"PushEvent\",\"actor\":{\"login\":\"a\"},\"repo\":{\"name\":\"o/r\"}," +
+            "\"created_at\":\"2026-01-01T00:00:00Z\",\"payload\":{\"size\":2,\"ref\":\"refs/heads/main\"}}]") }
+        check("soc api public events", api.publicEvents()[0].summary.contains("推送了 2") &&
+            last().second.contains("/events?"))
+        http.responder = { _, _ -> arr(
+            "{\"timeline_url\":\"https://github.com/timeline\"," +
+            "\"current_user_url\":\"https://github.com/me.private.atom?token=SECRET\"}") }
+        val feeds = api.feedKinds()
+        check("soc api feed kinds no token url",
+            feeds == listOf("current_user", "timeline") &&
+            feeds.none { it.contains("SECRET") })
+
+        // Lists GraphQL 解析与 mutation
+        val listsData = Json.parse(
+            "{\"viewer\":{\"lists\":{\"nodes\":[{\"id\":\"L1\",\"name\":\"待读\"," +
+            "\"description\":null,\"isPrivate\":true,\"items\":{\"totalCount\":1,\"nodes\":[" +
+            "{\"id\":\"R1\",\"nameWithOwner\":\"o/r\"}]}}]}}}"
+        ) as Json.Obj
+        val parsedLists = UserListParse.lists(listsData)
+        check("soc lists parse", parsedLists[0].isPrivate &&
+            parsedLists[0].items[0].label == "o/r" && parsedLists[0].items[0].isRepo)
+        http.responder = { _, _ -> arr(
+            "{\"data\":{\"viewer\":{\"lists\":{\"nodes\":[]}},\"rateLimit\":{}}}") }
+        api.myUserLists()
+        check("soc api lists query", last().second.endsWith("/graphql") &&
+            last().third.contains("lists(first: 100)"))
+        http.responder = { _, _ -> arr(
+            "{\"data\":{\"createUserList\":{\"list\":{\"id\":\"L2\"}}}}") }
+        check("soc api list create", api.createUserList("新", null, false) == "L2" &&
+            last().third.contains("createUserList"))
+        http.responder = { _, _ -> arr(
+            "{\"data\":{\"updateUserList\":{\"list\":{\"id\":\"L2\"}}}}") }
+        api.updateUserList("L2", "改名", "desc", true)
+        check("soc api list update", last().third.contains("updateUserList") &&
+            last().third.contains("\"isPrivate\":true"))
+        http.responder = { _, _ -> arr(
+            "{\"data\":{\"deleteUserList\":{\"clientMutationId\":null}}}") }
+        api.deleteUserList("L2")
+        check("soc api list delete", last().third.contains("deleteUserList"))
+        http.responder = { _, _ -> arr("{\"data\":{\"repository\":{\"id\":\"R9\"}}}") }
+        check("soc api repo node id", api.repoNodeId("o", "r") == "R9")
+        http.responder = { _, _ -> arr(
+            "{\"data\":{\"updateUserListsForItem\":{\"lists\":[{\"id\":\"L1\"}]}}}") }
+        api.setListsForItem("R9", listOf("L1", "L2"))
+        check("soc api set lists for item", last().third.contains("updateUserListsForItem") &&
+            last().third.contains("\"listIds\":[\"L1\",\"L2\"]"))
+
+        // Discussions 搜索 / 赞助
+        http.responder = { _, _ -> arr(
+            "{\"data\":{\"search\":{\"nodes\":[{\"number\":4,\"title\":\"问\",\"createdAt\":\"2026-01-01T00:00:00Z\"," +
+            "\"author\":{\"login\":\"a\"},\"category\":{\"name\":\"Q&A\"},\"comments\":{\"totalCount\":2}," +
+            "\"repository\":{\"nameWithOwner\":\"o/r\"}}]},\"rateLimit\":{}}}") }
+        val dh = api.searchDiscussions("问")
+        check("soc api discussion search", dh[0].repoFullName == "o/r" && dh[0].comments == 2L &&
+            last().third.contains("type: DISCUSSION"))
+        val sponsorData = Json.parse(
+            "{\"user\":{\"login\":\"me\",\"isSponsorable\":true,\"viewerIsSponsoring\":false," +
+            "\"sponsors\":{\"totalCount\":5},\"sponsorshipsAsMaintainer\":{\"totalCount\":1}," +
+            "\"sponsorsListing\":{\"slug\":\"me\",\"activeGoal\":{\"title\":\"目标\",\"percentComplete\":40}," +
+            "\"tiers\":{\"nodes\":[{\"name\":\"基础\",\"monthlyPriceInDollars\":5,\"isOneTime\":false}]}}}}"
+        ) as Json.Obj
+        val sponsor = SponsorParse.info(sponsorData)
+        check("soc sponsor parse", sponsor?.sponsorCount == 5L &&
+            sponsor.tiers[0].monthlyDollars == 5L && sponsor.goalPercent == 40L)
+        http.responder = { _, _ -> arr("{\"data\":${sponsorData.render()}}") }
+        check("soc api sponsor info", api.sponsorInfo("me")?.isSponsorable == true)
+
+        // 撤销应用授权（Basic 认证，secret 不进 URL/body）
+        http.responder = { _, _ -> empty204() }
+        api.revokeAppAuthorization("cid", "csecret", "tok123", wholeGrant = false)
+        check("soc api revoke token", last().first == "DELETE" &&
+            last().second.endsWith("/applications/cid/token") &&
+            http.lastHeaders["Authorization"]?.startsWith("Basic ") == true &&
+            !last().second.contains("csecret") && !last().third.contains("csecret"))
+        api.revokeAppAuthorization("cid", "csecret", "tok123", wholeGrant = true)
+        check("soc api revoke grant", last().second.endsWith("/applications/cid/grant"))
+
+        // 趋势近似
+        http.responder = { _, _ -> arr(
+            "{\"items\":[{\"id\":1,\"full_name\":\"o/new\",\"name\":\"new\",\"owner\":{\"login\":\"o\"}," +
+            "\"stargazers_count\":99}]}") }
+        check("soc api trending", api.trendingRepos(7, null)[0].stars == 99L &&
+            last().second.contains("/search/repositories") &&
+            last().second.contains("sort=stars"))
+
+        // Issue/PR 长尾：评论改删
+        http.responder = { _, _ -> arr(
+            "{\"id\":21,\"user\":{\"login\":\"me\"},\"body\":\"x\",\"created_at\":\"2026-01-01T00:00:00Z\"}") }
+        api.updateIssueComment("o", "r", 21, "x")
+        check("soc api issue comment update", last().first == "PATCH" &&
+            last().second.endsWith("/repos/o/r/issues/comments/21"))
+        http.responder = { _, _ -> empty204() }
+        api.deleteIssueComment("o", "r", 21)
+        check("soc api issue comment delete", last().first == "DELETE")
+        http.responder = { _, _ -> arr(
+            "{\"id\":22,\"user\":{\"login\":\"me\"},\"body\":\"y\",\"path\":\"a.kt\",\"line\":3}") }
+        check("soc api pull comment update",
+            api.updatePullComment("o", "r", 22, "y").line == 3L &&
+            last().second.endsWith("/repos/o/r/pulls/comments/22"))
+        http.responder = { _, _ -> empty204() }
+        api.deletePullComment("o", "r", 22)
+        check("soc api pull comment delete", last().first == "DELETE")
+
+        // 反应明细/添加/撤销
+        http.responder = { _, _ -> arr(
+            "[{\"id\":31,\"content\":\"+1\",\"user\":{\"login\":\"me\"}}]") }
+        check("soc api issue reactions detail",
+            api.issueReactionDetails("o", "r", 1)[0].id == 31L)
+        http.responder = { _, _ -> empty204() }
+        api.deleteIssueReaction("o", "r", 1, 31)
+        check("soc api issue reaction delete",
+            last().second.endsWith("/issues/1/reactions/31"))
+        http.responder = { _, _ -> arr(
+            "[{\"id\":32,\"content\":\"heart\",\"user\":{\"login\":\"me\"}}]") }
+        check("soc api issue comment reactions",
+            api.issueCommentReactions("o", "r", 21)[0].content == "heart" &&
+            last().second.endsWith("/issues/comments/21/reactions?per_page=100"))
+        http.responder = { _, _ -> HttpResponse(201, emptyMap(), "{}".toByteArray(), "") }
+        api.addIssueCommentReaction("o", "r", 21, "heart")
+        check("soc api issue comment reaction add", last().first == "POST" &&
+            last().third.contains("\"content\":\"heart\""))
+        http.responder = { _, _ -> empty204() }
+        api.deleteIssueCommentReaction("o", "r", 21, 32)
+        check("soc api issue comment reaction delete",
+            last().second.endsWith("/issues/comments/21/reactions/32"))
+        http.responder = { _, _ -> arr(
+            "[{\"id\":33,\"content\":\"eyes\",\"user\":{\"login\":\"me\"}}]") }
+        check("soc api pull comment reactions",
+            api.pullCommentReactions("o", "r", 22)[0].id == 33L &&
+            last().second.contains("/pulls/comments/22/reactions"))
+        http.responder = { _, _ -> HttpResponse(201, emptyMap(), "{}".toByteArray(), "") }
+        api.addPullCommentReaction("o", "r", 22, "eyes")
+        check("soc api pull comment reaction add", last().first == "POST")
+        http.responder = { _, _ -> empty204() }
+        api.deletePullCommentReaction("o", "r", 22, 33)
+        check("soc api pull comment reaction delete",
+            last().second.endsWith("/pulls/comments/22/reactions/33"))
+
+        // 行内评论新建/回复、撤销评审请求、驳回评审
+        http.responder = { _, _ -> HttpResponse(201, emptyMap(),
+            "{\"id\":41,\"user\":{\"login\":\"me\"},\"body\":\"nit\",\"path\":\"a.kt\",\"line\":3}"
+                .toByteArray(), "") }
+        api.createPullReviewComment("o", "r", 2, "nit", "sha123", "a.kt", 3)
+        check("soc api inline comment create", last().first == "POST" &&
+            last().second.endsWith("/pulls/2/comments") &&
+            last().third.contains("\"commit_id\":\"sha123\"") &&
+            last().third.contains("\"side\":\"RIGHT\""))
+        api.replyPullReviewComment("o", "r", 2, 41, "ok")
+        check("soc api inline comment reply",
+            last().second.endsWith("/pulls/2/comments/41/replies"))
+        http.responder = { _, _ -> empty204() }
+        api.removeRequestedReviewers("o", "r", 2, listOf("rev1"))
+        check("soc api remove reviewers", last().first == "DELETE" &&
+            last().second.endsWith("/pulls/2/requested_reviewers") &&
+            last().third.contains("\"reviewers\":[\"rev1\"]"))
+        http.responder = { _, _ -> arr("{\"id\":51,\"state\":\"DISMISSED\"}") }
+        api.dismissReview("o", "r", 2, 51, "已过期")
+        check("soc api dismiss review", last().first == "PUT" &&
+            last().second.endsWith("/pulls/2/reviews/51/dismissals") &&
+            last().third.contains("\"event\":\"DISMISS\""))
+
+        // 时间线/事件、我的 Issue、标签搜索
+        http.responder = { _, _ -> arr(
+            "[{\"event\":\"closed\",\"actor\":{\"login\":\"me\"},\"created_at\":\"2026-01-01T00:00:00Z\"}," +
+            "{\"event\":\"commented\",\"user\":{\"login\":\"a\"},\"body\":\"hi\"}]") }
+        val timeline = api.issueTimeline("o", "r", 1)
+        check("soc api timeline", timeline.size == 2 && timeline[1].body == "hi" &&
+            last().second.endsWith("/issues/1/timeline?per_page=100"))
+        api.issueEvents("o", "r", 1)
+        check("soc api issue events", last().second.endsWith("/issues/1/events?per_page=100"))
+        http.responder = { _, _ -> arr(
+            "[{\"number\":8,\"title\":\"t\",\"state\":\"open\",\"user\":{\"login\":\"me\"}," +
+            "\"comments\":1,\"created_at\":\"2026-01-01T00:00:00Z\",\"labels\":[]," +
+            "\"repository_url\":\"https://api.github.com/repos/o/r\"}]") }
+        val mine = api.myIssues("assigned", "open")
+        check("soc api my issues", mine[0].repoFullName == "o/r" &&
+            last().second.contains("/issues?filter=assigned"))
+        http.responder = { _, _ -> arr(
+            "{\"items\":[{\"name\":\"bug\",\"color\":\"d73a4a\",\"description\":\"缺陷\"}]}") }
+        check("soc api label search", api.searchLabels(99, "bug")[0].name == "bug" &&
+            last().second.contains("/search/labels") &&
+            last().second.contains("repository_id=99"))
     }
 
     println("RESULT passed=$passed failed=$failed")
