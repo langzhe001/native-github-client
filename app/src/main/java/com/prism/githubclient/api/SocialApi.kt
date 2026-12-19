@@ -625,7 +625,7 @@ private fun eventSummary(type: String, payload: Json.Obj?): String {
     }
 }
 
-private fun parseEvents(j: Json): List<EventItem> =
+internal fun parseEvents(j: Json): List<EventItem> =
     (j as? Json.Arr)?.items?.mapNotNull { item ->
         (item as? Json.Obj)?.let { o ->
             val type = o.str("type") ?: ""
