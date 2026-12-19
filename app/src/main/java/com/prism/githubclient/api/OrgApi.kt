@@ -329,3 +329,227 @@ fun GithubApi.setTeamMembership(org: String, teamSlug: String, username: String,
     )
     return j as? Json.Obj ?: Json.objOf()
 }
+
+// ---------------------------------------------------------------- 组织级 Secrets
+
+data class OrgSecretInfo(
+    val name: String,
+    val visibility: String?,
+    val createdAt: String?,
+    val updatedAt: String?,
+)
+
+data class OrgVariableInfo(
+    val name: String,
+    val value: String,
+    val visibility: String?,
+    val createdAt: String?,
+    val updatedAt: String?,
+)
+
+private fun parseOrgSecret(o: Json.Obj): OrgSecretInfo? {
+    val n = o.str("name") ?: return null
+    return OrgSecretInfo(n, o.str("visibility"), o.str("created_at"), o.str("updated_at"))
+}
+
+private fun parseOrgVariable(o: Json.Obj): OrgVariableInfo? {
+    val n = o.str("name") ?: return null
+    return OrgVariableInfo(
+        n, o.str("value") ?: "", o.str("visibility"), o.str("created_at"), o.str("updated_at"),
+    )
+}
+
+/** GET /orgs/{org}/actions/secrets：组织 Secrets 列表（值不可读回）。需管理员。 */
+fun GithubApi.listOrgSecrets(org: String): List<OrgSecretInfo> {
+    val out = mutableListOf<OrgSecretInfo>()
+    var page = 1
+    while (page <= 20) {
+        val (j, _) = getJson("${orgBase(org)}/actions/secrets?per_page=100&page=$page")
+        val o = j as? Json.Obj ?: break
+        val items = o.arr("secrets").mapNotNull { (it as? Json.Obj)?.let(::parseOrgSecret) }
+        out.addAll(items)
+        val total = o.long("total_count") ?: out.size.toLong()
+        if (items.isEmpty() || out.size >= total) break
+        page++
+    }
+    return out
+}
+
+/** GET /orgs/{org}/actions/secrets/{name}：单个组织 Secret 元信息，不存在 404 -> null。 */
+fun GithubApi.orgSecret(org: String, name: String): OrgSecretInfo? = try {
+    val (j, _) = getJson("${orgBase(org)}/actions/secrets/${enc(name)}")
+    (j as? Json.Obj)?.let(::parseOrgSecret)
+} catch (e: ApiException) {
+    if (e.status == 404) null else throw e
+}
+
+/** CharArray -> UTF-8 字节，不经 String；编码器内部缓冲一并清零（同 SecretsApi 纪律）。 */
+private fun CharArray.toUtf8BytesOrg(): ByteArray {
+    val buf = StandardCharsets.UTF_8.newEncoder().encode(CharBuffer.wrap(this))
+    val out = ByteArray(buf.remaining())
+    buf.get(out)
+    if (buf.hasArray()) buf.array().fill(0)
+    return out
+}
+
+/**
+ * PUT /orgs/{org}/actions/secrets/{name}：取组织公钥 -> sealed box 加密 -> 写入。
+ * visibility: all/private/selected；selected 时 selectedRepoIds 必填。
+ * [value] 由调用方清零；本函数内的明文字节副本用后清零，不入日志不落盘。
+ */
+fun GithubApi.putOrgSecret(
+    org: String,
+    name: String,
+    value: CharArray,
+    visibility: String,
+    selectedRepoIds: List<Long>,
+) {
+    SecretNames.validate(name)?.let { throw IllegalArgumentException(it) }
+    OrgLogic.validateVisibility(visibility, selectedRepoIds)?.let {
+        throw IllegalArgumentException(it)
+    }
+    val (j, _) = getJson("${orgBase(org)}/actions/secrets/public-key")
+    val o = j as? Json.Obj ?: throw ApiException(0, "公钥响应异常")
+    val keyId = o.str("key_id") ?: throw ApiException(0, "公钥响应缺 key_id")
+    val keyB64 = o.str("key") ?: throw ApiException(0, "公钥响应缺 key")
+    val pub = Base64.getDecoder().decode(keyB64)
+    val plain = value.toUtf8BytesOrg()
+    try {
+        val sealed = SealedBox.seal(plain, pub)
+        putJson(
+            "${orgBase(org)}/actions/secrets/${enc(name)}",
+            Json.objOf(
+                "encrypted_value" to Base64.getEncoder().encodeToString(sealed),
+                "key_id" to keyId,
+                "visibility" to visibility,
+                "selected_repository_ids" to selectedRepoIds.takeIf { visibility == "selected" },
+            ),
+        )
+    } finally {
+        plain.fill(0)
+    }
+}
+
+/** DELETE /orgs/{org}/actions/secrets/{name}。 */
+fun GithubApi.deleteOrgSecret(org: String, name: String) {
+    deleteJson("${orgBase(org)}/actions/secrets/${enc(name)}")
+}
+
+/** GET /orgs/{org}/actions/secrets/{name}/repositories：selected 可见仓列表。 */
+fun GithubApi.orgSecretRepos(org: String, name: String): List<Repo> {
+    val (j, _) = getJson("${orgBase(org)}/actions/secrets/${enc(name)}/repositories?per_page=100")
+    val o = j as? Json.Obj ?: return emptyList()
+    return o.arr("repositories").mapNotNull { (it as? Json.Obj)?.let(Parse::repo) }
+}
+
+/** PUT /orgs/{org}/actions/secrets/{name}/repositories：整表替换可见仓。 */
+fun GithubApi.setOrgSecretRepos(org: String, name: String, repoIds: List<Long>) {
+    putJson(
+        "${orgBase(org)}/actions/secrets/${enc(name)}/repositories",
+        Json.objOf("selected_repository_ids" to repoIds),
+    )
+}
+
+/** PUT /orgs/{org}/actions/secrets/{name}/repositories/{repository_id}：追加一个可见仓。 */
+fun GithubApi.addOrgSecretRepo(org: String, name: String, repoId: Long) {
+    putJson("${orgBase(org)}/actions/secrets/${enc(name)}/repositories/$repoId", null)
+}
+
+/** DELETE /orgs/{org}/actions/secrets/{name}/repositories/{repository_id}：移除一个可见仓。 */
+fun GithubApi.removeOrgSecretRepo(org: String, name: String, repoId: Long) {
+    deleteJson("${orgBase(org)}/actions/secrets/${enc(name)}/repositories/$repoId")
+}
+
+// ---------------------------------------------------------------- 组织级 Variables
+
+/** GET /orgs/{org}/actions/variables：组织 Variables 列表（非保密，值可读回）。 */
+fun GithubApi.listOrgVariables(org: String): List<OrgVariableInfo> {
+    val out = mutableListOf<OrgVariableInfo>()
+    var page = 1
+    while (page <= 20) {
+        val (j, _) = getJson("${orgBase(org)}/actions/variables?per_page=100&page=$page")
+        val o = j as? Json.Obj ?: break
+        val items = o.arr("variables").mapNotNull { (it as? Json.Obj)?.let(::parseOrgVariable) }
+        out.addAll(items)
+        val total = o.long("total_count") ?: out.size.toLong()
+        if (items.isEmpty() || out.size >= total) break
+        page++
+    }
+    return out
+}
+
+/** GET /orgs/{org}/actions/variables/{name}：单个组织 Variable，不存在 404 -> null。 */
+fun GithubApi.orgVariable(org: String, name: String): OrgVariableInfo? = try {
+    val (j, _) = getJson("${orgBase(org)}/actions/variables/${enc(name)}")
+    (j as? Json.Obj)?.let(::parseOrgVariable)
+} catch (e: ApiException) {
+    if (e.status == 404) null else throw e
+}
+
+/** POST /orgs/{org}/actions/variables：新建组织 Variable。 */
+fun GithubApi.createOrgVariable(
+    org: String, name: String, value: String, visibility: String, selectedRepoIds: List<Long>,
+) {
+    SecretNames.validate(name)?.let { throw IllegalArgumentException(it) }
+    OrgLogic.validateVisibility(visibility, selectedRepoIds)?.let {
+        throw IllegalArgumentException(it)
+    }
+    postJson(
+        "${orgBase(org)}/actions/variables",
+        Json.objOf(
+            "name" to name,
+            "value" to value,
+            "visibility" to visibility,
+            "selected_repository_ids" to selectedRepoIds.takeIf { visibility == "selected" },
+        ),
+    )
+}
+
+/** PATCH /orgs/{org}/actions/variables/{name}：更新值与可见性（selected 时带可见仓整表）。 */
+fun GithubApi.updateOrgVariable(
+    org: String, name: String, value: String, visibility: String, selectedRepoIds: List<Long>,
+) {
+    SecretNames.validate(name)?.let { throw IllegalArgumentException(it) }
+    OrgLogic.validateVisibility(visibility, selectedRepoIds)?.let {
+        throw IllegalArgumentException(it)
+    }
+    patchJson(
+        "${orgBase(org)}/actions/variables/${enc(name)}",
+        Json.objOf(
+            "name" to name,
+            "value" to value,
+            "visibility" to visibility,
+            "selected_repository_ids" to selectedRepoIds.takeIf { visibility == "selected" },
+        ),
+    )
+}
+
+/** DELETE /orgs/{org}/actions/variables/{name}。 */
+fun GithubApi.deleteOrgVariable(org: String, name: String) {
+    deleteJson("${orgBase(org)}/actions/variables/${enc(name)}")
+}
+
+/** GET /orgs/{org}/actions/variables/{name}/repositories：selected 可见仓列表。 */
+fun GithubApi.orgVariableRepos(org: String, name: String): List<Repo> {
+    val (j, _) = getJson("${orgBase(org)}/actions/variables/${enc(name)}/repositories?per_page=100")
+    val o = j as? Json.Obj ?: return emptyList()
+    return o.arr("repositories").mapNotNull { (it as? Json.Obj)?.let(Parse::repo) }
+}
+
+/** PUT /orgs/{org}/actions/variables/{name}/repositories：整表替换可见仓。 */
+fun GithubApi.setOrgVariableRepos(org: String, name: String, repoIds: List<Long>) {
+    putJson(
+        "${orgBase(org)}/actions/variables/${enc(name)}/repositories",
+        Json.objOf("selected_repository_ids" to repoIds),
+    )
+}
+
+/** PUT /orgs/{org}/actions/variables/{name}/repositories/{repository_id}：追加一个可见仓。 */
+fun GithubApi.addOrgVariableRepo(org: String, name: String, repoId: Long) {
+    putJson("${orgBase(org)}/actions/variables/${enc(name)}/repositories/$repoId", null)
+}
+
+/** DELETE /orgs/{org}/actions/variables/{name}/repositories/{repository_id}：移除一个可见仓。 */
+fun GithubApi.removeOrgVariableRepo(org: String, name: String, repoId: Long) {
+    deleteJson("${orgBase(org)}/actions/variables/${enc(name)}/repositories/$repoId")
+}
