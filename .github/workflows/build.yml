@@ -43,7 +43,7 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@45ef3475982387c16ac1c8c5cf827f9529401e2f # v6.5.0
         with:
-          gradle-version: '8.7'
+          gradle-version: '8.10.2'
       - name: Build unsigned release APK
         run: gradle :app:assembleRelease --no-daemon
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
