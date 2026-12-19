@@ -647,6 +647,18 @@ fun main() {
         pinned[0].language == "Kotlin" && pinned[0].private && pinned[0].stars == 5L)
     check("pinned empty", com.prism.githubclient.api.PinnedParse.repos(Json.objOf()).isEmpty())
 
+    // ---- Discussions ----
+    val disc = com.prism.githubclient.api.DiscussionParse.discussion(
+        Json.parse("""{"id":"D_1","number":7,"title":"t","body":"b","closed":false,"upvoteCount":3,"viewerHasUpvoted":true,"author":{"login":"lz"},"category":{"name":"Q&A"},"comments":{"totalCount":2},"answer":{"id":"DC_1"},"createdAt":"2026-12-19T00:00:00Z"}""") as Json.Obj)
+    check("discussion parse", disc.number == 7L && disc.category == "Q&A" &&
+        disc.comments == 2L && disc.answerChosen && disc.viewerHasUpvoted)
+    val discComment = com.prism.githubclient.api.DiscussionParse.comment(
+        Json.parse("""{"id":"DC_1","body":"a","upvoteCount":1,"isAnswer":true,"author":{"login":"lz"},"createdAt":"2026-12-19T00:00:00Z"}""") as Json.Obj)
+    check("discussion comment parse", discComment.isAnswer && discComment.author == "lz")
+    val discCats = com.prism.githubclient.api.DiscussionParse.categories(
+        Json.parse("""{"repository":{"discussionCategories":{"nodes":[{"id":"DIC_1","name":"Q&A","isAnswerable":true}]}}}""") as Json.Obj)
+    check("discussion categories parse", discCats.size == 1 && discCats[0].isAnswerable)
+
     println("RESULT passed=$passed failed=$failed")
     if (failed > 0) kotlin.system.exitProcess(1)
 }

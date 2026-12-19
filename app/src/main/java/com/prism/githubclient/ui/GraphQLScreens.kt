@@ -13,6 +13,14 @@ import com.prism.githubclient.api.ContributionCalendar
 import com.prism.githubclient.api.ContributionParse
 import com.prism.githubclient.api.contributionCalendar
 import com.prism.githubclient.api.pinnedRepos
+import com.prism.githubclient.api.discussions
+import com.prism.githubclient.api.discussionDetail
+import com.prism.githubclient.api.discussionCategories
+import com.prism.githubclient.api.createDiscussion
+import com.prism.githubclient.api.addDiscussionComment
+import com.prism.githubclient.api.setDiscussionClosed
+import com.prism.githubclient.api.setUpvote
+import com.prism.githubclient.api.setDiscussionAnswer
 
 /**
  * GraphQL 面 UI：贡献日历热力图 / 置顶 / Discussions / ProjectsV2 / Blame。
@@ -105,4 +113,169 @@ fun MainActivity.pinnedCard(login: String): View {
         inner
     }
     return holder
+}
+
+// ---- Discussions ----
+
+fun MainActivity.discussionsView(repo: com.prism.githubclient.api.Repo): View {
+    val (scroll, col) = scrollColumn(p)
+    col.addView(primaryButton("新建 Discussion") {
+        push("新建 Discussion") { newDiscussionView(repo) }
+    })
+    val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    col.addView(holder)
+    async(holder) {
+        val items = api.discussions(repo.owner, repo.name)
+        val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        if (items.isEmpty()) {
+            inner.addView(emptyState(p, "暂无 Discussion（仓库未开启时同样为空）"))
+        }
+        for (d in items) {
+            inner.addView(card(p).apply {
+                addView(textView("#${d.number}  ${d.title}", 15f, p.text, bold = true))
+                addView(textView(
+                    listOfNotNull(
+                        d.category.takeIf { it.isNotBlank() },
+                        "@${d.author}",
+                        "评论 ${d.comments}",
+                        "赞 ${d.upvotes}",
+                        if (d.closed) "已关闭" else null,
+                        if (d.answerChosen) "已采纳" else null,
+                        relativeTime(d.createdAt).takeIf { it.isNotBlank() },
+                    ).joinToString("  ·  "),
+                    13f, p.textDim,
+                ))
+                setOnClickListener {
+                    push("#${d.number}") { discussionDetailView(repo, d.number) }
+                }
+            })
+        }
+        inner
+    }
+    return scroll
+}
+
+fun MainActivity.discussionDetailView(
+    repo: com.prism.githubclient.api.Repo, number: Long,
+): View {
+    val (scroll, col) = scrollColumn(p)
+    val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    col.addView(holder)
+    fun load() {
+        holder.removeAllViews()
+        async(holder) {
+            val (d, comments) = api.discussionDetail(repo.owner, repo.name, number)
+            val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            inner.addView(textView(d.title, 20f, p.text, bold = true))
+            inner.addView(textView(
+                listOfNotNull(
+                    d.category.takeIf { it.isNotBlank() }, "@${d.author}",
+                    if (d.closed) "已关闭" else "开放中",
+                    "赞 ${d.upvotes}",
+                    relativeTime(d.createdAt, withTime = true).takeIf { it.isNotBlank() },
+                ).joinToString("  ·  "),
+                13f, p.textDim,
+            ))
+            if (!d.body.isNullOrBlank()) {
+                inner.addView(spacer(8))
+                inner.addView(markdownView(d.body))
+            }
+            val status = textView("", 14f, p.textDim)
+            inner.addView(spacer(8))
+            inner.addView(ghostButton(if (d.viewerHasUpvoted) "取消点赞" else "点赞") {
+                runBg(status, "处理中…", {
+                    api.setUpvote(d.id, !d.viewerHasUpvoted); "已更新"
+                }) { load() }
+            })
+            inner.addView(ghostButton(if (d.closed) "重新打开" else "关闭此 Discussion") {
+                runBg(status, "处理中…", {
+                    api.setDiscussionClosed(d.id, !d.closed); "已更新"
+                }) { load() }
+            })
+            inner.addView(status)
+            inner.addView(groupLabel(p, "评论 ${comments.size}"))
+            for (c in comments) {
+                inner.addView(card(p).apply {
+                    addView(textView(
+                        "@${c.author}  ·  ${relativeTime(c.createdAt)}" +
+                            (if (c.isAnswer) "  ·  已采纳答案" else "") +
+                            "  ·  赞 ${c.upvotes}",
+                        14f, p.text, bold = true,
+                    ))
+                    if (!c.body.isNullOrBlank()) addView(markdownView(c.body))
+                    addView(ghostButton(if (c.isAnswer) "取消采纳" else "采纳为答案") {
+                        runBg(status, "处理中…", {
+                            api.setDiscussionAnswer(c.id, !c.isAnswer); "已更新"
+                        }) { load() }
+                    })
+                })
+            }
+            val input = input(p, "写评论…", minLines = 2)
+            inner.addView(spacer(8))
+            inner.addView(input)
+            inner.addView(spacer(8))
+            inner.addView(primaryButton("发表评论") {
+                val body = input.text.toString().trim()
+                if (body.isEmpty()) return@primaryButton
+                runBg(status, "发表中…", {
+                    api.addDiscussionComment(d.id, body); "已发表"
+                }) { load() }
+            })
+            inner
+        }
+    }
+    load()
+    return scroll
+}
+
+fun MainActivity.newDiscussionView(repo: com.prism.githubclient.api.Repo): View {
+    val (scroll, col) = scrollColumn(p)
+    val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    col.addView(holder)
+    async(holder) {
+        val (repoId, categories) = api.discussionCategories(repo.owner, repo.name)
+        val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        if (categories.isEmpty()) {
+            inner.addView(emptyState(p, "此仓库未开启 Discussions 或无分类"))
+            return@async inner
+        }
+        var selected = categories[0]
+        val catStatus = textView("分类：${selected.name}", 14f, p.textDim)
+        inner.addView(fieldLabel(p, "分类"))
+        val chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        categories.take(4).forEach { cat ->
+            chips.addView(ghostButton(cat.name) {
+                selected = cat
+                catStatus.text = "分类：${cat.name}" +
+                    if (cat.isAnswerable) "（问答型，可采纳答案）" else ""
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f,
+                ).apply { rightMargin = dp(6) }
+            })
+        }
+        inner.addView(chips)
+        inner.addView(catStatus)
+        val titleInput = input(p, "标题")
+        val bodyInput = input(p, "正文（Markdown）", minLines = 5)
+        val status = textView("", 14f, p.textDim)
+        inner.addView(fieldLabel(p, "标题")); inner.addView(titleInput)
+        inner.addView(fieldLabel(p, "正文")); inner.addView(bodyInput)
+        inner.addView(spacer(12))
+        inner.addView(primaryButton("创建") {
+            val title = titleInput.text.toString().trim()
+            val body = bodyInput.text.toString().trim()
+            if (title.isEmpty() || body.isEmpty()) {
+                status.text = "标题与正文不能为空"
+                return@primaryButton
+            }
+            runBg(status, "创建中…", {
+                val n = api.createDiscussion(repoId, selected.id, title, body)
+                "已创建 #$n，返回列表刷新可见"
+            })
+        })
+        inner.addView(status)
+        inner
+    }
+    return scroll
 }

@@ -61,6 +61,7 @@ import com.prism.githubclient.ui.opsHomeView
 import com.prism.githubclient.ui.healthBoardView
 import com.prism.githubclient.ui.contributionCard
 import com.prism.githubclient.ui.pinnedCard
+import com.prism.githubclient.ui.discussionsView
 import com.prism.githubclient.core.DownloadKind
 import com.prism.githubclient.core.DownloadRecord
 import com.prism.githubclient.download.DownloadManager
@@ -1016,6 +1017,9 @@ class MainActivity : Activity() {
         col.addView(groupCard(p, listOf(
             navRow(p, R.drawable.ic_issue, "Issue / PR", "议题、拉取请求与评审") {
                 push("Issue / PR") { issuesHomeView(repo) }
+            },
+            navRow(p, R.drawable.ic_note, "Discussions", "讨论区 · 问答采纳") {
+                push("Discussions") { discussionsView(repo) }
             },
             navRow(p, R.drawable.ic_person, "贡献者 / Star / Fork", "参与者与社交") {
                 push("贡献者 / Star / Fork") { repoSocialView(repo) }

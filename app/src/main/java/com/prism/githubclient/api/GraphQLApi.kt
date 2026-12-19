@@ -107,3 +107,186 @@ fun GithubApi.pinnedRepos(login: String): List<Repo> {
     )
     return PinnedParse.repos(data)
 }
+
+// ---- Discussions ----
+
+data class DiscussionCategory(val id: String, val name: String, val isAnswerable: Boolean)
+data class Discussion(
+    val id: String, val number: Long, val title: String, val body: String?,
+    val author: String, val category: String, val createdAt: String?,
+    val comments: Long, val upvotes: Long, val closed: Boolean,
+    val answerChosen: Boolean, val viewerHasUpvoted: Boolean,
+)
+data class DiscussionComment(
+    val id: String, val author: String, val body: String?,
+    val createdAt: String?, val upvotes: Long, val isAnswer: Boolean,
+)
+
+object DiscussionParse {
+    fun discussion(o: Json.Obj): Discussion = Discussion(
+        id = o.str("id") ?: "",
+        number = o.long("number") ?: 0,
+        title = o.str("title") ?: "",
+        body = o.str("body"),
+        author = o.obj("author")?.str("login") ?: "",
+        category = o.obj("category")?.str("name") ?: "",
+        createdAt = o.str("createdAt"),
+        comments = o.obj("comments")?.long("totalCount") ?: 0,
+        upvotes = o.long("upvoteCount") ?: 0,
+        closed = o.bool("closed") ?: false,
+        answerChosen = o.obj("answer") != null,
+        viewerHasUpvoted = o.bool("viewerHasUpvoted") ?: false,
+    )
+
+    fun comment(o: Json.Obj): DiscussionComment = DiscussionComment(
+        id = o.str("id") ?: "",
+        author = o.obj("author")?.str("login") ?: "",
+        body = o.str("body"),
+        createdAt = o.str("createdAt"),
+        upvotes = o.long("upvoteCount") ?: 0,
+        isAnswer = o.bool("isAnswer") ?: false,
+    )
+
+    fun categories(data: Json.Obj): List<DiscussionCategory> =
+        data.obj("repository")?.obj("discussionCategories")?.arr("nodes")
+            ?.mapNotNull { n ->
+                (n as? Json.Obj)?.let {
+                    DiscussionCategory(
+                        it.str("id") ?: "", it.str("name") ?: "",
+                        it.bool("isAnswerable") ?: false,
+                    )
+                }
+            } ?: emptyList()
+}
+
+private const val DISCUSSION_FIELDS =
+    "id number title body createdAt closed upvoteCount viewerHasUpvoted " +
+        "author { login } category { name } comments { totalCount } answer { id }"
+
+fun GithubApi.discussions(owner: String, name: String): List<Discussion> {
+    val data = graphql(
+        """
+        query(${'$'}owner: String!, ${'$'}name: String!) {
+          repository(owner: ${'$'}owner, name: ${'$'}name) {
+            discussions(first: 30, orderBy: {field: CREATED_AT, direction: DESC}) {
+              nodes { $DISCUSSION_FIELDS }
+            }
+          }
+          ${GraphQL.RATE_LIMIT_FRAGMENT}
+        }
+        """.trimIndent(),
+        Json.objOf("owner" to owner, "name" to name),
+    )
+    return data.obj("repository")?.obj("discussions")?.arr("nodes")
+        ?.mapNotNull { (it as? Json.Obj)?.let(DiscussionParse::discussion) } ?: emptyList()
+}
+
+fun GithubApi.discussionDetail(
+    owner: String, name: String, number: Long,
+): Pair<Discussion, List<DiscussionComment>> {
+    val data = graphql(
+        """
+        query(${'$'}owner: String!, ${'$'}name: String!, ${'$'}number: Int!) {
+          repository(owner: ${'$'}owner, name: ${'$'}name) {
+            discussion(number: ${'$'}number) {
+              $DISCUSSION_FIELDS
+              comments(first: 50) {
+                nodes { id body createdAt upvoteCount isAnswer author { login } }
+              }
+            }
+          }
+          ${GraphQL.RATE_LIMIT_FRAGMENT}
+        }
+        """.trimIndent(),
+        Json.objOf("owner" to owner, "name" to name, "number" to number),
+    )
+    val d = data.obj("repository")?.obj("discussion")
+        ?: throw com.prism.githubclient.core.GraphQLException("Discussion 不存在")
+    val comments = d.obj("comments")?.arr("nodes")
+        ?.mapNotNull { (it as? Json.Obj)?.let(DiscussionParse::comment) } ?: emptyList()
+    return DiscussionParse.discussion(d) to comments
+}
+
+/** 新建 Discussion 需要仓库 ID 与分类 ID，一并取回。 */
+fun GithubApi.discussionCategories(owner: String, name: String): Pair<String, List<DiscussionCategory>> {
+    val data = graphql(
+        """
+        query(${'$'}owner: String!, ${'$'}name: String!) {
+          repository(owner: ${'$'}owner, name: ${'$'}name) {
+            id
+            discussionCategories(first: 20) { nodes { id name isAnswerable } }
+          }
+          ${GraphQL.RATE_LIMIT_FRAGMENT}
+        }
+        """.trimIndent(),
+        Json.objOf("owner" to owner, "name" to name),
+    )
+    val repoId = data.obj("repository")?.str("id") ?: ""
+    return repoId to DiscussionParse.categories(data)
+}
+
+fun GithubApi.createDiscussion(repoId: String, categoryId: String, title: String, body: String): Long {
+    val data = graphql(
+        """
+        mutation(${'$'}input: CreateDiscussionInput!) {
+          createDiscussion(input: ${'$'}input) { discussion { number } }
+        }
+        """.trimIndent(),
+        Json.objOf("input" to Json.objOf(
+            "repositoryId" to repoId, "categoryId" to categoryId,
+            "title" to title, "body" to body,
+        )),
+    )
+    return data.obj("createDiscussion")?.obj("discussion")?.long("number") ?: 0
+}
+
+fun GithubApi.addDiscussionComment(discussionId: String, body: String) {
+    graphql(
+        """
+        mutation(${'$'}input: AddDiscussionCommentInput!) {
+          addDiscussionComment(input: ${'$'}input) { comment { id } }
+        }
+        """.trimIndent(),
+        Json.objOf("input" to Json.objOf("discussionId" to discussionId, "body" to body)),
+    )
+}
+
+fun GithubApi.setDiscussionClosed(discussionId: String, closed: Boolean) {
+    val op = if (closed) "closeDiscussion" else "reopenDiscussion"
+    val inputType = if (closed) "CloseDiscussionInput" else "ReopenDiscussionInput"
+    graphql(
+        """
+        mutation(${'$'}input: $inputType!) {
+          $op(input: ${'$'}input) { discussion { id } }
+        }
+        """.trimIndent(),
+        Json.objOf("input" to Json.objOf("discussionId" to discussionId)),
+    )
+}
+
+fun GithubApi.setUpvote(subjectId: String, upvote: Boolean) {
+    val op = if (upvote) "addUpvote" else "removeUpvote"
+    val inputType = if (upvote) "AddUpvoteInput" else "RemoveUpvoteInput"
+    graphql(
+        """
+        mutation(${'$'}input: $inputType!) {
+          $op(input: ${'$'}input) { subject { id } }
+        }
+        """.trimIndent(),
+        Json.objOf("input" to Json.objOf("subjectId" to subjectId)),
+    )
+}
+
+fun GithubApi.setDiscussionAnswer(commentId: String, mark: Boolean) {
+    val op = if (mark) "markDiscussionCommentAsAnswer" else "unmarkDiscussionCommentAsAnswer"
+    val inputType = if (mark) "MarkDiscussionCommentAsAnswerInput"
+        else "UnmarkDiscussionCommentAsAnswerInput"
+    graphql(
+        """
+        mutation(${'$'}input: $inputType!) {
+          $op(input: ${'$'}input) { discussion { id } }
+        }
+        """.trimIndent(),
+        Json.objOf("input" to Json.objOf("id" to commentId)),
+    )
+}
