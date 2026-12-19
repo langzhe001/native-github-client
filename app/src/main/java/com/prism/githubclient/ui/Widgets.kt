@@ -50,6 +50,7 @@ fun Context.input(
 fun Context.switchRow(p: Palette, label: String, desc: String?, initial: Boolean): Pair<View, Switch> {
     val sw = Switch(this).apply {
         isChecked = initial
+        jumpDrawablesToCurrentState() // 初始状态不启动画，防后台线程 Animator 崩溃
         thumbTintList = android.content.res.ColorStateList.valueOf(p.accent)
         trackTintList = android.content.res.ColorStateList.valueOf(p.accentSoft)
     }

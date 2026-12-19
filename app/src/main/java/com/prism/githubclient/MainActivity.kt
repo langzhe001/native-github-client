@@ -289,63 +289,103 @@ class MainActivity : Activity() {
         container.addView(skeleton(p))
         Thread {
             var shownCache = false
-            // 第一遍：只读缓存
+            // 第一遍：后台只预热取数（work 混有建视图，产物丢弃；
+            // Switch 等带 Animator 的控件在后台线程建会抛
+            // "Animators may only be run on Looper threads"，预热阶段吞掉，
+            // 真正建视图统一回主线程用缓存回放执行）
+            var stamp: Long? = null
+            var cacheHit = false
             try {
                 api.fetchMode = GithubApi.FetchMode.CACHE_ONLY
                 api.resetCacheStamp()
-                val cachedView = work()
-                val stamp = api.oldestCacheStamp()
-                shownCache = true
-                runOnUiThread {
-                    container.removeAllViews()
-                    if (stamp != null) {
-                        container.addView(textView(
-                            PageCache.ageLabel(stamp, System.currentTimeMillis()),
-                            11.5f, p.textFaint,
-                        ))
-                    }
-                    container.addView(cachedView)
-                }
+                work()
+                stamp = api.oldestCacheStamp()
+                cacheHit = true
             } catch (_: CacheMissException) {
                 // 无缓存，等网络遍
             } catch (_: Exception) {
-                // 缓存遍异常不打扰，网络遍兜底
-            }
-            // 第二遍：真实请求覆盖
-            try {
-                api.fetchMode = GithubApi.FetchMode.NETWORK
-                api.resetChanged()
-                val v = work()
-                val changed = api.dataChanged()
-                runOnUiThread {
-                    if (!shownCache || changed) {
-                        container.removeAllViews()
-                        container.addView(v)
-                    } else {
-                        // 数据未变：只摘掉缓存时间戳小字，不重绘
-                        if (container.childCount > 1) container.removeViewAt(0)
-                    }
-                }
-            } catch (e: Exception) {
-                if (!shownCache) {
-                    runOnUiThread {
-                        container.removeAllViews()
-                        val msg = when {
-                            e is ApiException && e.status == 401 -> "登录已失效，请重新登录"
-                            e is ApiException && e.rateLimited -> "触发 GitHub 限流，请稍后再试"
-                            else -> e.message ?: "请求失败"
-                        }
-                        container.addView(card(p).apply {
-                            background = rounded(p.dangerSoft, Palette.R_CARD)
-                            addView(textView(msg, 15f, p.danger))
-                        })
-                    }
-                }
-                // 已显示缓存时网络失败：保留缓存视图，不报错打扰
+                stamp = api.oldestCacheStamp()
+                cacheHit = stamp != null
             } finally {
                 api.fetchMode = GithubApi.FetchMode.NORMAL
             }
+            if (cacheHit) shownCache = buildOnMain(container, work, stamp)
+            // 第二遍：真实请求预热覆盖缓存，再回主线程建视图
+            var primeView: View? = null
+            var primeError: Exception? = null
+            try {
+                api.fetchMode = GithubApi.FetchMode.NETWORK
+                api.resetChanged()
+                primeView = work()
+            } catch (e: Exception) {
+                primeError = e
+            } finally {
+                api.fetchMode = GithubApi.FetchMode.NORMAL
+            }
+            val changed = api.dataChanged()
+            if (shownCache && !changed) {
+                // 数据未变：只摘掉缓存时间戳小字，不重绘
+                runOnUiThread { if (container.childCount > 1) container.removeViewAt(0) }
+                return@Thread
+            }
+            // 主线程回放建视图（取数命中刚预热的缓存，不联网）
+            val shown = buildOnMain(container, work, null)
+            if (shown) return@Thread
+            // 回放失败（如页面含未缓存的原始请求）：退回预热产物或报错
+            val pv = primeView
+            if (pv != null) {
+                runOnUiThread {
+                    container.removeAllViews()
+                    container.addView(pv)
+                }
+            } else if (!shownCache) {
+                val e = primeError
+                runOnUiThread {
+                    container.removeAllViews()
+                    val msg = when {
+                        e is ApiException && e.status == 401 -> "登录已失效，请重新登录"
+                        e is ApiException && e.rateLimited -> "触发 GitHub 限流，请稍后再试"
+                        else -> e?.message ?: "请求失败"
+                    }
+                    container.addView(card(p).apply {
+                        background = rounded(p.dangerSoft, Palette.R_CARD)
+                        addView(textView(msg, 15f, p.danger))
+                    })
+                }
+            }
+            // 已显示缓存时网络失败：保留缓存视图，不报错打扰
         }.start()
+    }
+
+    /**
+     * 主线程回放建视图：CACHE_ONLY 模式下重跑 work()，
+     * 取数全部命中缓存、视图与动画都在主线程构建。成功返回 true。
+     */
+    private fun buildOnMain(container: LinearLayout, work: () -> View, stamp: Long?): Boolean {
+        val latch = java.util.concurrent.CountDownLatch(1)
+        val ok = AtomicBoolean(false)
+        runOnUiThread {
+            try {
+                api.fetchMode = GithubApi.FetchMode.CACHE_ONLY
+                val v = work()
+                container.removeAllViews()
+                if (stamp != null) {
+                    container.addView(textView(
+                        PageCache.ageLabel(stamp, System.currentTimeMillis()),
+                        11.5f, p.textFaint,
+                    ))
+                }
+                container.addView(v)
+                ok.set(true)
+            } catch (_: Exception) {
+                // 回放失败由调用方兜底
+            } finally {
+                api.fetchMode = GithubApi.FetchMode.NORMAL
+                latch.countDown()
+            }
+        }
+        latch.await(15, java.util.concurrent.TimeUnit.SECONDS)
+        return ok.get()
     }
 
     /** 并行执行两个取数（详情页多接口并行），模式/时间戳/变化标记正确传播合并。 */

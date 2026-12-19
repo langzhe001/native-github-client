@@ -283,6 +283,8 @@ class GithubApi(internal val http: GithubHttp) {
     }
     internal fun requestRaw(method: String, url: String, body: ByteArray? = null, contentType: String? = null, accept: String = "application/vnd.github+json", maxBodyBytes: Int = 64*1024*1024): com.prism.githubclient.net.HttpResponse {
         if (method.uppercase() != "GET" && method.uppercase() != "HEAD") guardWrite(url)
+        // 缓存遍/主线程回放不发原始请求（未缓存），抛 CacheMiss 由 UI 兜底
+        if (fetchMode == FetchMode.CACHE_ONLY) throw CacheMissException(url)
         val resp = http.request(method, url, body = body, contentType = contentType, accept = accept, maxBodyBytes = maxBodyBytes)
         ensureOk(resp.status, resp.bodyText(), resp.headers)
         if (method.uppercase() != "GET" && method.uppercase() != "HEAD") invalidateAfterWrite(url)

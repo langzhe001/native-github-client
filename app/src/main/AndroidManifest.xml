@@ -6,7 +6,8 @@
 
     <application
         android:label="GitHub 客户端"
-        android:icon="@drawable/ic_repo"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="false"

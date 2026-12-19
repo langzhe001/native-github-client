@@ -347,6 +347,12 @@ fun main() {
     fake.responder = { _, _ -> HttpResponse(201, emptyMap(), "{\"id\":9,\"user\":{\"login\":\"me\"}}".toByteArray(), "") }
     apiT.addComment("o", "r", 1, "hi")
     check("write invalidates cache", apiT.cache!!.get("https://api.github.com/repos/o/r/issues") == null)
+    // 缓存遍原始 GET 不发请求（主线程回放建视图防联网/动画线程崩溃的配套约束）
+    apiT.fetchMode = GithubApi.FetchMode.CACHE_ONLY
+    val beforeRaw = fake.requests
+    check("swr cache-only raw blocked", runCatching {
+        apiT.requestRaw("GET", "https://api.github.com/repos/o/r/vulnerability-alerts")
+    }.exceptionOrNull() is CacheMissException && fake.requests == beforeRaw)
     apiT.fetchMode = GithubApi.FetchMode.NORMAL
 
     println("RESULT passed=$passed failed=$failed")
