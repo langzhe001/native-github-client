@@ -95,8 +95,8 @@ private fun MainActivity.segmentRow(
     val buttons = mutableListOf<Button>()
     fun refresh(selected: Int) {
         buttons.forEachIndexed { i, b ->
-            b.setTextColor(if (i == selected) android.graphics.Color.WHITE else p.accent)
-            b.background = rounded(if (i == selected) p.accent else p.surfaceMuted, 10, p.border)
+            b.setTextColor(if (i == selected) p.onAccent else p.textDim)
+            b.background = rounded(if (i == selected) p.accent else p.surface, Palette.R_PILL)
         }
     }
     labels.forEachIndexed { i, label ->

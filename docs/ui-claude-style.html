@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>原生 GitHub 客户端 · Muse 设计语言样图</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    background: #EFEDE6; color: #3D3929; padding: 32px 20px 56px;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 980px; margin: 0 auto; }
+  h1.page { font-family: Georgia, "Songti SC", "Noto Serif SC", serif; font-weight: 500; font-size: 28px; letter-spacing: .01em; }
+  .sub { margin-top: 8px; font-size: 14px; line-height: 1.7; color: #73705F; max-width: 720px; }
+  .toolbar { margin: 22px 0 26px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .toolbar button {
+    font: inherit; font-size: 13.5px; padding: 8px 18px; border-radius: 999px; cursor: pointer;
+    border: 1px solid #DDD9CC; background: #FAF9F5; color: #5C5947;
+    transition: all .18s ease;
+  }
+  .toolbar button.on { background: #D97757; border-color: #D97757; color: #FFF7F2; }
+  .toolbar .hint { font-size: 12.5px; color: #9B9782; }
+
+  .phones { display: flex; gap: 36px; flex-wrap: wrap; justify-content: center; }
+  .phone-col { width: 360px; max-width: 100%; }
+  .phone-label { text-align: center; font-size: 13px; color: #73705F; margin-bottom: 12px; letter-spacing: .06em; }
+  .phone {
+    border-radius: 44px; padding: 12px; background: #2B2A27;
+    box-shadow: 0 24px 60px rgba(61,57,41,.22), 0 4px 14px rgba(61,57,41,.12);
+  }
+  .screen {
+    border-radius: 34px; overflow: hidden; height: 740px; display: flex; flex-direction: column;
+    transition: background .25s ease, color .25s ease;
+  }
+
+  /* ---------- Muse 令牌：浅色暖白 ---------- */
+  .screen {
+    --bg: #FAF9F5;            /* 暖白底 */
+    --surface: #FFFFFF;       /* 卡片 */
+    --surface-2: #F3F1EA;     /* 次级面：搜索框/分组底 */
+    --ink: #3D3929;           /* 主文字：暖黑，非纯黑 */
+    --ink-2: #73705F;         /* 次文字 */
+    --ink-3: #A3A08E;         /* 弱文字 */
+    --line: #EAE7DC;          /* 柔和分隔 */
+    --accent: #D97757;        /* Muse 陶土橙：唯一强调色 */
+    --accent-soft: #F7E8E1;   /* 强调色柔底 */
+    --green: #5E8C61;  --green-soft: #E7EFE4;
+    --amber: #B98A2F;  --amber-soft: #F6EEDD;
+    --red: #BC5B4C;    --red-soft: #F8E9E5;   /* 危险区柔红底，无硬边框 */
+    --shadow: 0 1px 2px rgba(61,57,41,.05), 0 6px 18px rgba(61,57,41,.05);
+    background: var(--bg); color: var(--ink);
+  }
+  /* ---------- Muse 令牌：深色深灰（非纯黑） ---------- */
+  .screen.dark {
+    --bg: #262624;
+    --surface: #30302E;
+    --surface-2: #3A3A37;
+    --ink: #F0EEE6;
+    --ink-2: #B8B4A6;
+    --ink-3: #8A8778;
+    --line: #3E3E3A;
+    --accent: #E08A6D;
+    --accent-soft: #45332B;
+    --green: #93BC96;  --green-soft: #2E3B2E;
+    --amber: #D9B36A;  --amber-soft: #40381F;
+    --red: #E08A7B;    --red-soft: #44302C;
+    --shadow: 0 1px 2px rgba(0,0,0,.25), 0 6px 18px rgba(0,0,0,.22);
+  }
+
+  .statusbar { display: flex; justify-content: space-between; padding: 14px 26px 4px; font-size: 13px; font-weight: 600; color: var(--ink); }
+  .statusbar .dots { display: flex; gap: 5px; align-items: center; color: var(--ink-2); }
+  .body { flex: 1; overflow: hidden; padding: 10px 20px 16px; display: flex; flex-direction: column; }
+
+  .big-title { font-family: Georgia, "Songti SC", "Noto Serif SC", serif; font-size: 27px; font-weight: 500; letter-spacing: .01em; margin-top: 6px; }
+  .title-row { display: flex; align-items: center; justify-content: space-between; }
+  .avatar { width: 34px; height: 34px; border-radius: 50%; background: var(--accent-soft); color: var(--accent);
+            display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 600; }
+  .search {
+    margin-top: 16px; background: var(--surface-2); border-radius: 999px;
+    display: flex; align-items: center; gap: 9px; padding: 11px 18px; color: var(--ink-3); font-size: 14px;
+  }
+  .chips { display: flex; gap: 8px; margin-top: 14px; }
+  .chip { font-size: 13px; padding: 6px 15px; border-radius: 999px; background: var(--surface); color: var(--ink-2);
+          box-shadow: var(--shadow); }
+  .chip.on { background: var(--accent); color: #FFF7F2; box-shadow: none; }
+
+  .repo-list { margin-top: 16px; display: flex; flex-direction: column; gap: 11px; overflow: hidden; }
+  .repo {
+    background: var(--surface); border-radius: 20px; padding: 15px 17px 13px; box-shadow: var(--shadow);
+  }
+  .repo .name-row { display: flex; align-items: center; gap: 8px; }
+  .repo .name { font-size: 15.5px; font-weight: 600; letter-spacing: .005em; }
+  .repo .name .owner { color: var(--ink-3); font-weight: 500; }
+  .badge { font-size: 11px; padding: 2.5px 9px; border-radius: 999px; background: var(--surface-2); color: var(--ink-2); }
+  .badge.priv { background: var(--amber-soft); color: var(--amber); }
+  .repo .desc { margin-top: 5px; font-size: 13px; line-height: 1.55; color: var(--ink-2);
+                display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .repo .meta { margin-top: 10px; display: flex; align-items: center; gap: 15px; font-size: 12.5px; color: var(--ink-3); }
+  .meta .m { display: inline-flex; align-items: center; gap: 5px; }
+  .lang-dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+  .cache-note { margin-top: 12px; text-align: center; font-size: 11.5px; color: var(--ink-3); }
+
+  .tabbar {
+    display: flex; padding: 10px 14px 22px; gap: 4px;
+    background: var(--bg); border-top: 1px solid var(--line);
+  }
+  .tab { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px;
+         font-size: 11px; color: var(--ink-3); padding: 5px 0 2px; border-radius: 16px; position: relative; }
+  .tab.on { color: var(--accent); }
+  .tab .pill { position: absolute; top: 0; width: 46px; height: 30px; border-radius: 999px; background: var(--accent-soft); z-index: 0; }
+  .tab svg, .tab span { position: relative; z-index: 1; }
+  .tab .bdg { position: absolute; top: 1px; right: calc(50% - 19px); min-width: 16px; height: 16px; padding: 0 4px;
+              border-radius: 999px; background: var(--accent); color: #FFF7F2; font-size: 10px; font-weight: 700;
+              display: flex; align-items: center; justify-content: center; z-index: 2; }
+
+  /* ---------- 详情屏 ---------- */
+  .nav-row { display: flex; align-items: center; gap: 12px; margin-top: 6px; }
+  .back { width: 36px; height: 36px; border-radius: 50%; background: var(--surface); box-shadow: var(--shadow);
+          display: flex; align-items: center; justify-content: center; color: var(--ink-2); flex: none; }
+  .nav-title { font-size: 16.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .nav-title .owner { color: var(--ink-3); font-weight: 500; }
+  .hero { margin-top: 16px; background: var(--surface); border-radius: 22px; padding: 17px; box-shadow: var(--shadow); }
+  .hero .desc { font-size: 13.5px; line-height: 1.6; color: var(--ink-2); }
+  .hero .tags { display: flex; gap: 7px; margin-top: 11px; flex-wrap: wrap; }
+  .tag { font-size: 12px; padding: 3.5px 11px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); }
+  .stats { display: flex; margin-top: 15px; padding-top: 14px; border-top: 1px solid var(--line); }
+  .stat { flex: 1; text-align: center; }
+  .stat b { display: block; font-size: 16px; font-weight: 650; }
+  .stat i { font-style: normal; font-size: 11.5px; color: var(--ink-3); }
+  .actions { display: flex; gap: 10px; margin-top: 14px; }
+  .btn { flex: 1; text-align: center; font-size: 14px; font-weight: 600; padding: 12px 0; border-radius: 999px;
+         background: var(--surface); color: var(--ink); box-shadow: var(--shadow); }
+  .btn.primary { background: var(--accent); color: #FFF7F2; box-shadow: none; }
+
+  .group-label { margin: 20px 4px 9px; font-size: 12.5px; font-weight: 600; letter-spacing: .08em; color: var(--ink-3); }
+  .group { background: var(--surface); border-radius: 20px; box-shadow: var(--shadow); overflow: hidden; }
+  .row { display: flex; align-items: center; gap: 13px; padding: 13.5px 16px; }
+  .row + .row { border-top: 1px solid var(--line); }
+  .row .ic { width: 34px; height: 34px; border-radius: 11px; background: var(--surface-2); color: var(--ink-2);
+             display: flex; align-items: center; justify-content: center; flex: none; }
+  .row .ic.accent { background: var(--accent-soft); color: var(--accent); }
+  .row .tx { flex: 1; min-width: 0; }
+  .row .t { font-size: 14.5px; font-weight: 550; }
+  .row .s { font-size: 12px; color: var(--ink-3); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .chev { color: var(--ink-3); flex: none; }
+  .row .val { font-size: 13px; color: var(--ink-3); }
+  .pill-state { font-size: 11.5px; padding: 3px 10px; border-radius: 999px; background: var(--green-soft); color: var(--green); font-weight: 600; }
+
+  .danger { background: var(--red-soft); border-radius: 20px; overflow: hidden; }
+  .danger .row + .row { border-top: 1px solid rgba(188,91,76,.14); }
+  .danger .t { color: var(--red); }
+  .danger .ic { background: rgba(188,91,76,.13); color: var(--red); }
+
+  .scroll-fade { position: relative; }
+  .scroll-fade::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 34px;
+    background: linear-gradient(transparent, var(--bg)); pointer-events: none; }
+
+  /* ---------- 说明区 ---------- */
+  .notes { margin-top: 44px; display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+  .note { background: #FAF9F5; border: 1px solid #E7E3D6; border-radius: 20px; padding: 20px 22px; }
+  .note h3 { font-family: Georgia, "Songti SC", serif; font-weight: 500; font-size: 16.5px; margin-bottom: 10px; }
+  .note ul { list-style: none; }
+  .note li { font-size: 13.5px; line-height: 1.75; color: #5C5947; padding-left: 16px; position: relative; }
+  .note li::before { content: ""; position: absolute; left: 2px; top: 11px; width: 5px; height: 5px; border-radius: 50%; background: #D97757; }
+  .note code { font-family: ui-monospace, Menlo, monospace; font-size: 12px; background: #F1EEE3; padding: 1px 6px; border-radius: 6px; }
+  .swatches { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+  .sw { width: 34px; height: 34px; border-radius: 11px; border: 1px solid rgba(61,57,41,.08); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1 class="page">Muse 设计语言 · 样图</h1>
+  <p class="sub">六套工业 B 端风作废，改按 Muse 自身的设计语言重画：温暖亲和、柔和大圆角、克制留白、暖白 / 深灰底、单一陶土橙强调色、靠底色分层而非硬边框。信息密度按工具型客户端保留，仓库列表与分组行不稀疏。两屏与此前对比图相同，便于对照。</p>
+
+  <div class="toolbar">
+    <button id="btn-light" class="on" onclick="setMode(false)">浅色 · 暖白</button>
+    <button id="btn-dark" onclick="setMode(true)">深色 · 深灰</button>
+    <span class="hint">切换两屏深浅色预览</span>
+  </div>
+
+  <div class="phones">
+    <!-- ============ 屏一：仓库列表 ============ -->
+    <div class="phone-col">
+      <div class="phone-label">屏一 · 仓库列表</div>
+      <div class="phone"><div class="screen" id="s1">
+        <div class="statusbar"><span>21:28</span>
+          <span class="dots">
+            <svg width="16" height="11" viewBox="0 0 16 11" fill="currentColor"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4.5" y="5" width="3" height="6" rx="1"/><rect x="9" y="2.5" width="3" height="8.5" rx="1"/><rect x="13" y="0" width="3" height="11" rx="1" opacity=".35"/></svg>
+            <svg width="25" height="12" viewBox="0 0 25 12" fill="none"><rect x=".5" y=".5" width="21" height="11" rx="3.5" stroke="currentColor" opacity=".4"/><rect x="2" y="2" width="15" height="8" rx="2" fill="currentColor"/><path d="M23.5 4v4a2.2 2.2 0 0 0 0-4Z" fill="currentColor" opacity=".4"/></svg>
+          </span>
+        </div>
+        <div class="body">
+          <div class="title-row">
+            <div class="big-title">我的仓库</div>
+            <div class="avatar">lz</div>
+          </div>
+          <div class="search">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>
+            搜索仓库
+          </div>
+          <div class="chips">
+            <span class="chip on">全部</span><span class="chip">私有</span><span class="chip">公开</span><span class="chip">星标</span>
+          </div>
+          <div class="repo-list">
+            <div class="repo">
+              <div class="name-row"><span class="name"><span class="owner">langzhe001 / </span>native-github-client</span><span class="badge priv">私有</span></div>
+              <div class="meta">
+                <span class="m"><span class="lang-dot" style="background:#A97BFF"></span>Kotlin</span>
+                <span class="m"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3.6l2.5 5.2 5.7.8-4.1 4 1 5.7-5.1-2.7-5.1 2.7 1-5.7-4.1-4 5.7-.8Z"/></svg>0</span>
+                <span class="m"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="6" cy="5" r="2.4"/><circle cx="18" cy="5" r="2.4"/><circle cx="12" cy="19" r="2.4"/><path d="M6 7.4v3.1a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3V7.4M12 13.5v3"/></svg>0</span>
+                <span class="m">刚刚更新</span>
+              </div>
+            </div>
+            <div class="repo">
+              <div class="name-row"><span class="name"><span class="owner">langzhe001 / </span>prism-gamebox</span><span class="badge priv">私有</span></div>
+              <div class="meta">
+                <span class="m"><span class="lang-dot" style="background:#A97BFF"></span>Kotlin</span>
+                <span class="m">星标 0</span><span class="m">派生 0</span><span class="m">2 小时前</span>
+              </div>
+            </div>
+            <div class="repo">
+              <div class="name-row"><span class="name"><span class="owner">langzhe001 / </span>Prism</span><span class="badge priv">私有</span></div>
+              <div class="desc">棱镜工具箱：OCS、Folia、云盘、临时邮箱与探针的综合项目。</div>
+              <div class="meta">
+                <span class="m"><span class="lang-dot" style="background:#3178C6"></span>TypeScript</span>
+                <span class="m">星标 0</span><span class="m">派生 0</span><span class="m">昨天</span>
+              </div>
+            </div>
+            <div class="repo">
+              <div class="name-row"><span class="name"><span class="owner">langzhe001 / </span>yx-android</span><span class="badge">公开</span></div>
+              <div class="desc">Cloudflare 优选 IP 测速 · 安卓版（Go 引擎 gomobile + WebView）</div>
+              <div class="meta">
+                <span class="m"><span class="lang-dot" style="background:#00ADD8"></span>Go</span>
+                <span class="m">星标 0</span><span class="m">派生 0</span><span class="m">3 天前</span>
+              </div>
+            </div>
+            <div class="repo">
+              <div class="name-row"><span class="name"><span class="owner">langzhe001 / </span>pixez-flutter</span><span class="badge priv">私有</span></div>
+              <div class="meta">
+                <span class="m">星标 1</span><span class="m">派生 0</span><span class="m">上周</span>
+              </div>
+            </div>
+          </div>
+          <div class="cache-note">缓存 · 刚刚</div>
+        </div>
+        <div class="tabbar">
+          <div class="tab on"><span class="pill"></span>
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.7A1.7 1.7 0 0 0 5 19.7Z"/><path d="M5 19.5A1.5 1.5 0 0 1 6.5 18H19v3H6.5A1.5 1.5 0 0 1 5 19.5Z"/></svg>
+            <span>仓库</span></div>
+          <div class="tab">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>
+            <span>搜索</span></div>
+          <div class="tab"><span class="bdg">3</span>
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 16v-5a6 6 0 0 1 12 0v5l1.4 2.6a.8.8 0 0 1-.7 1.2H5.3a.8.8 0 0 1-.7-1.2Z"/><path d="M10 20a2.2 2.2 0 0 0 4 0"/></svg>
+            <span>通知</span></div>
+          <div class="tab">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3h7l4 4v13a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 6 20V4.5A1.5 1.5 0 0 1 7 3Z"/><path d="M14 3v4h4M9.5 12h6M9.5 16h6"/></svg>
+            <span>Gist</span></div>
+          <div class="tab">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="8" r="3.6"/><path d="M5 20c1.2-3.2 3.8-4.8 7-4.8s5.8 1.6 7 4.8"/></svg>
+            <span>我的</span></div>
+        </div>
+      </div></div>
+    </div>
+
+    <!-- ============ 屏二：仓库详情 ============ -->
+    <div class="phone-col">
+      <div class="phone-label">屏二 · 仓库详情</div>
+      <div class="phone"><div class="screen" id="s2">
+        <div class="statusbar"><span>21:28</span>
+          <span class="dots">
+            <svg width="16" height="11" viewBox="0 0 16 11" fill="currentColor"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4.5" y="5" width="3" height="6" rx="1"/><rect x="9" y="2.5" width="3" height="8.5" rx="1"/><rect x="13" y="0" width="3" height="11" rx="1" opacity=".35"/></svg>
+            <svg width="25" height="12" viewBox="0 0 25 12" fill="none"><rect x=".5" y=".5" width="21" height="11" rx="3.5" stroke="currentColor" opacity=".4"/><rect x="2" y="2" width="15" height="8" rx="2" fill="currentColor"/><path d="M23.5 4v4a2.2 2.2 0 0 0 0-4Z" fill="currentColor" opacity=".4"/></svg>
+          </span>
+        </div>
+        <div class="body scroll-fade" style="overflow:hidden">
+          <div class="nav-row">
+            <div class="back"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 5.5 8 12l6.5 6.5"/></svg></div>
+            <div class="nav-title"><span class="owner">langzhe001 / </span>native-github-client</div>
+            <span class="badge priv">私有</span>
+          </div>
+
+          <div class="hero">
+            <div class="desc">原生 Kotlin 零框架 GitHub 客户端：本地上传、仓库设置、Secrets 批量管理与软件签名。</div>
+            <div class="tags"><span class="tag">kotlin</span><span class="tag">android</span><span class="tag">github-client</span></div>
+            <div class="stats">
+              <div class="stat"><b>0</b><i>星标</i></div>
+              <div class="stat"><b>0</b><i>派生</i></div>
+              <div class="stat"><b>1</b><i>关注</i></div>
+              <div class="stat"><b>main</b><i>默认分支</i></div>
+            </div>
+          </div>
+          <div class="actions">
+            <div class="btn primary">上传文件</div>
+            <div class="btn">星标</div>
+            <div class="btn">派生</div>
+          </div>
+
+          <div class="group-label">代码</div>
+          <div class="group">
+            <div class="row"><div class="ic accent"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2Z"/></svg></div>
+              <div class="tx"><div class="t">文件</div><div class="s">浏览文件树与 README</div></div>
+              <svg class="chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9.5 5.5 6.5 6.5-6.5 6.5"/></svg></div>
+            <div class="row"><div class="ic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="6" cy="5.5" r="2.4"/><circle cx="6" cy="18.5" r="2.4"/><circle cx="18" cy="7.5" r="2.4"/><path d="M6 7.9v8.2M18 9.9c0 4-5.5 3.4-9 5"/></svg></div>
+              <div class="tx"><div class="t">分支</div><div class="s">main 为默认分支</div></div><span class="val">2</span>
+              <svg class="chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9.5 5.5 6.5 6.5-6.5 6.5"/></svg></div>
+            <div class="row"><div class="ic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 12h4M16 12h4"/><circle cx="12" cy="12" r="3.4"/></svg></div>
+              <div class="tx"><div class="t">提交历史</div><div class="s">v0.6.0 提速四层</div></div>
+              <svg class="chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9.5 5.5 6.5 6.5-6.5 6.5"/></svg></div>
+          </div>
+
+          <div class="group-label">协作</div>
+          <div class="group">
+            <div class="row"><div class="ic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/></svg></div>
+              <div class="tx"><div class="t">Issue</div></div><span class="pill-state">开放 2</span>
+              <svg class="chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9.5 5.5 6.5 6.5-6.5 6.5"/></svg></div>
+            <div class="row"><div class="ic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="6" cy="5.5" r="2.4"/><circle cx="6" cy="18.5" r="2.4"/><circle cx="18" cy="18.5" r="2.4"/><path d="M6 7.9v8.2M18 16.1V10a3 3 0 0 0-3-3h-3"/></svg></div>
+              <div class="tx"><div class="t">Pull Request</div></div><span class="val">0</span>
+              <svg class="chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9.5 5.5 6.5 6.5-6.5 6.5"/></svg></div>
+          </div>
+
+          <div class="group-label">运维</div>
+          <div class="group">
+            <div class="row"><div class="ic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M10 8.8v6.4L15.4 12Z" fill="currentColor" stroke="none"/></svg></div>
+              <div class="tx"><div class="t">Actions</div><div class="s">最近一次构建成功</div></div><span class="pill-state">成功</span>
+              <svg class="chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9.5 5.5 6.5 6.5-6.5 6.5"/></svg></div>
+            <div class="row"><div class="ic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h7.5L20 12.5a2 2 0 0 1 0 2.8l-4.7 4.7a2 2 0 0 1-2.8 0L4 11.5Z"/><circle cx="8" cy="8" r="1.5" fill="currentColor" stroke="none"/></svg></div>
+              <div class="tx"><div class="t">Releases</div><div class="s">v0.6.0</div></div>
+              <svg class="chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9.5 5.5 6.5 6.5-6.5 6.5"/></svg></div>
+            <div class="row"><div class="ic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10.5" width="14" height="9.5" rx="2.5"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/><circle cx="12" cy="15.2" r="1.4" fill="currentColor" stroke="none"/></svg></div>
+              <div class="tx"><div class="t">Secrets / Variables</div><div class="s">5 项签名配置</div></div>
+              <svg class="chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9.5 5.5 6.5 6.5-6.5 6.5"/></svg></div>
+          </div>
+
+          <div class="group-label">设置</div>
+          <div class="group">
+            <div class="row"><div class="ic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 3.5v2.6M12 17.9v2.6M3.5 12h2.6M17.9 12h2.6M6 6l1.8 1.8M16.2 16.2 18 18M18 6l-1.8 1.8M7.8 16.2 6 18"/></svg></div>
+              <div class="tx"><div class="t">仓库设置</div><div class="s">名称、可见性、合并选项</div></div>
+              <svg class="chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9.5 5.5 6.5 6.5-6.5 6.5"/></svg></div>
+            <div class="row"><div class="ic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5 5 6v5c0 4.6 3 7.8 7 9.5 4-1.7 7-4.9 7-9.5V6Z"/><path d="m9.2 11.8 2 2 3.6-3.8"/></svg></div>
+              <div class="tx"><div class="t">高级设置</div><div class="s">协作者、分支保护、Webhook</div></div>
+              <svg class="chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9.5 5.5 6.5 6.5-6.5 6.5"/></svg></div>
+          </div>
+
+          <div class="group-label">危险区</div>
+          <div class="danger">
+            <div class="row"><div class="ic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 6.5h15M9.5 6V4.8A.8.8 0 0 1 10.3 4h3.4a.8.8 0 0 1 .8.8V6M6.5 6.5l.8 12A2 2 0 0 0 9.3 20h5.4a2 2 0 0 0 2-1.5l.8-12"/></svg></div>
+              <div class="tx"><div class="t">删除仓库</div><div class="s">需输入 owner/repo 确认</div></div></div>
+          </div>
+        </div>
+      </div></div>
+    </div>
+  </div>
+
+  <div class="notes">
+    <div class="note">
+      <h3>设计要点</h3>
+      <ul>
+        <li>暖白底 <code>#FAF9F5</code> / 深灰底 <code>#262624</code>，文字暖黑非纯黑，深色不用纯黑</li>
+        <li>唯一强调色陶土橙 <code>#D97757</code>：主按钮、选中态、标签，其余全中性</li>
+        <li>大圆角：卡片 20dp、胶囊搜索框与按钮、底栏选中胶囊底</li>
+        <li>靠底色分层（底 → 白卡 → 次级面），轻阴影，无硬边框、无发丝线网格</li>
+        <li>大标题衬线体营造 Muse 气质，正文无衬线；层级靠字重与灰度，不靠线条</li>
+        <li>状态色柔和：成功柔绿、提醒柔琥珀、危险区整块柔红底而非红框</li>
+        <li>图标圆头描边、线宽统一，放在柔底圆角方块里</li>
+      </ul>
+      <div class="swatches">
+        <span class="sw" style="background:#FAF9F5" title="暖白底"></span>
+        <span class="sw" style="background:#F3F1EA" title="次级面"></span>
+        <span class="sw" style="background:#D97757" title="陶土橙"></span>
+        <span class="sw" style="background:#3D3929" title="暖黑"></span>
+        <span class="sw" style="background:#262624" title="深灰底"></span>
+        <span class="sw" style="background:#F8E9E5" title="柔红底"></span>
+      </div>
+    </div>
+    <div class="note">
+      <h3>密度与工具属性</h3>
+      <ul>
+        <li>温暖不等于稀疏：仓库卡单屏 5 张、分组行高约 62dp，与现版信息量持平</li>
+        <li>详情页四区分组（代码 / 协作 / 运维 / 设置）+ 危险区，替代长列蓝字按钮</li>
+        <li>行内带副标题与状态胶囊（开放 Issue 数、构建成功），一眼扫完</li>
+        <li>缓存小字保留在列表底部，弱灰不抢眼，刷新后消失</li>
+        <li>底栏五页签不变，通知角标改陶土橙，未读数一眼可见</li>
+      </ul>
+    </div>
+    <div class="note">
+      <h3>原生实现说明</h3>
+      <ul>
+        <li>零框架手写 View：令牌集中一处（浅 / 深两套色值），全站组件读令牌</li>
+        <li>卡片与分组用 <code>GradientDrawable</code> 圆角 + 轻阴影（elevation 小值），无第三方库</li>
+        <li>衬线大标题用系统 <code>serif</code> 字体族，正文默认无衬线，不打包字体文件</li>
+        <li>图标沿用现有 vector 路径改圆头描边；语言色点为圆形色块</li>
+        <li>深色跟随系统，令牌切换不重建页面逻辑；功能逻辑零改动，只换视觉层</li>
+        <li>骨架屏 / 空状态同语言：柔底圆角块 + 弱灰文案</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<script>
+  function setMode(dark) {
+    document.getElementById('s1').classList.toggle('dark', dark);
+    document.getElementById('s2').classList.toggle('dark', dark);
+    document.getElementById('btn-light').classList.toggle('on', !dark);
+    document.getElementById('btn-dark').classList.toggle('on', dark);
+  }
+</script>
+</body>
+</html>

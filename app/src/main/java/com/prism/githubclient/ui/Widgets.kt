@@ -16,8 +16,8 @@ import android.widget.Toast
 /** 表单通用件：分区标题、输入框、开关行、确认框。功能屏统一用这套，保证结构规整。 */
 
 fun Context.sectionTitle(p: Palette, text: String): TextView =
-    textView(text, 17f, p.text, bold = true).apply {
-        setPadding(0, dp(14), 0, dp(8))
+    textView(text, 18f, p.text, serif = true).apply {
+        setPadding(dp(2), dp(16), 0, dp(9))
     }
 
 fun Context.fieldLabel(p: Palette, text: String): TextView =
@@ -30,8 +30,8 @@ fun Context.input(
     this.hint = hint
     setText(initial)
     setTextColor(p.text)
-    setHintTextColor(p.textDim)
-    background = rounded(p.surface, 12, p.border)
+    setHintTextColor(p.textFaint)
+    background = rounded(p.surfaceMuted, Palette.R_INPUT)
     setPadding(dp(14), dp(12), dp(14), dp(12))
     textSize = 15f
     this.minLines = minLines
@@ -48,7 +48,11 @@ fun Context.input(
 }
 
 fun Context.switchRow(p: Palette, label: String, desc: String?, initial: Boolean): Pair<View, Switch> {
-    val sw = Switch(this).apply { isChecked = initial }
+    val sw = Switch(this).apply {
+        isChecked = initial
+        thumbTintList = android.content.res.ColorStateList.valueOf(p.accent)
+        trackTintList = android.content.res.ColorStateList.valueOf(p.accentSoft)
+    }
     val row = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
@@ -67,8 +71,8 @@ fun Context.switchRow(p: Palette, label: String, desc: String?, initial: Boolean
 
 fun Context.dangerButton(p: Palette, label: String, onClick: () -> Unit): Button = Button(this).apply {
     text = label
-    setTextColor(Color.WHITE)
-    background = rounded(p.danger, 12)
+    setTextColor(p.danger)
+    background = rounded(p.dangerSoft, Palette.R_PILL)
     setPadding(dp(16), dp(12), dp(16), dp(12))
     layoutParams = LinearLayout.LayoutParams(
         LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT

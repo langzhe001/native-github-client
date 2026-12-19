@@ -88,8 +88,8 @@ private fun MainActivity.segmentRow(
         val active = idx == selected
         row.addView(Button(this).apply {
             text = label
-            setTextColor(if (active) Color.WHITE else p.textDim)
-            background = rounded(if (active) p.accent else p.surfaceMuted, 12, if (active) null else p.border)
+            setTextColor(if (active) p.onAccent else p.textDim)
+            background = rounded(if (active) p.accent else p.surface, Palette.R_PILL)
             setPadding(dp(8), dp(10), dp(8), dp(10))
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 .apply { if (idx > 0) leftMargin = dp(8) }
