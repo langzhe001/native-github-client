@@ -27,6 +27,45 @@ import com.prism.githubclient.core.HealthJudge
 import com.prism.githubclient.core.HealthLevel
 import com.prism.githubclient.core.RepoHealth
 import com.prism.githubclient.api.downloadSource
+import com.prism.githubclient.api.updateDependabotAlert
+import com.prism.githubclient.api.updateSecretScanningAlert
+import com.prism.githubclient.api.securityAdvisories
+import com.prism.githubclient.api.createRuleset
+import com.prism.githubclient.api.updateRuleset
+import com.prism.githubclient.api.branchRules
+import com.prism.githubclient.api.trafficViews
+import com.prism.githubclient.api.trafficClones
+import com.prism.githubclient.api.trafficPopularPaths
+import com.prism.githubclient.api.trafficPopularReferrers
+import com.prism.githubclient.api.statsCommitActivity
+import com.prism.githubclient.api.statsPunchCard
+import com.prism.githubclient.api.commitCheckRuns
+import com.prism.githubclient.api.checkSuiteRuns
+import com.prism.githubclient.api.checkRunAnnotations
+import com.prism.githubclient.api.commitCombinedStatus
+import com.prism.githubclient.api.deployments
+import com.prism.githubclient.api.deploymentStatuses
+import com.prism.githubclient.api.mergeUpstream
+import com.prism.githubclient.api.mergeBranches
+import com.prism.githubclient.api.requestPagesBuild
+import com.prism.githubclient.api.latestPagesBuild
+import com.prism.githubclient.api.webhookDeliveries
+import com.prism.githubclient.api.redeliverWebhook
+import com.prism.githubclient.api.createAutolink
+import com.prism.githubclient.api.deleteAutolink
+import com.prism.githubclient.api.privateVulnerabilityReporting
+import com.prism.githubclient.api.setPrivateVulnerabilityReporting
+import com.prism.githubclient.api.environmentDetail
+import com.prism.githubclient.api.updateEnvironmentProtection
+import com.prism.githubclient.api.updateCommitComment
+import com.prism.githubclient.api.deleteCommitComment
+import com.prism.githubclient.api.repoTeams
+import com.prism.githubclient.api.gitBlob
+import com.prism.githubclient.api.matchingRefs
+import com.prism.githubclient.api.releaseById
+import com.prism.githubclient.api.renameReleaseAsset
+import com.prism.githubclient.api.dependabotConfig
+import com.prism.githubclient.api.saveDependabotConfig
 import com.prism.githubclient.crypto.Blake2b
 import com.prism.githubclient.crypto.SealedBox
 import com.prism.githubclient.api.SecretNames
@@ -1018,6 +1057,158 @@ fun main() {
             L.decodeBlob(Json.parse("""{"size":9999999,"encoding":"base64","content":""}""") as Json.Obj).text == null)
         check("tail asset name validate", L.validateAssetName("app-v1.apk") == null &&
             L.validateAssetName("a/b.apk") != null && L.validateAssetName("") != null)
+    }
+
+
+    // ---- 仓库长尾 API（v0.17.0，假 HTTP 记录请求）----
+    run {
+        class TailHttp : GithubHttp(tokenProvider = { "tok" }) {
+            val calls = mutableListOf<Triple<String, String, String>>()
+            var responder: (String, String) -> HttpResponse = { _, _ ->
+                HttpResponse(200, emptyMap(), "{}".toByteArray(), "")
+            }
+            override fun request(
+                method: String, url: String, body: ByteArray?, contentType: String?,
+                accept: String, extraHeaders: Map<String, String>,
+                downloadContext: Boolean, maxBodyBytes: Int,
+            ): HttpResponse {
+                calls.add(Triple(method, url, body?.toString(Charsets.UTF_8) ?: ""))
+                return responder(method, url)
+            }
+        }
+        val http = TailHttp()
+        val api = GithubApi(http)
+        fun last() = http.calls.last()
+        api.updateDependabotAlert("o", "r", 7, true, "not_used", null)
+        check("tail api dependabot patch", last().first == "PATCH" &&
+            last().second.endsWith("/repos/o/r/dependabot/alerts/7") &&
+            last().third.contains("\"dismissed_reason\":\"not_used\""))
+        api.updateSecretScanningAlert("o", "r", 3, true, "revoked", "已吊销")
+        check("tail api secret patch", last().second.endsWith("/secret-scanning/alerts/3") &&
+            last().third.contains("\"state\":\"resolved\""))
+        http.responder = { _, _ -> HttpResponse(200, emptyMap(), "[]".toByteArray(), "") }
+        api.securityAdvisories("o", "r")
+        check("tail api advisories", last().first == "GET" && last().second.contains("/security-advisories"))
+        http.responder = { _, _ -> HttpResponse(201, emptyMap(), "{\"id\":1,\"name\":\"x\"}".toByteArray(), "") }
+        api.createRuleset("o", "r", com.prism.githubclient.core.RepoTailLogic.RulesetForm(name = "x"))
+        check("tail api create ruleset", last().first == "POST" && last().second.endsWith("/rulesets"))
+        api.updateRuleset("o", "r", 9, com.prism.githubclient.core.RepoTailLogic.RulesetForm(name = "x"))
+        check("tail api update ruleset", last().first == "PUT" && last().second.endsWith("/rulesets/9"))
+        http.responder = { _, _ -> HttpResponse(200, emptyMap(), "[]".toByteArray(), "") }
+        api.branchRules("o", "r", "feature/x")
+        check("tail api branch rules encoded", last().second.contains("/rules/branches/feature/x"))
+        http.responder = { _, url ->
+            if (url.contains("/traffic/")) HttpResponse(200, emptyMap(),
+                "{\"count\":1,\"uniques\":1,\"views\":[],\"clones\":[]}".toByteArray(), "")
+            else HttpResponse(200, emptyMap(), "[]".toByteArray(), "")
+        }
+        api.trafficViews("o", "r"); api.trafficClones("o", "r")
+        api.trafficPopularPaths("o", "r"); api.trafficPopularReferrers("o", "r")
+        check("tail api traffic endpoints", http.calls.takeLast(4).map { it.second.substringAfter("/traffic/").substringBefore("?") } ==
+            listOf("views", "clones", "popular/paths", "popular/referrers"))
+        // stats 202 重试：前两次 202，第三次 200
+        var statsCalls = 0
+        http.responder = { _, _ ->
+            statsCalls++
+            if (statsCalls < 3) HttpResponse(202, emptyMap(), ByteArray(0), "")
+            else HttpResponse(200, emptyMap(), "[{\"total\":5}]".toByteArray(), "")
+        }
+        val activity = api.statsCommitActivity("o", "r")
+        check("tail api stats 202 retry", activity?.size == 1 && statsCalls == 3)
+        http.responder = { _, _ -> HttpResponse(202, emptyMap(), ByteArray(0), "") }
+        check("tail api stats still computing null", api.statsPunchCard("o", "r") == null)
+        http.responder = { _, url -> when {
+            url.contains("/check-runs?") || url.contains("/check-suites/") ->
+                HttpResponse(200, emptyMap(), "{\"total_count\":1,\"check_runs\":[{\"id\":2}]}".toByteArray(), "")
+            url.contains("/annotations") -> HttpResponse(200, emptyMap(), "[]".toByteArray(), "")
+            url.contains("/status") -> HttpResponse(200, emptyMap(), "{\"state\":\"success\",\"statuses\":[]}".toByteArray(), "")
+            else -> HttpResponse(200, emptyMap(), "[]".toByteArray(), "")
+        } }
+        check("tail api check runs", api.commitCheckRuns("o", "r", "abc").first == 1L &&
+            api.checkSuiteRuns("o", "r", 4).second.size == 1 &&
+            api.commitCombinedStatus("o", "r", "abc").str("state") == "success")
+        api.checkRunAnnotations("o", "r", 2)
+        check("tail api annotations url", last().second.contains("/check-runs/2/annotations"))
+        api.deployments("o", "r", "prod"); api.deploymentStatuses("o", "r", 8)
+        check("tail api deployments", http.calls[http.calls.size - 2].second.contains("/deployments?per_page=50&environment=prod") &&
+            last().second.contains("/deployments/8/statuses"))
+        http.responder = { _, _ -> HttpResponse(200, emptyMap(), "{\"message\":\"ok\",\"sha\":\"s1\"}".toByteArray(), "") }
+        check("tail api merge upstream", api.mergeUpstream("o", "r", "main") == "ok" &&
+            last().second.endsWith("/merge-upstream"))
+        api.mergeBranches("o", "r", "main", "feature", null)
+        check("tail api merge branches", last().second.endsWith("/merges") &&
+            last().third.contains("\"base\":\"main\""))
+        check("tail api merge same reject", runCatching { api.mergeBranches("o", "r", "main", "main", null) }.isFailure)
+        api.requestPagesBuild("o", "r")
+        check("tail api pages build post", last().first == "POST" && last().second.endsWith("/pages/builds"))
+        http.responder = { _, _ -> HttpResponse(404, emptyMap(), "{\"message\":\"no\"}".toByteArray(), "") }
+        check("tail api latest build 404 null", api.latestPagesBuild("o", "r") == null &&
+            api.privateVulnerabilityReporting("o", "r") == null)
+        http.responder = { _, _ -> HttpResponse(200, emptyMap(), "[]".toByteArray(), "") }
+        api.webhookDeliveries("o", "r", 5)
+        check("tail api deliveries", last().second.contains("/hooks/5/deliveries"))
+        http.responder = { _, _ -> HttpResponse(202, emptyMap(), ByteArray(0), "") }
+        api.redeliverWebhook("o", "r", 5, 66)
+        check("tail api redeliver", last().first == "POST" && last().second.endsWith("/hooks/5/deliveries/66/attempts"))
+        http.responder = { _, _ -> HttpResponse(201, emptyMap(), "{\"id\":1}".toByteArray(), "") }
+        api.createAutolink("o", "r", "T-", "https://x.example/<num>", true)
+        check("tail api autolink create", last().third.contains("<num>") &&
+            runCatching { api.createAutolink("o", "r", "T-", "https://x.example/", true) }.isFailure)
+        api.deleteAutolink("o", "r", 1)
+        check("tail api autolink delete", last().first == "DELETE" && last().second.endsWith("/autolinks/1"))
+        http.responder = { _, _ -> HttpResponse(200, emptyMap(), "{\"enabled\":true}".toByteArray(), "") }
+        check("tail api pvr get", api.privateVulnerabilityReporting("o", "r") == true)
+        api.setPrivateVulnerabilityReporting("o", "r", true)
+        check("tail api pvr put", last().first == "PUT")
+        api.setPrivateVulnerabilityReporting("o", "r", false)
+        check("tail api pvr delete", last().first == "DELETE")
+        http.responder = { _, _ -> HttpResponse(200, emptyMap(), "{\"name\":\"prod\",\"protection_rules\":[]}".toByteArray(), "") }
+        api.environmentDetail("o", "r", "prod")
+        check("tail api env detail", last().second.endsWith("/environments/prod"))
+        api.updateEnvironmentProtection("o", "r", "prod", null, null, listOf("User" to 11L), "none")
+        check("tail api env protection put", last().first == "PUT" &&
+            last().third.contains("\"deployment_branch_policy\":null"))
+        http.responder = { _, _ -> HttpResponse(200, emptyMap(),
+            "{\"id\":1,\"body\":\"new\",\"user\":{\"login\":\"me\"}}".toByteArray(), "") }
+        check("tail api commit comment patch", api.updateCommitComment("o", "r", 1, "new").body == "new" &&
+            last().second.endsWith("/repos/o/r/comments/1"))
+        api.deleteCommitComment("o", "r", 1)
+        check("tail api commit comment delete", last().first == "DELETE")
+        http.responder = { _, url -> when {
+            url.contains("/teams") -> HttpResponse(200, emptyMap(), "[]".toByteArray(), "")
+            url.contains("/git/blobs/") -> HttpResponse(200, emptyMap(),
+                "{\"size\":5,\"encoding\":\"base64\",\"content\":\"aGVsbG8=\"}".toByteArray(), "")
+            url.contains("/matching-refs/") -> HttpResponse(200, emptyMap(),
+                "[{\"ref\":\"refs/heads/main\",\"object\":{\"sha\":\"s1\"}}]".toByteArray(), "")
+            url.contains("/releases/assets/") -> HttpResponse(200, emptyMap(),
+                "{\"id\":3,\"name\":\"b.apk\",\"size\":10,\"download_count\":1}".toByteArray(), "")
+            url.contains("/releases/") -> HttpResponse(200, emptyMap(),
+                "{\"id\":9,\"tag_name\":\"v1\",\"assets\":[]}".toByteArray(), "")
+            else -> HttpResponse(200, emptyMap(), "{}".toByteArray(), "")
+        } }
+        api.repoTeams("o", "r")
+        check("tail api repo teams", last().second.contains("/repos/o/r/teams"))
+        check("tail api blob", api.gitBlob("o", "r", "abc").long("size") == 5L)
+        check("tail api matching refs", api.matchingRefs("o", "r", "heads/ma") ==
+            listOf("refs/heads/main" to "s1"))
+        check("tail api release by id", api.releaseById("o", "r", 9).tag == "v1")
+        check("tail api asset rename", api.renameReleaseAsset("o", "r", 3, "b.apk").name == "b.apk" &&
+            last().first == "PATCH")
+        // Dependabot 配置读改走 contents
+        http.responder = { method, url -> when {
+            method == "GET" && url.contains("/contents/") ->
+                HttpResponse(200, emptyMap(),
+                    "{\"sha\":\"sha1\",\"size\":10,\"content\":\"dmVyc2lvbjogMg==\"}".toByteArray(), "")
+            else -> HttpResponse(200, emptyMap(), "{}".toByteArray(), "")
+        } }
+        val cfg = api.dependabotConfig("o", "r")
+        check("tail api dependabot config read", cfg.sha == "sha1" && cfg.text == "version: 2")
+        api.saveDependabotConfig("o", "r",
+            com.prism.githubclient.core.RepoTailLogic.dependabotTemplate("npm", "/", "daily"),
+            "sha1", "chore: dependabot")
+        check("tail api dependabot config write", last().first == "PUT" &&
+            last().second.contains("/contents/.github/dependabot.yml") &&
+            last().third.contains("\"sha\":\"sha1\""))
     }
 
     println("RESULT passed=$passed failed=$failed")
