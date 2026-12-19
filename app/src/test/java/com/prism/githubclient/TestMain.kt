@@ -10,6 +10,9 @@ import com.prism.githubclient.crypto.Blake2b
 import com.prism.githubclient.crypto.SealedBox
 import com.prism.githubclient.api.SecretNames
 import com.prism.githubclient.api.ZipExtract
+import com.prism.githubclient.crypto.Pkcs12Keystore
+import com.prism.githubclient.crypto.SigningForm
+import com.prism.githubclient.crypto.SigningValidation
 
 private var passed = 0
 private var failed = 0
@@ -161,6 +164,68 @@ fun main() {
     check("zip slip blocked", runCatching { ZipExtract.extract(makeZip(listOf("../evil.txt" to "x"))) }.isFailure)
     check("zip abs blocked", runCatching { ZipExtract.extract(makeZip(listOf("/etc/passwd" to "x"))) }.isFailure)
     check("zip entry limit", runCatching { ZipExtract.extract(makeZip(listOf("a" to "1", "b" to "2")), maxEntries = 1) }.isFailure)
+    // ---- 软件签名 PKCS12 生成 ----
+    val form = SigningForm(
+        alias = "release", validityYears = 30, commonName = "Android",
+        organizationalUnit = "Dev", organization = "Prism",
+        locality = "Suzhou", state = "Jiangsu", country = "CN",
+    )
+    val storePw = "StorePass123".toCharArray()
+    val keyPw = "KeyPass456".toCharArray()
+    val gen = Pkcs12Keystore.generate(form, storePw, keyPw)
+    check("p12 generated nonempty", gen.bytes.size > 1000)
+    check("p12 fingerprint format", gen.fingerprintSha256.matches(Regex("([0-9A-F]{2}:){31}[0-9A-F]{2}")))
+    // 标准实现读回：JVM KeyStore PKCS12
+    val ks = java.security.KeyStore.getInstance("PKCS12")
+    ks.load(java.io.ByteArrayInputStream(gen.bytes), storePw)
+    check("p12 alias present", ks.containsAlias("release"))
+    check("p12 is key entry", ks.isKeyEntry("release"))
+    val cert = ks.getCertificate("release") as java.security.cert.X509Certificate
+    check("p12 cert subject", cert.subjectX500Principal.name.contains("CN=Android"))
+    check("p12 cert issuer=self", cert.issuerX500Principal == cert.subjectX500Principal)
+    check("p12 cert country", cert.subjectX500Principal.name.contains("C=CN"))
+    check("p12 cert sig alg", cert.sigAlgName == "SHA256withRSA")
+    check("p12 cert rsa2048", (cert.publicKey as java.security.interfaces.RSAPublicKey).modulus.bitLength() == 2048)
+    cert.verify(cert.publicKey) // 自签名验签，失败抛异常
+    check("p12 cert self-verify", true)
+    val years = (cert.notAfter.time - cert.notBefore.time) / (365L * 24 * 3600 * 1000)
+    check("p12 validity ~30y", years in 29..31)
+    check("p12 fingerprint matches cert",
+        gen.fingerprintSha256.replace(":", "") ==
+            java.security.MessageDigest.getInstance("SHA-256").digest(cert.encoded)
+                .joinToString("") { "%02X".format(it) })
+    // 私钥读回并与证书公钥配对（签名/验签）
+    val priv = ks.getKey("release", keyPw) as java.security.PrivateKey
+    check("p12 private key alg", priv.algorithm == "RSA")
+    val signer = java.security.Signature.getInstance("SHA256withRSA")
+    signer.initSign(priv); signer.update("hello".toByteArray())
+    val sig = signer.sign()
+    val verifier = java.security.Signature.getInstance("SHA256withRSA")
+    verifier.initVerify(cert.publicKey); verifier.update("hello".toByteArray())
+    check("p12 keypair sign/verify", verifier.verify(sig))
+    // 错密码拒绝：钥匙库密码错（MAC 校验）、别名密码错（私钥袋解密）
+    check("p12 wrong store pw reject", runCatching {
+        java.security.KeyStore.getInstance("PKCS12")
+            .load(java.io.ByteArrayInputStream(gen.bytes), "WrongPass999".toCharArray())
+    }.isFailure)
+    check("p12 wrong key pw reject", runCatching { ks.getKey("release", "WrongPass999".toCharArray()) }.isFailure)
+    // 同密码（store=key）也可读回
+    val gen2 = Pkcs12Keystore.generate(form.copy(alias = "key0", validityYears = 25), storePw, storePw)
+    val ks2 = java.security.KeyStore.getInstance("PKCS12")
+    ks2.load(java.io.ByteArrayInputStream(gen2.bytes), storePw)
+    check("p12 same pw alias", ks2.containsAlias("key0") && ks2.getKey("key0", storePw) != null)
+    // 校验规则
+    check("sign form ok", SigningValidation.validateForm(form) == null)
+    check("sign alias blank", SigningValidation.validateForm(form.copy(alias = " ")) != null)
+    check("sign alias space", SigningValidation.validateForm(form.copy(alias = "a b")) != null)
+    check("sign years range", SigningValidation.validateForm(form.copy(validityYears = 0)) != null)
+    check("sign country bad", SigningValidation.validateForm(form.copy(country = "CHN")) != null)
+    check("sign pw short", SigningValidation.validatePassword("x", "short".toCharArray()) != null)
+    check("sign pw non-ascii", SigningValidation.validatePassword("x", "密码password123".toCharArray()) != null)
+    check("sign pw space", SigningValidation.validatePassword("x", "has space123".toCharArray()) != null)
+    val autoPw = SigningValidation.generatePassword()
+    check("sign auto pw", autoPw.size == 24 && SigningValidation.validatePassword("x", autoPw) == null)
+    check("sign auto pw random", !SigningValidation.generatePassword().contentEquals(autoPw))
     println("RESULT passed=$passed failed=$failed")
     if (failed > 0) kotlin.system.exitProcess(1)
 }

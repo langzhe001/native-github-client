@@ -52,6 +52,7 @@ import com.prism.githubclient.ui.repoSocialView
 import com.prism.githubclient.ui.repoInsightsView
 import com.prism.githubclient.ui.repoSecurityView
 import com.prism.githubclient.ui.repoEventsView
+import com.prism.githubclient.ui.signingHomeView
 import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : Activity() {
@@ -457,6 +458,7 @@ class MainActivity : Activity() {
                 addView(textView("设置", 16f, p.text, bold = true))
                 addView(textView("主题跟随系统 · 权限只留联网 · 无遥测 · 无自填代理", 14f, p.textDim))
             })
+            inner.addView(ghostButton("软件签名") { push("软件签名") { signingHomeView() } })
             inner.addView(ghostButton("我的资料") { push("我的资料") { userProfileView(me.login) } })
             inner.addView(ghostButton("我的组织") { push("我的组织") { orgsView() } })
             inner.addView(ghostButton("退出登录") {
