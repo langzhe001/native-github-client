@@ -914,6 +914,112 @@ fun main() {
             .endsWith("@carol"))
     }
 
+
+    // ---- 仓库长尾纯逻辑（v0.17.0）----
+    run {
+        val L = com.prism.githubclient.core.RepoTailLogic
+        val dep = L.alertPatch(com.prism.githubclient.core.RepoTailLogic.AlertKind.DEPENDABOT, true, "not_used", " 未使用 ")
+        check("tail dependabot dismiss payload", dep.str("state") == "dismissed" &&
+            dep.str("dismissed_reason") == "not_used" && dep.str("dismissed_comment") == "未使用")
+        val sec = L.alertPatch(com.prism.githubclient.core.RepoTailLogic.AlertKind.SECRET_SCANNING, true, "revoked", null)
+        check("tail secret dismiss payload", sec.str("state") == "resolved" &&
+            sec.str("resolution") == "revoked" && sec["resolution_comment"] == null)
+        check("tail alert reopen payload", L.alertPatch(com.prism.githubclient.core.RepoTailLogic.AlertKind.CODE_SCANNING, false, null, null)
+            .str("state") == "open")
+        check("tail alert bad reason reject", runCatching {
+            L.alertPatch(com.prism.githubclient.core.RepoTailLogic.AlertKind.DEPENDABOT, true, "revoked", null) }.isFailure &&
+            runCatching { L.alertPatch(com.prism.githubclient.core.RepoTailLogic.AlertKind.CODE_SCANNING, true, null, null) }.isFailure)
+        val tpl = L.dependabotTemplate("github-actions", "/", "weekly")
+        check("tail dependabot template valid", L.validateDependabotYaml(tpl) == null &&
+            tpl.contains("package-ecosystem"))
+        check("tail dependabot yaml reject", L.validateDependabotYaml("version: 1\n") != null &&
+            L.validateDependabotYaml(tpl.replace("weekly", "yearly")) != null &&
+            L.validateDependabotYaml(tpl.replace("  -", "\t-")) != null)
+        val form = com.prism.githubclient.core.RepoTailLogic.RulesetForm(name = "保护 main", rules = setOf("deletion", "pull_request", "required_status_checks"),
+            requiredApprovals = 2, statusCheckContexts = listOf("build", "test"),
+            bypassActorsText = "5:RepositoryRole:always")
+        val payload = L.rulesetPayload(form)
+        check("tail ruleset payload", payload.str("name") == "保护 main" &&
+            payload.arr("rules").size == 3 &&
+            payload.obj("conditions")?.obj("ref_name")?.arr("include")?.size == 1 &&
+            payload.arr("bypass_actors").size == 1)
+        val prRule = payload.arr("rules").mapNotNull { it as? Json.Obj }
+            .first { it.str("type") == "pull_request" }
+        check("tail ruleset pr params", prRule.obj("parameters")
+            ?.long("required_approving_review_count") == 2L)
+        check("tail ruleset reject empty", runCatching {
+            L.rulesetPayload(com.prism.githubclient.core.RepoTailLogic.RulesetForm(name = "x", rules = emptySet())) }.isFailure &&
+            runCatching { L.rulesetPayload(com.prism.githubclient.core.RepoTailLogic.RulesetForm(name = "x",
+                rules = setOf("required_status_checks"))) }.isFailure &&
+            runCatching { L.parseBypassActors("1:Bad:always") }.isFailure)
+        val detail = Json.parse("""{"name":"r1","target":"branch","enforcement":"evaluate",
+            "conditions":{"ref_name":{"include":["refs/heads/main"],"exclude":[]}},
+            "rules":[{"type":"deletion"},{"type":"commit_message_pattern"}],
+            "bypass_actors":[{"actor_id":2,"actor_type":"Team","bypass_mode":"pull_request"}]}""") as Json.Obj
+        val back = L.rulesetFormFrom(detail)
+        check("tail ruleset form roundtrip", back.name == "r1" && back.rules == setOf("deletion") &&
+            back.includePatterns == listOf("refs/heads/main") &&
+            back.bypassActorsText == "2:Team:pull_request" &&
+            L.unsupportedRuleTypes(detail) == listOf("commit_message_pattern"))
+        val traffic = L.trafficSummary(Json.parse(
+            """{"count":10,"uniques":4,"views":[{"timestamp":"2026-12-19T00:00:00Z","count":6,"uniques":3}]}""") as Json.Obj, "views")
+        check("tail traffic summary", traffic.count == 10L && traffic.days[0].first == "2026-12-19")
+        check("tail popular sort", L.popularSummary(listOf(
+            Json.parse("""{"path":"/a","count":1,"uniques":1}""") as Json.Obj,
+            Json.parse("""{"path":"/b","count":9,"uniques":2}""") as Json.Obj), "path")[0].first == "/b")
+        val ca = L.commitActivitySummary(listOf(
+            Json.parse("""{"total":3}""") as Json.Obj, Json.parse("""{"total":7}""") as Json.Obj))
+        check("tail commit activity", ca.totalYear == 10L && ca.lastWeekTotal == 7L && ca.busiestWeekTotal == 7L)
+        check("tail code frequency", L.codeFrequencySummary(
+            L.numericRows(Json.parse("[[1,100,-30],[2,50,-10]]"))) == Triple(150L, 40L, 2))
+        val punch = L.punchCardSummary(L.numericRows(Json.parse("[[1,9,5],[2,10,9],[2,11,1]]")))
+        check("tail punch card", punch.total == 15L && punch.busiestDay == 2 && punch.busiestHour == 10)
+        check("tail contributor stats", L.contributorStatsSummary(listOf(
+            Json.parse("""{"total":2,"author":{"login":"a"}}""") as Json.Obj,
+            Json.parse("""{"total":8,"author":null}""") as Json.Obj))[0] == ("匿名" to 8L))
+        check("tail check labels", L.checkStateLabel("completed", "failure").contains("失败") &&
+            L.isCheckFailure("completed", "failure") && !L.isCheckFailure("in_progress", null) &&
+            L.combinedStatusLabel("pending").contains("待定"))
+        check("tail annotation summary", L.annotationSummary(Json.parse(
+            """{"path":"a.kt","start_line":3,"annotation_level":"failure","message":"boom"}""") as Json.Obj)
+            == "a.kt:3 · failure · boom")
+        check("tail autolink validate", L.validateAutolink("TICKET-", "https://x.example/t/<num>") == null &&
+            L.validateAutolink("TICKET-", "https://x.example/t/") != null &&
+            L.validateAutolink(" ", "https://x.example/<num>") != null)
+        check("tail reviewers parse", L.parseReviewers("User:11\nTeam:22") ==
+            listOf("User" to 11L, "Team" to 22L) &&
+            runCatching { L.parseReviewers("User:0") }.isFailure &&
+            runCatching { L.parseReviewers((1..7).joinToString("\n") { "User:$it" }) }.isFailure)
+        val envPayload = L.environmentPayload(30, true, listOf("User" to 11L), "protected")
+        check("tail env payload", envPayload.long("wait_timer") == 30L &&
+            envPayload.arr("reviewers").size == 1 &&
+            envPayload.obj("deployment_branch_policy")?.bool("protected_branches") == true)
+        val envClear = L.environmentPayload(null, null, emptyList(), "none")
+        check("tail env payload clear", envClear.arr("reviewers").isEmpty() &&
+            envClear["deployment_branch_policy"] is Json.Null && envClear["wait_timer"] == null)
+        val envDetail = L.environmentDetailSummary(Json.parse("""{"protection_rules":[
+            {"type":"wait_timer","wait_timer":15},
+            {"type":"required_reviewers","prevent_self_review":true,
+             "reviewers":[{"type":"User","reviewer":{"id":11,"login":"alice"}}]}],
+            "deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}""") as Json.Obj)
+        check("tail env detail summary", envDetail.waitTimer == 15L && envDetail.preventSelfReview == true &&
+            envDetail.reviewersText == "User:11" && envDetail.branchPolicy == "custom")
+        check("tail merge validate", L.validateMerge("main", "feature/x") == null &&
+            L.validateMerge("main", "main") != null && L.validateMerge("", "x") != null)
+        val delivery = L.deliverySummary(Json.parse(
+            """{"event":"push","status":"OK","status_code":200,"duration":120,"delivered_at":"2026-12-19T10:00:00Z"}""") as Json.Obj)
+        check("tail delivery summary", delivery.first == "push" && delivery.second.contains("HTTP 200"))
+        val advisory = L.advisorySummary(Json.parse(
+            """{"ghsa_id":"GHSA-xxxx","summary":"漏洞","state":"published","severity":"high"}""") as Json.Obj)
+        check("tail advisory summary", advisory.first == "漏洞" && advisory.second.contains("GHSA-xxxx"))
+        val blob = L.decodeBlob(Json.parse(
+            """{"size":5,"encoding":"base64","content":"aGVsbG8="}""") as Json.Obj)
+        check("tail blob decode", blob.text == "hello" &&
+            L.decodeBlob(Json.parse("""{"size":9999999,"encoding":"base64","content":""}""") as Json.Obj).text == null)
+        check("tail asset name validate", L.validateAssetName("app-v1.apk") == null &&
+            L.validateAssetName("a/b.apk") != null && L.validateAssetName("") != null)
+    }
+
     println("RESULT passed=$passed failed=$failed")
     if (failed > 0) kotlin.system.exitProcess(1)
 }
