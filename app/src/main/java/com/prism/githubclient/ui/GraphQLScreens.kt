@@ -12,6 +12,7 @@ import com.prism.githubclient.MainActivity
 import com.prism.githubclient.api.ContributionCalendar
 import com.prism.githubclient.api.ContributionParse
 import com.prism.githubclient.api.contributionCalendar
+import com.prism.githubclient.api.pinnedRepos
 
 /**
  * GraphQL 面 UI：贡献日历热力图 / 置顶 / Discussions / ProjectsV2 / Blame。
@@ -81,6 +82,25 @@ fun MainActivity.contributionCard(login: String): View {
                 addView(spacer(6))
                 addView(textView("少 → 多 · 颜色越深贡献越多", 11.5f, p.textFaint))
             })
+        }
+        inner
+    }
+    return holder
+}
+
+/** 置顶仓库卡（只读）：无置顶时不显示；写入无公开接口，页脚如实标注。 */
+fun MainActivity.pinnedCard(login: String): View {
+    val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    async(holder) {
+        val repos = runCatching { api.pinnedRepos(login) }.getOrDefault(emptyList())
+        val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        if (repos.isNotEmpty()) {
+            inner.addView(groupLabel(p, "置顶仓库"))
+            repos.forEach { inner.addView(repoCard(it)) }
+            inner.addView(textView(
+                "置顶增删无公开接口，请到 github.com 个人主页编辑",
+                11.5f, p.textFaint,
+            ))
         }
         inner
     }

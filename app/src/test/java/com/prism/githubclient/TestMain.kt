@@ -640,6 +640,13 @@ fun main() {
     check("contrib calendar missing null",
         com.prism.githubclient.api.ContributionParse.calendar(Json.objOf()) == null)
 
+    // ---- 置顶仓库 ----
+    val pinned = com.prism.githubclient.api.PinnedParse.repos(
+        Json.parse("""{"user":{"pinnedItems":{"nodes":[{"name":"Prism","nameWithOwner":"lz/Prism","description":"d","isPrivate":true,"stargazerCount":5,"forkCount":1,"primaryLanguage":{"name":"Kotlin"},"defaultBranchRef":{"name":"main"},"updatedAt":"2026-12-19T00:00:00Z"},null]}}}""") as Json.Obj)
+    check("pinned parse", pinned.size == 1 && pinned[0].owner == "lz" &&
+        pinned[0].language == "Kotlin" && pinned[0].private && pinned[0].stars == 5L)
+    check("pinned empty", com.prism.githubclient.api.PinnedParse.repos(Json.objOf()).isEmpty())
+
     println("RESULT passed=$passed failed=$failed")
     if (failed > 0) kotlin.system.exitProcess(1)
 }

@@ -56,3 +56,54 @@ fun GithubApi.contributionCalendar(login: String): ContributionCalendar? {
     )
     return ContributionParse.calendar(data)
 }
+
+// ---- 置顶仓库（只读；写入无公开接口）----
+
+object PinnedParse {
+    fun repos(data: Json.Obj): List<Repo> =
+        data.obj("user")?.obj("pinnedItems")?.arr("nodes")
+            ?.mapNotNull { n ->
+                val o = n as? Json.Obj ?: return@mapNotNull null
+                val full = o.str("nameWithOwner") ?: return@mapNotNull null
+                Repo(
+                    id = 0,
+                    fullName = full,
+                    owner = full.substringBefore('/'),
+                    name = o.str("name") ?: full.substringAfter('/'),
+                    description = o.str("description"),
+                    private = o.bool("isPrivate") ?: false,
+                    fork = o.bool("isFork") ?: false,
+                    language = o.obj("primaryLanguage")?.str("name"),
+                    stars = o.long("stargazerCount") ?: 0,
+                    forks = o.long("forkCount") ?: 0,
+                    defaultBranch = o.obj("defaultBranchRef")?.str("name") ?: "main",
+                    updatedAt = o.str("updatedAt"),
+                    htmlUrl = o.str("url"),
+                    topics = emptyList(),
+                )
+            } ?: emptyList()
+}
+
+fun GithubApi.pinnedRepos(login: String): List<Repo> {
+    val data = graphql(
+        """
+        query(${'$'}login: String!) {
+          user(login: ${'$'}login) {
+            pinnedItems(first: 6, types: REPOSITORY) {
+              nodes {
+                ... on Repository {
+                  name nameWithOwner description url isPrivate isFork
+                  stargazerCount forkCount updatedAt
+                  primaryLanguage { name }
+                  defaultBranchRef { name }
+                }
+              }
+            }
+          }
+          ${GraphQL.RATE_LIMIT_FRAGMENT}
+        }
+        """.trimIndent(),
+        Json.objOf("login" to login),
+    )
+    return PinnedParse.repos(data)
+}
