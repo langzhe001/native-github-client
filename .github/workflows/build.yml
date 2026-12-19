@@ -56,7 +56,6 @@ jobs:
     needs: build
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
-    environment: release-signing
     permissions:
       contents: write
     steps:
@@ -67,7 +66,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      # 独立签名钥匙四件套只放 Environment(release-signing) Secrets：
+      # 独立签名钥匙放仓库级 Secrets（与 PixEz/yx 同款）：
       # KEYSTORE_BASE64 / KEYSTORE_PASSWORD / KEY_ALIAS / KEY_PASSWORD
       - name: Sign APK
         env:
