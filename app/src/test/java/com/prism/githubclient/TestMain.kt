@@ -779,6 +779,35 @@ fun main() {
         com.prism.githubclient.core.OfflineLogic.decodePacks("[{\"id\":\"x\"}]").isEmpty())
     check("offline pack id safe", !com.prism.githubclient.core.OfflineLogic.packId("a", "b", "../v1", 100).contains("/"))
 
+    // ---- 多账号 ----
+    val vault0 = com.prism.githubclient.core.AccountVault()
+        .upsert("Alice", "device", "tok-a", 100)
+        .upsert("bob", "pat", "tok-b", 200)
+    check("account upsert active", vault0.active?.login == "bob" && vault0.accounts.size == 2)
+    check("account switch", vault0.switchTo("ALICE")?.active?.login == "Alice" &&
+        vault0.switchTo("nobody") == null)
+    val vaultRelogin = vault0.upsert("alice", "pat", "tok-a2", 300)
+    check("account relogin replaces", vaultRelogin.accounts.size == 2 &&
+        vaultRelogin.tokenOf("alice") == "tok-a2" &&
+        vaultRelogin.accounts.first { it.id == "alice" }.addedAt == 100L)
+    val vaultRemoved = vault0.remove("bob")
+    check("account remove active falls back", vaultRemoved.active?.login == "Alice" &&
+        vaultRemoved.tokenOf("bob") == null && vaultRemoved.accounts.size == 1)
+    check("account remove last", vaultRemoved.remove("alice").activeId == null)
+    val vaultBack = com.prism.githubclient.core.AccountLogic.decode(
+        com.prism.githubclient.core.AccountLogic.encode(vault0))
+    check("account vault roundtrip", vaultBack.accounts.map { it.login } == listOf("Alice", "bob") &&
+        vaultBack.activeId == "bob" && vaultBack.tokenOf("alice") == "tok-a")
+    check("account decode corrupt", com.prism.githubclient.core.AccountLogic.decode("not json").accounts.isEmpty() &&
+        com.prism.githubclient.core.AccountLogic.decode(
+            "{\"active\":\"ghost\",\"accounts\":[{\"login\":\"x\",\"token\":\"t\"}]}").activeId == "x")
+    check("account isolation key", com.prism.githubclient.core.AccountLogic.isolationKey("A_B-c") == "ab-c" &&
+        com.prism.githubclient.core.AccountLogic.isolationKey("") == "account")
+    check("account belongs", com.prism.githubclient.core.AccountLogic.belongsTo("", "alice") &&
+        com.prism.githubclient.core.AccountLogic.belongsTo("Alice", "alice") &&
+        !com.prism.githubclient.core.AccountLogic.belongsTo("bob", "alice"))
+
+
     println("RESULT passed=$passed failed=$failed")
     if (failed > 0) kotlin.system.exitProcess(1)
 }
