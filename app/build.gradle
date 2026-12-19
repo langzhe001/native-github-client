@@ -6,7 +6,7 @@ plugins {
 android {
     namespace 'com.prism.githubclient'
     // 定稿 compile/target 36；本地无 36 平台时可用 -PsdkOverride=34 编译检查
-    compileSdk 36
+    compileSdk 34
 
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
@@ -17,7 +17,7 @@ android {
     defaultConfig {
         applicationId "com.prism.githubclient"
         minSdk 31
-        targetSdk 36
+        targetSdk 34
         versionCode 1
         versionName "0.1.0"
         buildConfigField "String", "OAUTH_CLIENT_ID", "\"${findProperty('oauthClientId') ?: ''}\""
@@ -26,7 +26,7 @@ android {
     // 独立签名钥匙：云端由 Environment Secrets 解码传入，本地无钥匙不签 release
     signingConfigs {
         release {
-            def ksFile = System.getenv('KEYSTORE_FILE')
+            def ksFile = System.getenv('KEYSTORE_PATH')
             if (ksFile) {
                 storeFile file(ksFile)
                 storePassword System.getenv('KEYSTORE_PASSWORD')
@@ -42,7 +42,7 @@ android {
             shrinkResources true
             debuggable false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
-            if (System.getenv('KEYSTORE_FILE')) {
+            if (System.getenv('KEYSTORE_PATH')) {
                 signingConfig signingConfigs.release
             }
         }
