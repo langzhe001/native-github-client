@@ -21,6 +21,11 @@ import com.prism.githubclient.core.OpsTemplates
 import com.prism.githubclient.core.RepoSettingsTemplate
 import com.prism.githubclient.core.TemplateSecret
 import com.prism.githubclient.core.TemplateVariable
+import com.prism.githubclient.core.ActionsHealth
+import com.prism.githubclient.core.AlertHealth
+import com.prism.githubclient.core.HealthJudge
+import com.prism.githubclient.core.HealthLevel
+import com.prism.githubclient.core.RepoHealth
 import com.prism.githubclient.api.downloadSource
 import com.prism.githubclient.crypto.Blake2b
 import com.prism.githubclient.crypto.SealedBox
@@ -541,6 +546,50 @@ fun main() {
         receipts.first { !it.ok }.error == "boom")
     check("ops failed items retry set", DeployPlanner.failedItems(receipts)
         .map { it.kind } == listOf(DeployKind.WORKFLOW))
+
+    // ---- 健康看板判定/汇总/排序/筛选 ----
+    fun health(
+        name: String, actions: ActionsHealth, alerts: Int? = 0,
+        loaded: Boolean = true, pushed: String? = null, unavailable: Boolean = false,
+    ) = RepoHealth(
+        fullName = "o/$name", owner = "o", name = name, private = true,
+        actions = actions, alerts = AlertHealth(alerts, unavailable = unavailable),
+        pushedAt = pushed, loaded = loaded,
+    )
+    check("health actions state success", HealthJudge.actionsState("completed", "success") == ActionsHealth.SUCCESS)
+    check("health actions state failure", HealthJudge.actionsState("completed", "failure") == ActionsHealth.FAILURE &&
+        HealthJudge.actionsState("completed", "timed_out") == ActionsHealth.FAILURE)
+    check("health actions state running", HealthJudge.actionsState("in_progress", null) == ActionsHealth.RUNNING &&
+        HealthJudge.actionsState("queued", null) == ActionsHealth.RUNNING)
+    check("health actions state cancelled gray", HealthJudge.actionsState("completed", "cancelled") == ActionsHealth.NONE)
+    check("health level red on failure", health("a", ActionsHealth.FAILURE).level == HealthLevel.RED)
+    check("health level yellow on alerts", health("b", ActionsHealth.SUCCESS, alerts = 3).level == HealthLevel.YELLOW)
+    check("health level yellow on running", health("c", ActionsHealth.RUNNING).level == HealthLevel.YELLOW)
+    check("health level green success no alerts", health("d", ActionsHealth.SUCCESS).level == HealthLevel.GREEN)
+    check("health level green alerts unavailable not downgraded",
+        health("e", ActionsHealth.SUCCESS, alerts = null, unavailable = true).level == HealthLevel.GREEN)
+    check("health level gray no record", health("f", ActionsHealth.NONE).level == HealthLevel.GRAY)
+    check("health level gray not loaded", health("g", ActionsHealth.SUCCESS, loaded = false).level == HealthLevel.GRAY)
+    check("health level red beats alerts", health("h", ActionsHealth.FAILURE, alerts = 5).level == HealthLevel.RED)
+    val healthList = listOf(
+        health("green", ActionsHealth.SUCCESS, pushed = "2026-12-19T00:00:00Z"),
+        health("red", ActionsHealth.FAILURE, pushed = "2026-12-01T00:00:00Z"),
+        health("yellow", ActionsHealth.RUNNING, pushed = "2026-12-18T00:00:00Z"),
+        health("gray", ActionsHealth.NONE, pushed = "2026-12-17T00:00:00Z"),
+    )
+    val summary = HealthJudge.summary(healthList)
+    check("health summary counts", summary.red == 1 && summary.yellow == 1 &&
+        summary.green == 1 && summary.gray == 1 && summary.total == 4)
+    check("health filter abnormal", HealthJudge.filter(healthList, HealthJudge.Filter.ABNORMAL)
+        .map { it.name } == listOf("red", "yellow"))
+    check("health filter normal", HealthJudge.filter(healthList, HealthJudge.Filter.NORMAL)
+        .map { it.name } == listOf("green"))
+    check("health sort abnormal first", HealthJudge.sort(healthList, abnormalFirst = true)
+        .map { it.name } == listOf("red", "yellow", "gray", "green"))
+    check("health sort by pushed", HealthJudge.sort(healthList, abnormalFirst = false)
+        .map { it.name } == listOf("green", "yellow", "gray", "red"))
+    check("health batch sizes", HealthJudge.batchSizes(12, 5) == listOf(5, 5, 2) &&
+        HealthJudge.batchSizes(0, 5).isEmpty() && HealthJudge.batchSizes(5, 5) == listOf(5))
 
     println("RESULT passed=$passed failed=$failed")
     if (failed > 0) kotlin.system.exitProcess(1)

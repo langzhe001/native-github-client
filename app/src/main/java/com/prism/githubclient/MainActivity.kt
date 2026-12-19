@@ -58,6 +58,7 @@ import com.prism.githubclient.ui.repoEventsView
 import com.prism.githubclient.ui.signingHomeView
 import com.prism.githubclient.ui.downloadsView
 import com.prism.githubclient.ui.opsHomeView
+import com.prism.githubclient.ui.healthBoardView
 import com.prism.githubclient.core.DownloadKind
 import com.prism.githubclient.core.DownloadRecord
 import com.prism.githubclient.download.DownloadManager
@@ -763,7 +764,9 @@ class MainActivity : Activity() {
                     addView(textView(label, 12f, p.textFaint))
                     if (onClick != null) setOnClickListener { onClick() }
                 }
-            metrics.addView(metric("${page.items.size}", "本页仓库"))
+            metrics.addView(metric("${page.items.size}", "本页仓库 · 健康看板") {
+                push("健康看板") { healthBoardView() }
+            })
             metrics.addView(metric("$unread", "未读通知") {
                 tab = 2; navStack.clear(); push(tabTitle(tab)) { tabView(tab) }
             })
@@ -910,6 +913,9 @@ class MainActivity : Activity() {
                 },
                 navRow(p, R.drawable.ic_repo, "批量运维台", "模板中心 · 多仓一键下发 · 新仓向导") {
                     push("批量运维台") { opsHomeView() }
+                },
+                navRow(p, R.drawable.ic_health, "健康看板", "多仓构建/告警/Release 红黄绿总览") {
+                    push("健康看板") { healthBoardView() }
                 },
                 navRow(
                     p, R.drawable.ic_download, "下载管理",

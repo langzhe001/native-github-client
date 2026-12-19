@@ -9,7 +9,7 @@ data class Repo(
     val description: String?, val private: Boolean, val fork: Boolean,
     val language: String?, val stars: Long, val forks: Long,
     val defaultBranch: String, val updatedAt: String?, val htmlUrl: String?,
-    val topics: List<String>,
+    val topics: List<String>, val pushedAt: String? = null,
 )
 
 data class ContentItem(
@@ -60,6 +60,7 @@ object Parse {
             updatedAt = o.str("updated_at"),
             htmlUrl = o.str("html_url"),
             topics = o.arr("topics").mapNotNull { (it as? Json.Str)?.value },
+            pushedAt = o.str("pushed_at"),
         )
     }
 
