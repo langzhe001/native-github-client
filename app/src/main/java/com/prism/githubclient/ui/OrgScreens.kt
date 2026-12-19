@@ -494,3 +494,339 @@ private fun MainActivity.loadPublicMembers(holder: LinearLayout, org: String) {
         inner
     }
 }
+
+// ---------------------------------------------------------------- 团队管理
+
+/** 团队列表 + 新建团队。点击团队进详情（编辑/成员/仓库权限/删除）。 */
+fun MainActivity.orgTeamsManageView(org: String): View {
+    val (scroll, col) = scrollColumn(p)
+    val status = textView("", 14f, p.textDim)
+    val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    col.addView(holder)
+    fun load() {
+        holder.removeAllViews()
+        async(holder) {
+            val teams = api.orgTeams(org)
+            val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            inner.addView(sectionTitle(p, "团队 ${teams.size}"))
+            if (teams.isEmpty()) inner.addView(textView("暂无团队", 15f, p.textDim))
+            for (team in teams) {
+                inner.addView(card(p).apply {
+                    addView(textView(team.name, 16f, p.text, bold = true))
+                    val meta = listOfNotNull(
+                        team.slug.takeIf { it.isNotBlank() },
+                        team.privacy,
+                        team.description?.takeIf { it.isNotBlank() },
+                    ).joinToString("  ·  ")
+                    if (meta.isNotBlank()) addView(textView(meta, 13f, p.textDim))
+                    setOnClickListener {
+                        push(team.name) { orgTeamDetailView(org, team.slug, team.name) }
+                    }
+                })
+            }
+            inner
+        }
+    }
+    load()
+
+    col.addView(sectionTitle(p, "新建团队"))
+    col.addView(orgNote("需要组织管理员权限。secret 团队仅成员与管理员可见；closed 团队组织内可见。"))
+    val nameIn = input(p, "团队名，如 Core Team")
+    val descIn = input(p, "描述（可空）", minLines = 2)
+    val parentIn = input(p, "父团队 ID（可空，数字）", mono = true)
+    val reposIn = input(p, "初始授权仓库（可空，每行 org/repo）", mono = true, minLines = 2)
+    val (privacyBtn, privacyValue) = orgCycle(
+        "可见性", listOf("closed" to "组织内可见 closed", "secret" to "仅成员可见 secret"), "closed",
+    )
+    val (permBtn, permValue) = orgCycle(
+        "默认仓库权限",
+        listOf("pull", "push", "admin").map { it to OrgLogic.teamRepoPermissionLabel(it) },
+        "pull",
+    )
+    col.addView(fieldLabel(p, "团队名"))
+    col.addView(nameIn)
+    col.addView(fieldLabel(p, "描述"))
+    col.addView(descIn)
+    col.addView(spacer(8))
+    col.addView(privacyBtn)
+    col.addView(permBtn)
+    col.addView(fieldLabel(p, "父团队 ID"))
+    col.addView(parentIn)
+    col.addView(fieldLabel(p, "初始授权仓库"))
+    col.addView(reposIn)
+    col.addView(primaryButton("创建团队") {
+        val name = nameIn.text.toString().trim()
+        OrgLogic.validateTeamName(name)?.let { status.text = it; return@primaryButton }
+        val parentText = parentIn.text.toString().trim()
+        val parentId = if (parentText.isEmpty()) null else parentText.toLongOrNull()
+        if (parentText.isNotEmpty() && parentId == null) {
+            status.text = "父团队 ID 须为数字"
+            return@primaryButton
+        }
+        val repoNames = reposIn.text.toString().lines().map { it.trim() }.filter { it.isNotEmpty() }
+        runBg(status, "创建中…", {
+            val team = api.createTeam(
+                org, name, descIn.text.toString(), privacyValue(), permValue(), parentId, repoNames,
+            )
+            "已创建团队 ${team.name}（${team.slug}）"
+        }) { load() }
+    })
+    col.addView(status)
+    return scroll
+}
+
+/** 团队详情：资料编辑 / 成员（角色） / 仓库权限 / 删除团队。 */
+fun MainActivity.orgTeamDetailView(org: String, slug: String, displayName: String): View {
+    val (scroll, col) = scrollColumn(p)
+    val status = textView("", 14f, p.textDim)
+    val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    col.addView(holder)
+    col.addView(status)
+
+    fun load() {
+        holder.removeAllViews()
+        async(holder) {
+            val team = api.teamDetail(org, slug)
+            val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            inner.addView(card(p).apply {
+                addView(textView(team.name, 20f, p.text, bold = true))
+                val meta = listOfNotNull(
+                    "@$org/${team.slug}",
+                    team.privacy?.let { "可见性 $it" },
+                    team.permission?.let { "默认权限 ${OrgLogic.teamRepoPermissionLabel(it)}" },
+                    team.parentSlug?.let { "父团队 $it" },
+                    team.membersCount?.let { "成员 $it" },
+                    team.reposCount?.let { "仓库 $it" },
+                    team.description?.takeIf { it.isNotBlank() },
+                )
+                meta.forEach { addView(textView(it, 14f, p.textDim)) }
+            })
+
+            inner.addView(sectionTitle(p, "编辑团队"))
+            val nameIn = input(p, "团队名", team.name)
+            val descIn = input(p, "描述", team.description ?: "", minLines = 2)
+            val (privacyBtn, privacyValue) = orgCycle(
+                "可见性",
+                listOf("closed" to "组织内可见 closed", "secret" to "仅成员可见 secret"),
+                team.privacy ?: "closed",
+            )
+            val (permBtn, permValue) = orgCycle(
+                "默认仓库权限",
+                listOf("pull", "push", "admin").map { it to OrgLogic.teamRepoPermissionLabel(it) },
+                team.permission ?: "pull",
+            )
+            inner.addView(fieldLabel(p, "团队名"))
+            inner.addView(nameIn)
+            inner.addView(fieldLabel(p, "描述"))
+            inner.addView(descIn)
+            inner.addView(spacer(8))
+            inner.addView(privacyBtn)
+            inner.addView(permBtn)
+            inner.addView(primaryButton("保存团队设置") {
+                val name = nameIn.text.toString().trim()
+                OrgLogic.validateTeamName(name)?.let { status.text = it; return@primaryButton }
+                runBg(status, "保存中…", {
+                    val updated = api.updateTeam(
+                        org, slug,
+                        name.takeIf { it != team.name },
+                        descIn.text.toString().takeIf { it != (team.description ?: "") },
+                        privacyValue().takeIf { it != team.privacy },
+                        permValue().takeIf { it != team.permission },
+                        null,
+                    )
+                    "已保存团队 ${updated.name}"
+                }) { load() }
+            })
+            inner.addView(ghostButton("成员与角色") {
+                push("$displayName 成员") { orgTeamMembersView(org, slug, displayName) }
+            })
+            inner.addView(ghostButton("仓库权限") {
+                push("$displayName 仓库权限") { orgTeamReposView(org, slug, displayName) }
+            })
+            inner.addView(dangerButton(p, "删除团队") {
+                confirmTyped(
+                    "删除团队",
+                    "删除后成员经此团队获得的仓库访问将撤销，不可恢复。",
+                    slug, "删除",
+                ) {
+                    runBg(status, "删除中…", {
+                        api.deleteTeam(org, slug)
+                        "已删除团队 $displayName，请返回上一页"
+                    })
+                }
+            })
+            inner
+        }
+    }
+    load()
+    return scroll
+}
+
+/** 团队成员：列表（查角色/改角色/移出）+ 按用户名添加并定角色。 */
+fun MainActivity.orgTeamMembersView(org: String, slug: String, displayName: String): View {
+    val (scroll, col) = scrollColumn(p)
+    val status = textView("", 14f, p.textDim)
+    val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    col.addView(orgNote("添加/改角色/移出需要团队维护者或组织管理员权限。"))
+    val addIn = input(p, "GitHub 用户名", mono = true)
+    val (roleBtn, roleValue) = orgCycle(
+        "角色",
+        listOf("member", "maintainer").map { it to OrgLogic.teamRoleLabel(it) },
+        "member",
+    )
+    col.addView(fieldLabel(p, "添加成员"))
+    col.addView(addIn)
+    col.addView(spacer(8))
+    col.addView(roleBtn)
+    col.addView(primaryButton("添加 / 设置角色") {
+        val user = addIn.text.toString().trim().removePrefix("@")
+        OrgLogic.validateUsername(user)?.let { status.text = it; return@primaryButton }
+        runBg(status, "处理中…", {
+            val m = api.setTeamMembership(org, slug, user, roleValue())
+            "已设置 @$user 角色 ${OrgLogic.teamRoleLabel(m.str("role") ?: roleValue())}，状态 ${m.str("state") ?: "未知"}"
+        }) { loadTeamMembers(holder, org, slug, status) }
+    })
+    col.addView(status)
+    col.addView(sectionTitle(p, "$displayName 成员"))
+    col.addView(holder)
+    loadTeamMembers(holder, org, slug, status)
+    return scroll
+}
+
+private fun MainActivity.loadTeamMembers(
+    holder: LinearLayout, org: String, slug: String, status: android.widget.TextView,
+) {
+    holder.removeAllViews()
+    async(holder) {
+        val members = api.teamMembers(org, slug)
+        val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        if (members.isEmpty()) inner.addView(textView("暂无成员", 15f, p.textDim))
+        for (member in members) {
+            inner.addView(card(p).apply {
+                addView(textView("@${member.login}", 16f, p.text, bold = true))
+                if (!member.name.isNullOrBlank()) addView(textView(member.name, 14f, p.textDim))
+                addView(spacer(6))
+                addView(ghostButton("查角色") {
+                    runBg(status, "查询中…", {
+                        val m = api.teamMembershipOf(org, slug, member.login)
+                        if (m == null) "@${member.login} 资格查不到（可能无权限）"
+                        else "@${member.login} 角色 ${OrgLogic.teamRoleLabel(m.str("role"))}，状态 ${m.str("state") ?: "未知"}"
+                    })
+                })
+                addView(ghostButton("设为维护者") {
+                    confirm("设为维护者", "确定把 @${member.login} 设为团队维护者？", "设置") {
+                        runBg(status, "处理中…", {
+                            api.setTeamMembership(org, slug, member.login, "maintainer")
+                            "已设 @${member.login} 为维护者"
+                        })
+                    }
+                })
+                addView(ghostButton("设为普通成员") {
+                    confirm("设为普通成员", "确定把 @${member.login} 降为团队普通成员？", "设置") {
+                        runBg(status, "处理中…", {
+                            api.setTeamMembership(org, slug, member.login, "member")
+                            "已设 @${member.login} 为普通成员"
+                        })
+                    }
+                })
+                addView(dangerButton(p, "移出团队") {
+                    confirm("移出团队", "确定把 @${member.login} 移出该团队？", "移出") {
+                        runBg(status, "处理中…", {
+                            api.removeTeamMember(org, slug, member.login)
+                            "已移出 @${member.login}"
+                        }) { loadTeamMembers(holder, org, slug, status) }
+                    }
+                })
+            })
+        }
+        inner
+    }
+}
+
+/** 团队仓库权限：列表（改档/撤销）+ 按 owner/repo 授权与检查。 */
+fun MainActivity.orgTeamReposView(org: String, slug: String, displayName: String): View {
+    val (scroll, col) = scrollColumn(p)
+    val status = textView("", 14f, p.textDim)
+    val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    col.addView(orgNote("授权/撤销需要组织管理员或仓库管理员权限。仓库须属于本组织。"))
+    val repoIn = input(p, "仓库，如 $org/my-repo", mono = true)
+    val (permBtn, permValue) = orgCycle(
+        "权限",
+        OrgLogic.teamRepoPermissions.map { it to OrgLogic.teamRepoPermissionLabel(it) },
+        "push",
+    )
+    col.addView(fieldLabel(p, "仓库 owner/repo"))
+    col.addView(repoIn)
+    col.addView(spacer(8))
+    col.addView(permBtn)
+    col.addView(primaryButton("授权 / 改权限") {
+        val parts = repoIn.text.toString().trim().split('/')
+        if (parts.size != 2 || parts.any { it.isBlank() }) {
+            status.text = "请填 owner/repo"
+            return@primaryButton
+        }
+        runBg(status, "处理中…", {
+            api.setTeamRepoPermission(org, slug, parts[0], parts[1], permValue())
+            "已授 $displayName 对 ${parts[0]}/${parts[1]} 的 ${OrgLogic.teamRepoPermissionLabel(permValue())} 权限"
+        }) { loadTeamRepos(holder, org, slug, status) }
+    })
+    col.addView(ghostButton("检查该仓权限") {
+        val parts = repoIn.text.toString().trim().split('/')
+        if (parts.size != 2 || parts.any { it.isBlank() }) {
+            status.text = "请填 owner/repo"
+            return@ghostButton
+        }
+        runBg(status, "检查中…", {
+            val perm = api.teamRepoPermission(org, slug, parts[0], parts[1])
+            if (perm == null) "$displayName 对 ${parts[0]}/${parts[1]} 无权限（或无权查看）"
+            else "$displayName 对 ${parts[0]}/${parts[1]} 权限：${OrgLogic.teamRepoPermissionLabel(perm)}"
+        })
+    })
+    col.addView(status)
+    col.addView(sectionTitle(p, "已有权限仓库"))
+    col.addView(holder)
+    loadTeamRepos(holder, org, slug, status)
+    return scroll
+}
+
+private fun MainActivity.loadTeamRepos(
+    holder: LinearLayout, org: String, slug: String, status: android.widget.TextView,
+) {
+    holder.removeAllViews()
+    async(holder) {
+        val repos = api.teamRepos(org, slug)
+        val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        if (repos.isEmpty()) inner.addView(textView("暂无授权仓库", 15f, p.textDim))
+        for (tr in repos) {
+            inner.addView(card(p).apply {
+                addView(textView(tr.repo.fullName, 16f, p.text, bold = true))
+                addView(textView(
+                    "权限：${tr.permission?.let { OrgLogic.teamRepoPermissionLabel(it) } ?: "未知"}",
+                    14f, p.textDim,
+                ))
+                addView(spacer(6))
+                val (permBtn, permValue) = orgCycle(
+                    "改权限为",
+                    OrgLogic.teamRepoPermissions.map { it to OrgLogic.teamRepoPermissionLabel(it) },
+                    tr.permission ?: "pull",
+                )
+                addView(permBtn)
+                addView(ghostButton("应用新权限") {
+                    runBg(status, "处理中…", {
+                        api.setTeamRepoPermission(org, slug, tr.repo.owner, tr.repo.name, permValue())
+                        "已改 ${tr.repo.fullName} 权限为 ${OrgLogic.teamRepoPermissionLabel(permValue())}"
+                    }) { loadTeamRepos(holder, org, slug, status) }
+                })
+                addView(dangerButton(p, "撤销权限") {
+                    confirm("撤销权限", "确定撤销该团队对 ${tr.repo.fullName} 的权限？", "撤销") {
+                        runBg(status, "处理中…", {
+                            api.removeTeamRepo(org, slug, tr.repo.owner, tr.repo.name)
+                            "已撤销 ${tr.repo.fullName} 权限"
+                        }) { loadTeamRepos(holder, org, slug, status) }
+                    }
+                })
+            })
+        }
+        inner
+    }
+}
