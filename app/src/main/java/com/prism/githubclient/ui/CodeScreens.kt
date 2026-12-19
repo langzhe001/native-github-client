@@ -33,7 +33,7 @@ private class CodeColors(dark: Boolean) {
     val string = if (dark) Color.rgb(165, 214, 255) else Color.rgb(10, 48, 105)
     val comment = if (dark) Color.rgb(139, 148, 158) else Color.rgb(110, 119, 129)
     val number = if (dark) Color.rgb(121, 192, 255) else Color.rgb(5, 80, 174)
-    val type = if (dark) Color.rgb(255, 166, 87) else Color.rgb(150, 75, 0)
+    val typeColor = if (dark) Color.rgb(255, 166, 87) else Color.rgb(150, 75, 0)
     val function = if (dark) Color.rgb(210, 168, 255) else Color.rgb(130, 80, 223)
     val annotation = if (dark) Color.rgb(126, 231, 135) else Color.rgb(17, 99, 41)
     val property = if (dark) Color.rgb(121, 192, 255) else Color.rgb(5, 80, 174)
@@ -44,7 +44,7 @@ private class CodeColors(dark: Boolean) {
         SpanType.STRING -> string
         SpanType.COMMENT -> comment
         SpanType.NUMBER -> number
-        SpanType.TYPE -> type
+        SpanType.TYPE -> typeColor
         SpanType.FUNCTION -> function
         SpanType.ANNOTATION -> annotation
         SpanType.PROPERTY -> property
@@ -260,7 +260,7 @@ private fun MainActivity.codeReaderView(raw: String, path: String, scroll: Scrol
         gravity = Gravity.END
         setPadding(dp(8), dp(10), dp(8), dp(10))
         setLineSpacing(0f, 1.25f)
-        text = (1..lineCount).joinToString("\n")
+        setText((1..lineCount).joinToString("\n"))
     }
     render()
     val codeRow = LinearLayout(this).apply {
