@@ -240,6 +240,76 @@ import com.prism.githubclient.api.updateIssueComment
 import com.prism.githubclient.api.updatePullComment
 import com.prism.githubclient.api.updateUserList
 import com.prism.githubclient.api.userBilling
+import com.prism.githubclient.api.myCodespaces
+import com.prism.githubclient.api.codespace
+import com.prism.githubclient.api.startCodespace
+import com.prism.githubclient.api.stopCodespace
+import com.prism.githubclient.api.deleteCodespace
+import com.prism.githubclient.api.exportCodespace
+import com.prism.githubclient.api.repoCodespaces
+import com.prism.githubclient.api.repoCodespaceMachines
+import com.prism.githubclient.api.createRepoCodespace
+import com.prism.githubclient.api.orgCodespaces
+import com.prism.githubclient.api.putUserCodespaceSecret
+import com.prism.githubclient.api.putOrgCodespaceSecret
+import com.prism.githubclient.api.putRepoDependabotSecret
+import com.prism.githubclient.api.putOrgDependabotSecret
+import com.prism.githubclient.api.orgCodespaceSecrets
+import com.prism.githubclient.api.deleteUserCodespaceSecret
+import com.prism.githubclient.api.deleteOrgDependabotSecret
+import com.prism.githubclient.api.addOrgCodespaceSecretRepo
+import com.prism.githubclient.api.removeOrgDependabotSecretRepo
+import com.prism.githubclient.api.repoOrganizationSecrets
+import com.prism.githubclient.api.repoOrganizationVariables
+import com.prism.githubclient.api.envVariableDetail
+import com.prism.githubclient.api.renderMarkdown
+import com.prism.githubclient.api.renderMarkdownRaw
+import com.prism.githubclient.api.gitignoreTemplates
+import com.prism.githubclient.api.gitignoreTemplate
+import com.prism.githubclient.api.licenseTemplates
+import com.prism.githubclient.api.licenseTemplate
+import com.prism.githubclient.api.emojis
+import com.prism.githubclient.api.rateLimit
+import com.prism.githubclient.api.meta
+import com.prism.githubclient.api.repoActivity
+import com.prism.githubclient.api.codeownersErrors
+import com.prism.githubclient.api.collaboratorPermission
+import com.prism.githubclient.api.isPullMerged
+import com.prism.githubclient.api.requestedReviewers
+import com.prism.githubclient.api.submitPendingReview
+import com.prism.githubclient.api.deletePendingReview
+import com.prism.githubclient.api.issueBlockedBy
+import com.prism.githubclient.api.addIssueBlockedBy
+import com.prism.githubclient.api.removeIssueRelatesTo
+import com.prism.githubclient.api.branchRef
+import com.prism.githubclient.api.updateGitRef
+import com.prism.githubclient.api.deleteGitRef
+import com.prism.githubclient.api.generateReleaseNotesGet
+import com.prism.githubclient.api.createSecurityAdvisory
+import com.prism.githubclient.api.myInteractionLimit
+import com.prism.githubclient.api.orgInvitations
+import com.prism.githubclient.api.cancelOrgInvitation
+import com.prism.githubclient.api.deleteOrganization
+import com.prism.githubclient.api.jobStepLogs
+import com.prism.githubclient.api.enterpriseActionsPermissions
+import com.prism.githubclient.api.enterpriseRunners
+import com.prism.githubclient.api.enterpriseAuditLog
+import com.prism.githubclient.api.issueNodeId
+import com.prism.githubclient.api.transferIssue
+import com.prism.githubclient.api.setIssuePinned
+import com.prism.githubclient.api.pinnedIssues
+import com.prism.githubclient.api.issueTypes
+import com.prism.githubclient.api.updateIssueType
+import com.prism.githubclient.api.createLinkedBranch
+import com.prism.githubclient.api.deleteIssueGraphQL
+import com.prism.githubclient.api.pullReviewThreads
+import com.prism.githubclient.api.setReviewThreadResolved
+import com.prism.githubclient.api.convertPullToDraft
+import com.prism.githubclient.api.enablePullAutoMerge
+import com.prism.githubclient.api.pullFilesViewed
+import com.prism.githubclient.api.setPullFileViewed
+import com.prism.githubclient.api.mergeQueueEntries
+import com.prism.githubclient.api.enqueuePull
 
 private var passed = 0
 private var failed = 0
@@ -2265,6 +2335,406 @@ fun main() {
         check("soc api label search", api.searchLabels(99, "bug")[0].name == "bug" &&
             last().second.contains("/search/labels") &&
             last().second.contains("repository_id=99"))
+    }
+
+
+    // ---- 长尾第 5 批纯逻辑（v0.20.0）----
+    run {
+        val L = com.prism.githubclient.core.FinalTailLogic
+        check("final cs state", L.codespaceStateLabel("Available").contains("运行") &&
+            L.codespaceStateLabel("Shutdown") == "已停止" &&
+            L.codespaceStateLabel("Weird") == "Weird" &&
+            L.codespaceCanStart("Shutdown") && !L.codespaceCanStart("Available") &&
+            L.codespaceCanStop("Available") && !L.codespaceCanStop("Shutdown"))
+        check("final cs create validate", L.validateCodespaceCreate("main", 30, 100) == null &&
+            L.validateCodespaceCreate("main", 1, null) != null &&
+            L.validateCodespaceCreate("a b", null, null) != null)
+        check("final secret visibility", L.validateSecretVisibility("all", emptyList()) == null &&
+            L.validateSecretVisibility("selected", emptyList()) != null &&
+            L.validateSecretVisibility("selected", listOf(1L)) == null &&
+            L.validateSecretVisibility("bogus", emptyList()) != null)
+        check("final parse repo ids", L.parseRepoIds("1, 2,3") == listOf(1L, 2L, 3L) &&
+            L.parseRepoIds("1,x") == null && L.parseRepoIds("") == emptyList<Long>())
+        check("final ref validate", L.validateRefName("heads/feature-x") == null &&
+            L.validateRefName("/heads/x") != null &&
+            L.validateRefName("heads/../x") != null &&
+            L.validateRefName("heads/a b") != null &&
+            L.validateRefName("tags/v1.lock") != null)
+        check("final sha validate", L.validateSha("0123456789abcdef0123456789abcdef01234567") == null &&
+            L.validateSha("xyz") != null && L.validateSha("abc") != null)
+        val form = com.prism.githubclient.core.FinalTailLogic.AdvisoryForm(
+            summary = "s", description = "d", severity = "high",
+            packageEcosystem = "npm", packageName = "pkg",
+            vulnerableVersionRange = "<1.0", patchedVersions = "1.0",
+            cwes = listOf("cwe-79"),
+        )
+        check("final advisory validate", L.validateAdvisory(form) == null &&
+            L.validateAdvisory(form.copy(severity = "bogus")) != null &&
+            L.validateAdvisory(form.copy(packageName = null)) != null &&
+            L.validateAdvisory(form.copy(cwes = listOf("79"))) != null)
+        val payload = L.advisoryPayload(form).render()
+        check("final advisory payload", payload.contains("\"severity\":\"high\"") &&
+            payload.contains("\"ecosystem\":\"npm\"") &&
+            payload.contains("\"CWE-79\""))
+        check("final automerge validate", L.validateAutoMergeMethod("SQUASH") == null &&
+            L.validateAutoMergeMethod("squash") != null)
+        val buckets = L.parseRateLimit(Json.parse(
+            """{"resources":{"core":{"limit":5000,"remaining":4000,"used":1000,"reset":123},"search":{"limit":30,"remaining":30,"used":0,"reset":99}}}"""
+        ) as Json.Obj)
+        check("final rate parse", buckets.size == 2 && buckets[0].name == "core" &&
+            L.ratePercentLabel(buckets[0]).contains("80%"))
+        check("final template validate", L.validateTemplateName("Node") == null &&
+            L.validateTemplateName("a/b") != null && L.validateTemplateName("") != null)
+        check("final enterprise slug", L.validateEnterpriseSlug("my-ent1") == null &&
+            L.validateEnterpriseSlug("-bad") != null &&
+            L.validateEnterpriseSlug("Bad") != null)
+        check("final issue numbers", L.parseIssueNumbers("#1, 2 3") == listOf(1L, 2L, 3L) &&
+            L.parseIssueNumbers("0") == null)
+    }
+
+    // ---- 长尾第 5 批 API（v0.20.0，假 HTTP 记录请求）----
+    run {
+        class FinalHttp : GithubHttp(tokenProvider = { "tok" }) {
+            val calls = mutableListOf<Triple<String, String, String>>()
+            var responder: (String, String) -> HttpResponse = { _, _ ->
+                HttpResponse(200, emptyMap(), "{}".toByteArray(), "")
+            }
+            override fun request(
+                method: String, url: String, body: ByteArray?, contentType: String?,
+                accept: String, extraHeaders: Map<String, String>,
+                downloadContext: Boolean, maxBodyBytes: Int,
+            ): HttpResponse {
+                calls.add(Triple(method, url, body?.toString(Charsets.UTF_8) ?: ""))
+                return responder(method, url)
+            }
+        }
+        val http = FinalHttp()
+        val api = GithubApi(http)
+        fun last() = http.calls.last()
+        fun obj(body: String) = HttpResponse(200, emptyMap(), body.toByteArray(), "")
+        fun arr(body: String) = HttpResponse(200, emptyMap(), body.toByteArray(), "")
+        fun empty204() = HttpResponse(204, emptyMap(), ByteArray(0), "")
+
+        // Codespaces 实例
+        http.responder = { _, _ -> obj(
+            """{"total_count":1,"codespaces":[{"name":"cs-1","state":"Available","repository":{"full_name":"o/r"},"git_status":{"ref":"main"}}]}"""
+        ) }
+        val css = api.myCodespaces()
+        check("final api my codespaces", css.size == 1 && css[0].name == "cs-1" &&
+            css[0].repoFullName == "o/r" &&
+            last().second.contains("/user/codespaces"))
+        http.responder = { _, _ -> obj("""{"name":"cs-1","state":"Shutdown"}""") }
+        api.codespace("cs-1")
+        check("final api codespace detail", last().second.endsWith("/user/codespaces/cs-1"))
+        api.startCodespace("cs-1")
+        check("final api codespace start", last().first == "POST" &&
+            last().second.endsWith("/user/codespaces/cs-1/start"))
+        api.stopCodespace("cs-1")
+        check("final api codespace stop", last().second.endsWith("/user/codespaces/cs-1/stop"))
+        http.responder = { _, _ -> empty204() }
+        api.deleteCodespace("cs-1")
+        check("final api codespace delete", last().first == "DELETE" &&
+            last().second.endsWith("/user/codespaces/cs-1"))
+        http.responder = { _, _ -> obj("""{"id":7}""") }
+        check("final api codespace export", api.exportCodespace("cs-1") == 7L &&
+            last().second.endsWith("/user/codespaces/cs-1/exports"))
+        http.responder = { _, _ -> obj("""{"codespaces":[]}""") }
+        api.repoCodespaces("o", "r")
+        check("final api repo codespaces", last().second.contains("/repos/o/r/codespaces"))
+        http.responder = { _, _ -> obj(
+            """{"machines":[{"name":"basic","display_name":"Basic","cpus":2,"memory_in_bytes":8589934592}]}"""
+        ) }
+        val machines = api.repoCodespaceMachines("o", "r")
+        check("final api cs machines", machines[0].memoryGb == 8L &&
+            last().second.endsWith("/repos/o/r/codespaces/machines"))
+        http.responder = { _, _ -> HttpResponse(201, emptyMap(),
+            """{"name":"cs-2","state":"Provisioning"}""".toByteArray(), "") }
+        api.createRepoCodespace("o", "r", ref = "dev", idleTimeoutMinutes = 30)
+        check("final api cs create", last().first == "POST" &&
+            last().second.endsWith("/repos/o/r/codespaces") &&
+            last().third.contains("\"ref\":\"dev\"") &&
+            last().third.contains("\"idle_timeout_minutes\":30"))
+        http.responder = { _, _ -> obj("""{"codespaces":[]}""") }
+        api.orgCodespaces("org1")
+        check("final api org codespaces", last().second.contains("/orgs/org1/codespaces"))
+
+        // Secrets 作用域（sealed box 真加密，公钥用全零 32 字节仅验路径与字段）
+        val pubB64 = java.util.Base64.getEncoder().encodeToString(ByteArray(32) { 7 })
+        http.responder = { _, url -> when {
+            url.endsWith("/public-key") -> obj("""{"key_id":"k1","key":"$pubB64"}""")
+            else -> HttpResponse(201, emptyMap(), ByteArray(0), "")
+        } }
+        api.putUserCodespaceSecret("MY_SECRET", "v".toCharArray(), listOf(11L))
+        check("final api user cs secret put", last().first == "PUT" &&
+            last().second.endsWith("/user/codespaces/secrets/MY_SECRET") &&
+            last().third.contains("\"key_id\":\"k1\"") &&
+            last().third.contains("\"selected_repository_ids\":[11]") &&
+            !last().third.contains("\"v\""))
+        api.putOrgCodespaceSecret("org1", "S1", "v".toCharArray(), "selected", listOf(2L))
+        check("final api org cs secret put", last().second
+            .endsWith("/orgs/org1/codespaces/secrets/S1") &&
+            last().third.contains("\"visibility\":\"selected\""))
+        api.putRepoDependabotSecret("o", "r", "DB_SECRET", "v".toCharArray())
+        check("final api repo dependabot secret put", last().second
+            .endsWith("/repos/o/r/dependabot/secrets/DB_SECRET"))
+        api.putOrgDependabotSecret("org1", "S2", "v".toCharArray(), "private")
+        check("final api org dependabot secret put", last().second
+            .endsWith("/orgs/org1/dependabot/secrets/S2") &&
+            last().third.contains("\"visibility\":\"private\""))
+        http.responder = { _, _ -> obj(
+            """{"total_count":1,"secrets":[{"name":"A","visibility":"all"}]}"""
+        ) }
+        check("final api org cs secrets list",
+            api.orgCodespaceSecrets("org1")[0].visibility == "all" &&
+            last().second.contains("/orgs/org1/codespaces/secrets"))
+        http.responder = { _, _ -> empty204() }
+        api.deleteUserCodespaceSecret("A")
+        check("final api user cs secret delete",
+            last().second.endsWith("/user/codespaces/secrets/A"))
+        api.deleteOrgDependabotSecret("org1", "S2")
+        check("final api org dependabot secret delete",
+            last().second.endsWith("/orgs/org1/dependabot/secrets/S2"))
+        api.addOrgCodespaceSecretRepo("org1", "S1", 5L)
+        check("final api org cs secret repo add", last().first == "PUT" &&
+            last().second.endsWith("/orgs/org1/codespaces/secrets/S1/repositories/5"))
+        api.removeOrgDependabotSecretRepo("org1", "S2", 5L)
+        check("final api org dependabot secret repo remove", last().first == "DELETE" &&
+            last().second.endsWith("/orgs/org1/dependabot/secrets/S2/repositories/5"))
+
+        // 本仓组织 Secrets/Variables 只读 + 环境变量详情
+        http.responder = { _, _ -> obj("""{"total_count":0,"secrets":[]}""") }
+        api.repoOrganizationSecrets("o", "r")
+        check("final api repo org secrets",
+            last().second.contains("/repos/o/r/actions/organization-secrets"))
+        http.responder = { _, _ -> obj(
+            """{"total_count":1,"variables":[{"name":"V","value":"x"}]}"""
+        ) }
+        check("final api repo org variables",
+            api.repoOrganizationVariables("o", "r")[0].value == "x" &&
+            last().second.contains("/actions/organization-variables"))
+        http.responder = { _, _ -> obj("""{"name":"V","value":"y"}""") }
+        check("final api env variable detail",
+            api.envVariableDetail("o", "r", "prod", "V")?.value == "y" &&
+            last().second.endsWith("/environments/prod/variables/V"))
+
+        // Markdown / 模板 / Emoji / 限流 / Meta
+        http.responder = { _, _ -> HttpResponse(200, emptyMap(),
+            "<h1>hi</h1>".toByteArray(), "") }
+        check("final api markdown", api.renderMarkdown("# hi", "gfm", "o/r") == "<h1>hi</h1>" &&
+            last().second.endsWith("/markdown") &&
+            last().third.contains("\"mode\":\"gfm\""))
+        api.renderMarkdownRaw("# hi")
+        check("final api markdown raw", last().second.endsWith("/markdown/raw") &&
+            last().third == "# hi")
+        http.responder = { _, _ -> arr("""["Node","Python"]""") }
+        check("final api gitignore list", api.gitignoreTemplates() == listOf("Node", "Python"))
+        http.responder = { _, _ -> obj("""{"name":"Node","source":"node_modules/"}""") }
+        check("final api gitignore one", api.gitignoreTemplate("Node") == "node_modules/" &&
+            last().second.endsWith("/gitignore/templates/Node"))
+        http.responder = { _, _ -> arr("""[{"key":"mit","name":"MIT License","spdx_id":"MIT"}]""") }
+        check("final api licenses", api.licenseTemplates()[0].key == "mit")
+        http.responder = { _, _ -> obj("""{"key":"mit","name":"MIT","body":"Permission is hereby"}""") }
+        check("final api license one", api.licenseTemplate("mit").body!!.contains("Permission"))
+        http.responder = { _, _ -> obj("""{"rocket":"https://github.githubassets.com/x.png"}""") }
+        check("final api emojis", api.emojis()["rocket"]!!.contains("githubassets"))
+        http.responder = { _, _ -> obj(
+            """{"resources":{"core":{"limit":5000,"remaining":1,"used":4999,"reset":1}}}"""
+        ) }
+        check("final api rate limit", api.rateLimit()[0].remaining == 1L &&
+            last().second.endsWith("/rate_limit"))
+        http.responder = { _, _ -> obj("""{"verifiable_password_authentication":true}""") }
+        api.meta()
+        check("final api meta", last().second.endsWith("/meta"))
+
+        // 仓库杂项单项
+        http.responder = { _, _ -> arr("""[{"activity_type":"push","actor":{"login":"me"}}]""") }
+        check("final api repo activity", api.repoActivity("o", "r").size == 1 &&
+            last().second.contains("/repos/o/r/activity"))
+        http.responder = { _, _ -> obj("""{"errors":[{"line":1,"message":"bad"}]}""") }
+        check("final api codeowners errors", api.codeownersErrors("o", "r").size == 1)
+        http.responder = { _, _ -> obj("""{"permission":"admin"}""") }
+        check("final api collaborator permission",
+            api.collaboratorPermission("o", "r", "me") == "admin" &&
+            last().second.endsWith("/collaborators/me/permission"))
+        http.responder = { _, _ -> empty204() }
+        check("final api pull merged", api.isPullMerged("o", "r", 3) &&
+            last().second.endsWith("/pulls/3/merge"))
+        http.responder = { _, _ -> obj("""{"users":[{"login":"a"}],"teams":[{"slug":"t"}]}""") }
+        val (reqUsers, reqTeams) = api.requestedReviewers("o", "r", 3)
+        check("final api requested reviewers", reqUsers == listOf("a") && reqTeams == listOf("t"))
+        http.responder = { _, _ -> empty204() }
+        api.submitPendingReview("o", "r", 3, 9, "APPROVE")
+        check("final api submit pending review", last().first == "POST" &&
+            last().second.endsWith("/pulls/3/reviews/9/events") &&
+            last().third.contains("\"event\":\"APPROVE\""))
+        api.deletePendingReview("o", "r", 3, 9)
+        check("final api delete pending review", last().first == "DELETE" &&
+            last().second.endsWith("/pulls/3/reviews/9"))
+
+        // 依赖与关联
+        http.responder = { _, _ -> arr(
+            """[{"number":2,"title":"t","state":"open","user":{"login":"me"},"comments":0,"created_at":"2026-01-01T00:00:00Z","labels":[]}]"""
+        ) }
+        check("final api blocked by", api.issueBlockedBy("o", "r", 1)[0].number == 2L &&
+            last().second.contains("/issues/1/dependencies/blocked_by"))
+        http.responder = { _, _ -> HttpResponse(201, emptyMap(), "{}".toByteArray(), "") }
+        api.addIssueBlockedBy("o", "r", 1, 999L)
+        check("final api add blocked by", last().first == "POST" &&
+            last().third.contains("\"issue_id\":999"))
+        http.responder = { _, _ -> empty204() }
+        api.removeIssueRelatesTo("o", "r", 1, 999L)
+        check("final api remove relates", last().first == "DELETE" &&
+            last().second.endsWith("/issues/1/relates_to/999"))
+
+        // ref / generate-notes GET / 安全公告
+        http.responder = { _, _ -> obj("""{"object":{"sha":"abc123"}}""") }
+        check("final api branch ref", api.branchRef("o", "r", "feature/x") == "abc123" &&
+            last().second.endsWith("/git/ref/heads/feature/x"))
+        http.responder = { _, _ -> obj("""{}""") }
+        api.updateGitRef("o", "r", "heads/feature-x",
+            "0123456789abcdef0123456789abcdef01234567", force = true)
+        check("final api update ref", last().first == "PATCH" &&
+            last().second.endsWith("/git/refs/heads/feature-x") &&
+            last().third.contains("\"force\":true"))
+        http.responder = { _, _ -> empty204() }
+        api.deleteGitRef("o", "r", "tags/v1")
+        check("final api delete ref", last().first == "DELETE" &&
+            last().second.endsWith("/git/refs/tags/v1"))
+        http.responder = { _, _ -> obj("""{"body":"notes"}""") }
+        check("final api generate notes get",
+            api.generateReleaseNotesGet("o", "r", "v2", previousTag = "v1") == "notes" &&
+            last().first == "GET" &&
+            last().second.contains("/releases/generate-notes?tag_name=v2") &&
+            last().second.contains("previous_tag_name=v1"))
+        http.responder = { _, _ -> HttpResponse(201, emptyMap(),
+            """{"ghsa_id":"GHSA-x"}""".toByteArray(), "") }
+        val created = api.createSecurityAdvisory("o", "r",
+            com.prism.githubclient.core.FinalTailLogic.AdvisoryForm(
+                summary = "s", description = "d", severity = "low",
+            ))
+        check("final api create advisory", created.str("ghsa_id") == "GHSA-x" &&
+            last().first == "POST" &&
+            last().second.endsWith("/repos/o/r/security-advisories"))
+
+        // 用户互动限制 / 组织邀请 / 删组织 / 单步日志
+        http.responder = { _, _ -> obj("""{"limit":"collaborators_only","expires_at":"2026-01-01T00:00:00Z"}""") }
+        check("final api my interaction limit",
+            api.myInteractionLimit()?.str("limit") == "collaborators_only" &&
+            last().second.endsWith("/user/interaction-limits"))
+        http.responder = { _, _ -> arr("""[{"id":3,"email":"a@b.c","role":"direct_member"}]""") }
+        check("final api org invitations", api.orgInvitations("org1").size == 1 &&
+            last().second.contains("/orgs/org1/invitations"))
+        http.responder = { _, _ -> empty204() }
+        api.cancelOrgInvitation("org1", 3)
+        check("final api cancel org invitation", last().first == "DELETE" &&
+            last().second.endsWith("/orgs/org1/invitations/3"))
+        api.deleteOrganization("org1")
+        check("final api delete org", last().first == "DELETE" &&
+            last().second.endsWith("/orgs/org1"))
+        http.responder = { _, _ -> HttpResponse(200, emptyMap(),
+            "step log".toByteArray(), "") }
+        check("final api step logs", api.jobStepLogs("o", "r", 10, 2) == "step log" &&
+            last().second.endsWith("/actions/jobs/10/steps/2/logs"))
+
+        // 企业只读
+        http.responder = { _, _ -> obj("""{"enabled_repositories":"all"}""") }
+        api.enterpriseActionsPermissions("ent1")
+        check("final api enterprise permissions",
+            last().second.endsWith("/enterprises/ent1/actions/permissions"))
+        http.responder = { _, _ -> obj(
+            """{"total_count":1,"runners":[{"id":1,"name":"r1","os":"linux","status":"online","busy":false,"labels":[]}]}"""
+        ) }
+        check("final api enterprise runners",
+            api.enterpriseRunners("ent1")[0].name == "r1" &&
+            last().second.contains("/enterprises/ent1/actions/runners"))
+        http.responder = { _, _ -> arr("""[{"action":"repo.create","actor":"me"}]""") }
+        check("final api enterprise audit log",
+            api.enterpriseAuditLog("ent1")[0].str("action") == "repo.create" &&
+            last().second.contains("/enterprises/ent1/audit-log"))
+
+        // GraphQL Issue/PR 高级操作（验 mutation 名与变量）
+        http.responder = { _, _ -> obj(
+            """{"data":{"repository":{"issue":{"id":"I1"}}}}"""
+        ) }
+        check("final gql issue node id", api.issueNodeId("o", "r", 1) == "I1")
+        http.responder = { _, _ -> obj(
+            """{"data":{"transferIssue":{"issue":{"id":"I1","number":42}}}}"""
+        ) }
+        check("final gql transfer issue", api.transferIssue("I1", "R2") == 42L &&
+            last().third.contains("transferIssue") &&
+            last().third.contains("TransferIssueInput"))
+        http.responder = { _, _ -> obj("""{"data":{"pinIssue":{"issue":{"id":"I1"}}}}""") }
+        api.setIssuePinned("I1", true)
+        check("final gql pin issue", last().third.contains("pinIssue"))
+        http.responder = { _, _ -> obj(
+            """{"data":{"repository":{"pinnedIssues":{"nodes":[{"issue":{"id":"I1","number":1,"title":"t","state":"OPEN"}}]}}}}"""
+        ) }
+        check("final gql pinned issues", api.pinnedIssues("o", "r")[0].number == 1L)
+        http.responder = { _, _ -> obj(
+            """{"data":{"repository":{"issueTypes":{"nodes":[{"id":"T1","name":"Bug"}]}}}}"""
+        ) }
+        check("final gql issue types", api.issueTypes("o", "r")[0].name == "Bug")
+        http.responder = { _, _ -> obj(
+            """{"data":{"updateIssueIssueType":{"issue":{"id":"I1"}}}}"""
+        ) }
+        api.updateIssueType("I1", null)
+        check("final gql clear issue type", last().third.contains("updateIssueIssueType") &&
+            last().third.contains("\"issueTypeId\":null"))
+        http.responder = { _, _ -> obj(
+            """{"data":{"createLinkedBranch":{"linkedBranch":{"id":"LB1","ref":{"name":"1-fix"}}}}}"""
+        ) }
+        check("final gql linked branch",
+            api.createLinkedBranch("I1",
+                "0123456789abcdef0123456789abcdef01234567") == "1-fix" &&
+            last().third.contains("createLinkedBranch"))
+        http.responder = { _, _ -> obj(
+            """{"data":{"deleteIssue":{"clientMutationId":null}}}"""
+        ) }
+        api.deleteIssueGraphQL("I1")
+        check("final gql delete issue", last().third.contains("deleteIssue"))
+        http.responder = { _, _ -> obj(
+            """{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"id":"RT1","isResolved":false,"isOutdated":false,"path":"a.kt","comments":{"totalCount":2,"nodes":[{"author":{"login":"me"},"body":"nit"}]}}]}}}}}"""
+        ) }
+        val threads = api.pullReviewThreads("o", "r", 3)
+        check("final gql review threads", threads.size == 1 &&
+            threads[0].path == "a.kt" && threads[0].commentCount == 2L)
+        http.responder = { _, _ -> obj(
+            """{"data":{"resolveReviewThread":{"thread":{"id":"RT1","isResolved":true}}}}"""
+        ) }
+        api.setReviewThreadResolved("RT1", true)
+        check("final gql resolve thread", last().third.contains("resolveReviewThread"))
+        http.responder = { _, _ -> obj(
+            """{"data":{"convertPullRequestToDraft":{"pullRequest":{"id":"P1","isDraft":true}}}}"""
+        ) }
+        api.convertPullToDraft("P1")
+        check("final gql convert draft", last().third.contains("convertPullRequestToDraft"))
+        http.responder = { _, _ -> obj(
+            """{"data":{"enablePullRequestAutoMerge":{"pullRequest":{"id":"P1"}}}}"""
+        ) }
+        api.enablePullAutoMerge("P1", "SQUASH")
+        check("final gql enable automerge",
+            last().third.contains("enablePullRequestAutoMerge") &&
+            last().third.contains("\"mergeMethod\":\"SQUASH\""))
+        http.responder = { _, _ -> obj(
+            """{"data":{"repository":{"pullRequest":{"files":{"nodes":[{"path":"a.kt","viewerViewedState":"VIEWED"}]}}}}}"""
+        ) }
+        check("final gql files viewed",
+            api.pullFilesViewed("o", "r", 3)[0].viewedState == "VIEWED")
+        http.responder = { _, _ -> obj(
+            """{"data":{"markFileAsViewed":{"pullRequest":{"id":"P1"}}}}"""
+        ) }
+        api.setPullFileViewed("P1", "a.kt", true)
+        check("final gql mark viewed", last().third.contains("markFileAsViewed"))
+        http.responder = { _, _ -> obj(
+            """{"data":{"repository":{"mergeQueue":{"entries":{"nodes":[{"position":1,"state":"QUEUED","pullRequest":{"number":3,"title":"t"}}]}}}}}"""
+        ) }
+        check("final gql merge queue",
+            api.mergeQueueEntries("o", "r", "main")[0].pullRequestNumber == 3L)
+        http.responder = { _, _ -> obj(
+            """{"data":{"enqueuePullRequest":{"mergeQueueEntry":{"position":1,"state":"QUEUED"}}}}"""
+        ) }
+        api.enqueuePull("P1")
+        check("final gql enqueue", last().third.contains("enqueuePullRequest"))
     }
 
     println("RESULT passed=$passed failed=$failed")
