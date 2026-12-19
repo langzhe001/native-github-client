@@ -57,6 +57,7 @@ import com.prism.githubclient.ui.repoSecurityView
 import com.prism.githubclient.ui.repoEventsView
 import com.prism.githubclient.ui.signingHomeView
 import com.prism.githubclient.ui.downloadsView
+import com.prism.githubclient.ui.opsHomeView
 import com.prism.githubclient.core.DownloadKind
 import com.prism.githubclient.core.DownloadRecord
 import com.prism.githubclient.download.DownloadManager
@@ -906,6 +907,9 @@ class MainActivity : Activity() {
             inner.addView(groupCard(p, listOf(
                 navRow(p, R.drawable.ic_key, "软件签名", "生成签名并推送到仓库") {
                     push("软件签名") { signingHomeView() }
+                },
+                navRow(p, R.drawable.ic_repo, "批量运维台", "模板中心 · 多仓一键下发 · 新仓向导") {
+                    push("批量运维台") { opsHomeView() }
                 },
                 navRow(
                     p, R.drawable.ic_download, "下载管理",

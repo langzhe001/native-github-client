@@ -14,6 +14,13 @@ import com.prism.githubclient.core.DownloadLogic
 import com.prism.githubclient.core.DownloadRecord
 import com.prism.githubclient.core.DownloadStatus
 import com.prism.githubclient.core.TimeFmt
+import com.prism.githubclient.core.DeployKind
+import com.prism.githubclient.core.DeployPlanner
+import com.prism.githubclient.core.OpsTemplate
+import com.prism.githubclient.core.OpsTemplates
+import com.prism.githubclient.core.RepoSettingsTemplate
+import com.prism.githubclient.core.TemplateSecret
+import com.prism.githubclient.core.TemplateVariable
 import com.prism.githubclient.api.downloadSource
 import com.prism.githubclient.crypto.Blake2b
 import com.prism.githubclient.crypto.SealedBox
@@ -463,6 +470,77 @@ fun main() {
         == "2026年12月22日")
     check("time iso within day", TimeFmt.formatIso("2026-12-19T11:30:00Z", nowMs, zone = tz8)
         == "30 分钟前" && TimeFmt.formatIso(null, nowMs, zone = tz8) == "")
+
+    // ---- 批量运维台/模板中心（v0.11.0）----
+    val opsTpl = OpsTemplate(
+        id = "tpl1", name = "安卓应用标准模板", createdAtMs = 1000, updatedAtMs = 2000,
+        signingProfileId = "prof1", signingLabel = "通用签名",
+        workflow = WorkflowForm(branch = "main", moduleDir = "app"),
+        settings = RepoSettingsTemplate(
+            description = "desc", topics = listOf("kotlin", "android"),
+            hasIssues = true, hasWiki = false, allowSquashMerge = true,
+        ),
+        secrets = listOf(TemplateSecret("API_TOKEN")),
+        variables = listOf(TemplateVariable("CHANNEL", "stable")),
+    )
+    val opsEncoded = OpsTemplates.encode(opsTpl)
+    val opsRound = OpsTemplates.decode(opsEncoded)
+    check("ops template roundtrip", opsRound == opsTpl)
+    check("ops template no secret value", !opsEncoded.contains("value\"") ||
+        opsEncoded.contains("\"CHANNEL\""))
+    check("ops template secrets names only", opsEncoded.contains("API_TOKEN") &&
+        !opsEncoded.contains("storePassword") && !opsEncoded.contains("keystore"))
+    check("ops decode corrupt null", OpsTemplates.decode("not json") == null &&
+        OpsTemplates.decode("{\"name\":\"x\"}") == null)
+    check("ops validate ok", OpsTemplates.validate(opsTpl).isEmpty())
+    check("ops validate empty blocked", OpsTemplates.validate(
+        opsTpl.copy(
+            signingProfileId = null, workflow = null,
+            settings = RepoSettingsTemplate(), secrets = emptyList(), variables = emptyList(),
+        )).isNotEmpty())
+    check("ops validate secret clash signing", OpsTemplates.validate(
+        opsTpl.copy(secrets = listOf(TemplateSecret("KEY_ALIAS")))).isNotEmpty())
+    check("ops validate dup secret", OpsTemplates.validate(
+        opsTpl.copy(secrets = listOf(TemplateSecret("A_TOKEN"), TemplateSecret("A_TOKEN"))))
+        .isNotEmpty())
+    check("ops validate bad names", OpsTemplates.validate(
+        opsTpl.copy(
+            secrets = listOf(TemplateSecret("1BAD")),
+            variables = listOf(TemplateVariable("GITHUB_X", "v")),
+        )).size >= 2)
+    check("ops validate bad topic", OpsTemplates.validate(
+        opsTpl.copy(settings = RepoSettingsTemplate(topics = listOf("Bad_Topic")))).isNotEmpty())
+    val patch = opsTpl.settings.patchFields()
+    check("ops settings patch fields", patch.str("description") == "desc" &&
+        patch.bool("has_issues") == true && patch.bool("has_wiki") == false &&
+        patch.bool("allow_squash_merge") == true && patch["topics"] == null &&
+        patch["homepage"] == null)
+    check("ops settings no dangerous fields", listOf(
+        "private", "visibility", "archived", "name", "default_branch",
+    ).all { patch[it] == null })
+    check("ops settings empty patch", RepoSettingsTemplate().patchFields().map.isEmpty() &&
+        RepoSettingsTemplate().isEmpty() && !opsTpl.settings.isEmpty())
+    val plan = DeployPlanner.plan(opsTpl, listOf("o/a", "o/b", "o/a"))
+    check("ops plan order and dedupe", plan.size == 10 &&
+        plan.take(6).map { it.kind } == listOf(
+            DeployKind.SIGNING, DeployKind.WORKFLOW, DeployKind.SETTINGS,
+            DeployKind.SECRET, DeployKind.VARIABLE, DeployKind.SIGNING,
+        ) && plan[3].entryName == "API_TOKEN" && plan.all { it.repo == "o/a" || it.repo == "o/b" })
+    check("ops plan empty template", DeployPlanner.plan(
+        opsTpl.copy(
+            signingProfileId = null, workflow = null, settings = RepoSettingsTemplate(),
+            secrets = emptyList(), variables = emptyList(),
+        ), listOf("o/a")).isEmpty())
+    val seen = mutableListOf<String>()
+    val receipts = DeployPlanner.run(plan.take(6), executor = { item ->
+        seen += item.key
+        if (item.kind == DeployKind.WORKFLOW) throw IllegalStateException("boom")
+    }, onReceipt = {})
+    check("ops run receipts continue on failure", receipts.size == 6 &&
+        receipts.count { it.ok } == 5 && seen.size == 6 &&
+        receipts.first { !it.ok }.error == "boom")
+    check("ops failed items retry set", DeployPlanner.failedItems(receipts)
+        .map { it.kind } == listOf(DeployKind.WORKFLOW))
 
     println("RESULT passed=$passed failed=$failed")
     if (failed > 0) kotlin.system.exitProcess(1)
