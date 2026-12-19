@@ -6,7 +6,7 @@ plugins {
 android {
     namespace 'com.prism.githubclient'
     // 定稿 compile/target 36；本地无 36 平台时可用 -PsdkOverride=34 编译检查
-    compileSdk (findProperty('sdkOverride') ?: '36') as int
+    compileSdk 36
 
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
@@ -17,7 +17,7 @@ android {
     defaultConfig {
         applicationId "com.prism.githubclient"
         minSdk 31
-        targetSdk (findProperty('sdkOverride') ?: '36') as int
+        targetSdk 36
         versionCode 1
         versionName "0.1.0"
         buildConfigField "String", "OAUTH_CLIENT_ID", "\"${findProperty('oauthClientId') ?: ''}\""
