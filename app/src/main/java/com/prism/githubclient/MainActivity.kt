@@ -65,6 +65,7 @@ import com.prism.githubclient.ui.discussionsView
 import com.prism.githubclient.ui.myProjectsView
 import com.prism.githubclient.ui.repoProjectsView
 import com.prism.githubclient.ui.blameView
+import com.prism.githubclient.ui.myStatusCard
 import com.prism.githubclient.core.DownloadKind
 import com.prism.githubclient.core.DownloadRecord
 import com.prism.githubclient.download.DownloadManager
@@ -892,6 +893,7 @@ class MainActivity : Activity() {
                 addView(textView("登录方式：${if (tokenKind == "device") "设备码（标准档）" else "PAT"}", 14f, p.textDim))
                 addView(textView("外连：仅 GitHub 官方域名 + 下载窄例外", 14f, p.textDim))
             })
+            inner.addView(myStatusCard())
             inner.addView(pinnedCard(me.login))
             inner.addView(contributionCard(me.login))
             inner.addView(card(p).apply {

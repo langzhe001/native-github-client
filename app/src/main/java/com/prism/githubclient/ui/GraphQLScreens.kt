@@ -30,6 +30,9 @@ import com.prism.githubclient.api.blame
 import com.prism.githubclient.api.issueHierarchy
 import com.prism.githubclient.api.issueNodeId
 import com.prism.githubclient.api.setSubIssue
+import com.prism.githubclient.api.myStatus
+import com.prism.githubclient.api.changeMyStatus
+import com.prism.githubclient.api.clearMyStatus
 
 /**
  * GraphQL 面 UI：贡献日历热力图 / 置顶 / Discussions / ProjectsV2 / Blame。
@@ -504,6 +507,54 @@ fun MainActivity.issueHierarchyCard(
                 })
                 inner.addView(status)
             }
+            inner
+        }
+    }
+    load()
+    return holder
+}
+
+// ---- 用户状态 ----
+
+/** 我的状态卡：展示/设置/清除（changeUserStatus）。 */
+fun MainActivity.myStatusCard(): View {
+    val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    fun load() {
+        holder.removeAllViews()
+        async(holder) {
+            val status = runCatching { api.myStatus() }.getOrNull()
+            val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            inner.addView(card(p).apply {
+                addView(textView("我的状态", 16f, p.text, bold = true))
+                addView(textView(
+                    com.prism.githubclient.api.UserStatusParse.label(status),
+                    14f, p.textDim,
+                ))
+                val emojiInput = input(p, "表情符号代码，如 :rocket:", status?.emoji ?: "")
+                val msgInput = input(p, "状态文案", status?.message ?: "")
+                val (busyRow, busySwitch) = switchRow(
+                    p, "忙碌中", "标记为有限可用", status?.busy ?: false)
+                val opStatus = textView("", 14f, p.textDim)
+                addView(fieldLabel(p, "表情")); addView(emojiInput)
+                addView(fieldLabel(p, "文案")); addView(msgInput)
+                addView(busyRow)
+                addView(primaryButton("保存状态") {
+                    runBg(opStatus, "保存中…", {
+                        api.changeMyStatus(
+                            emojiInput.text.toString().trim(),
+                            msgInput.text.toString().trim(),
+                            busySwitch.isChecked,
+                        )
+                        "已保存"
+                    }) { load() }
+                })
+                addView(ghostButton("清除状态") {
+                    runBg(opStatus, "清除中…", {
+                        api.clearMyStatus(); "已清除"
+                    }) { load() }
+                })
+                addView(opStatus)
+            })
             inner
         }
     }

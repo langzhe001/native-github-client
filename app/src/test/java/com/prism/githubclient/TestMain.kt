@@ -693,6 +693,15 @@ fun main() {
     check("issue hierarchy missing null",
         com.prism.githubclient.api.IssueHierarchyParse.hierarchy(Json.objOf()) == null)
 
+    // ---- 用户状态 ----
+    val userStatus = com.prism.githubclient.api.UserStatusParse.status(
+        Json.parse("""{"viewer":{"status":{"emoji":":rocket:","message":"shipping","indicatesLimitedAvailability":true}}}""") as Json.Obj)
+    check("user status parse", userStatus?.busy == true &&
+        com.prism.githubclient.api.UserStatusParse.label(userStatus)
+            .contains("shipping"))
+    check("user status empty label",
+        com.prism.githubclient.api.UserStatusParse.label(null) == "未设置状态")
+
     println("RESULT passed=$passed failed=$failed")
     if (failed > 0) kotlin.system.exitProcess(1)
 }

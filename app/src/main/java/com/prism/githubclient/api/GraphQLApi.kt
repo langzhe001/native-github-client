@@ -616,3 +616,69 @@ fun GithubApi.setSubIssue(issueId: String, subIssueId: String, add: Boolean) {
         )),
     )
 }
+
+// ---- 用户状态 ----
+
+data class UserStatus(val emoji: String?, val message: String?, val busy: Boolean)
+
+object UserStatusParse {
+    fun status(data: Json.Obj): UserStatus? {
+        val s = data.obj("viewer")?.obj("status") ?: return null
+        return UserStatus(
+            emoji = s.str("emoji"),
+            message = s.str("message"),
+            busy = s.bool("indicatesLimitedAvailability") ?: false,
+        )
+    }
+
+    /** 状态文案：无状态时提示未设置。 */
+    fun label(s: UserStatus?): String {
+        if (s == null || (s.emoji.isNullOrBlank() && s.message.isNullOrBlank())) {
+            return "未设置状态"
+        }
+        return listOfNotNull(
+            s.emoji?.takeIf { it.isNotBlank() },
+            s.message?.takeIf { it.isNotBlank() },
+            if (s.busy) "忙碌中" else null,
+        ).joinToString(" ")
+    }
+}
+
+fun GithubApi.myStatus(): UserStatus? {
+    val data = graphql(
+        """
+        query {
+          viewer { status { emoji message indicatesLimitedAvailability } }
+          ${GraphQL.RATE_LIMIT_FRAGMENT}
+        }
+        """.trimIndent(),
+    )
+    return UserStatusParse.status(data)
+}
+
+fun GithubApi.changeMyStatus(emoji: String?, message: String?, busy: Boolean) {
+    graphql(
+        """
+        mutation(${'$'}input: ChangeUserStatusInput!) {
+          changeUserStatus(input: ${'$'}input) {
+            status { emoji message indicatesLimitedAvailability }
+          }
+        }
+        """.trimIndent(),
+        Json.objOf("input" to Json.objOf(
+            "emoji" to emoji?.takeIf { it.isNotBlank() },
+            "message" to message?.takeIf { it.isNotBlank() },
+            "limitedAvailability" to busy,
+        )),
+    )
+}
+
+fun GithubApi.clearMyStatus() {
+    graphql(
+        """
+        mutation {
+          changeUserStatus(input: {}) { status { message } }
+        }
+        """.trimIndent(),
+    )
+}
