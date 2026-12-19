@@ -1,11 +1,17 @@
 package com.prism.githubclient.api
 
+import com.prism.githubclient.core.CacheEntry
 import com.prism.githubclient.core.HttpPolicy
 import com.prism.githubclient.core.Json
+import com.prism.githubclient.core.PageCache
 import com.prism.githubclient.core.Redact
 import com.prism.githubclient.net.ApiException
 import com.prism.githubclient.net.GithubHttp
 import java.net.URLEncoder
+import java.util.concurrent.ConcurrentHashMap
+
+/** 缓存遍无数据时抛出，UI 层据此跳过缓存渲染直接走网络遍。 */
+class CacheMissException(val url: String) : Exception("cache miss")
 
 /**
  * API 层（1a 子集）：按清单分域组织，只实现冻结子集，长尾见 docs/backlog.md。
@@ -13,14 +19,94 @@ import java.net.URLEncoder
  */
 class GithubApi(internal val http: GithubHttp) {
 
+    /** 页面缓存（登录后由 MainActivity 按账号注入；null 时行为与旧版一致）。 */
+    @Volatile var cache: PageCache? = null
+
+    enum class FetchMode { NORMAL, CACHE_ONLY, NETWORK }
+
+    // SWR 双遍渲染的模式开关（按线程隔离，async 两遍在同一线程顺序执行）
+    private val modeLocal = ThreadLocal.withInitial { FetchMode.NORMAL }
+    var fetchMode: FetchMode
+        get() = modeLocal.get()
+        set(v) = modeLocal.set(v)
+
+    // 本遍命中的最旧缓存时间戳（UI 显示「缓存·x分钟前」）；Long.MAX_VALUE=未命中
+    private val oldestStampLocal = ThreadLocal.withInitial { Long.MAX_VALUE }
+    fun resetCacheStamp() = oldestStampLocal.set(Long.MAX_VALUE)
+    fun oldestCacheStamp(): Long? = oldestStampLocal.get().takeIf { it != Long.MAX_VALUE }
+
+    // 网络遍数据是否与缓存不同（无变化则 UI 跳过重绘，防表单重置/闪烁）
+    private val changedLocal = ThreadLocal.withInitial { false }
+    fun resetChanged() = changedLocal.set(false)
+    fun dataChanged(): Boolean = changedLocal.get()
+
+    /** 并行子线程结果合并回父线程（时间戳取最旧、变化标记取或）。 */
+    fun mergeStamp(ts: Long?) { if (ts != null) noteStamp(ts) }
+    fun markDataChanged() = changedLocal.set(true)
+
+    // 同 URL 并发请求合并（预取与页面撞车时只发一次）
+    private val inFlight = ConcurrentHashMap<String, Any>()
+
     internal fun enc(s: String): String = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
 
     internal fun encPath(path: String): String = path.split('/').joinToString("/") { enc(it) }
 
+    private fun noteStamp(ts: Long) {
+        if (ts < oldestStampLocal.get()) oldestStampLocal.set(ts)
+    }
+
     internal fun getJson(url: String): Pair<Json, Map<String, String>> {
-        val resp = http.request("GET", url)
-        ensureOk(resp.status, resp.bodyText(), resp.headers)
-        return Json.parse(resp.bodyText()) to resp.headers
+        val c = cache
+        if (c == null) {
+            val resp = http.request("GET", url)
+            ensureOk(resp.status, resp.bodyText(), resp.headers)
+            return Json.parse(resp.bodyText()) to resp.headers
+        }
+        if (fetchMode == FetchMode.CACHE_ONLY) {
+            val e = c.get(url) ?: throw CacheMissException(url)
+            noteStamp(e.storedAtMs)
+            return Json.parse(e.body) to headersOf(e)
+        }
+        // NETWORK / NORMAL：带 ETag 条件请求，304 沿用缓存（不占限额）
+        val lock = inFlight.computeIfAbsent(url) { Any() }
+        synchronized(lock) {
+            val cached = c.get(url)
+            // 刚被并发请求刷新过（2 秒内）直接用缓存，避免重复请求
+            if (cached != null && System.currentTimeMillis() - cached.storedAtMs < 2_000 &&
+                fetchMode == FetchMode.NORMAL
+            ) {
+                noteStamp(cached.storedAtMs)
+                return Json.parse(cached.body) to headersOf(cached)
+            }
+            val extra = cached?.etag?.let { mapOf("If-None-Match" to it) } ?: emptyMap()
+            val resp = http.request("GET", url, extraHeaders = extra)
+            if (resp.status == 304 && cached != null) {
+                c.touch(url)
+                noteStamp(cached.storedAtMs)
+                return Json.parse(cached.body) to headersOf(cached)
+            }
+            ensureOk(resp.status, resp.bodyText(), resp.headers)
+            val body = resp.bodyText()
+            if (cached == null || cached.body != body) changedLocal.set(true)
+            c.put(
+                CacheEntry(
+                    url = url,
+                    etag = resp.header("etag"),
+                    link = resp.header("link"),
+                    body = body,
+                    storedAtMs = System.currentTimeMillis(),
+                )
+            )
+            return Json.parse(body) to resp.headers
+        }
+    }
+
+    private fun headersOf(e: CacheEntry): Map<String, String> =
+        e.link?.let { mapOf("link" to it) } ?: emptyMap()
+
+    /** 写操作成功后失效相关页面缓存。 */
+    internal fun invalidateAfterWrite(url: String) {
+        cache?.invalidatePrefixes(PageCache.invalidatePrefixesFor(url))
     }
 
     internal fun ensureOk(status: Int, body: String, headers: Map<String, String>) {
@@ -33,23 +119,32 @@ class GithubApi(internal val http: GithubHttp) {
         )
     }
 
+    /** 缓存遍禁止写：抛 CacheMiss 让 UI 跳过缓存渲染，写只在网络遍执行一次。 */
+    private fun guardWrite(url: String) {
+        if (fetchMode == FetchMode.CACHE_ONLY) throw CacheMissException(url)
+    }
+
     internal fun postJson(url: String, payload: Json.Obj): Json {
+        guardWrite(url)
         val resp = http.request(
             "POST", url,
             body = payload.render().toByteArray(Charsets.UTF_8),
             contentType = "application/json",
         )
         ensureOk(resp.status, resp.bodyText(), resp.headers)
+        invalidateAfterWrite(url)
         return if (resp.body.isEmpty()) Json.Null else Json.parse(resp.bodyText())
     }
 
     internal fun patchJson(url: String, payload: Json.Obj): Json {
+        guardWrite(url)
         val resp = http.request(
             "PATCH", url,
             body = payload.render().toByteArray(Charsets.UTF_8),
             contentType = "application/json",
         )
         ensureOk(resp.status, resp.bodyText(), resp.headers)
+        invalidateAfterWrite(url)
         return if (resp.body.isEmpty()) Json.Null else Json.parse(resp.bodyText())
     }
 
@@ -173,18 +268,24 @@ class GithubApi(internal val http: GithubHttp) {
     }
 
     internal fun putJson(url: String, payload: Json.Obj?): Json {
+        guardWrite(url)
         val resp = http.request("PUT", url, body = payload?.render()?.toByteArray(Charsets.UTF_8), contentType = "application/json")
         ensureOk(resp.status, resp.bodyText(), resp.headers)
+        invalidateAfterWrite(url)
         return if (resp.body.isEmpty()) Json.Null else Json.parse(resp.bodyText())
     }
     internal fun deleteJson(url: String, payload: Json.Obj? = null): Json {
+        guardWrite(url)
         val resp = http.request("DELETE", url, body = payload?.render()?.toByteArray(Charsets.UTF_8), contentType = "application/json")
         ensureOk(resp.status, resp.bodyText(), resp.headers)
+        invalidateAfterWrite(url)
         return if (resp.body.isEmpty()) Json.Null else Json.parse(resp.bodyText())
     }
     internal fun requestRaw(method: String, url: String, body: ByteArray? = null, contentType: String? = null, accept: String = "application/vnd.github+json", maxBodyBytes: Int = 64*1024*1024): com.prism.githubclient.net.HttpResponse {
+        if (method.uppercase() != "GET" && method.uppercase() != "HEAD") guardWrite(url)
         val resp = http.request(method, url, body = body, contentType = contentType, accept = accept, maxBodyBytes = maxBodyBytes)
         ensureOk(resp.status, resp.bodyText(), resp.headers)
+        if (method.uppercase() != "GET" && method.uppercase() != "HEAD") invalidateAfterWrite(url)
         return resp
     }
 }

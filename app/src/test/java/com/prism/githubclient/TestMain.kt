@@ -13,6 +13,13 @@ import com.prism.githubclient.api.ZipExtract
 import com.prism.githubclient.crypto.Pkcs12Keystore
 import com.prism.githubclient.crypto.SigningForm
 import com.prism.githubclient.crypto.SigningValidation
+import com.prism.githubclient.core.CacheBackend
+import com.prism.githubclient.core.CacheEntry
+import com.prism.githubclient.core.PageCache
+import com.prism.githubclient.api.CacheMissException
+import com.prism.githubclient.api.GithubApi
+import com.prism.githubclient.net.GithubHttp
+import com.prism.githubclient.net.HttpResponse
 
 private var passed = 0
 private var failed = 0
@@ -226,6 +233,122 @@ fun main() {
     val autoPw = SigningValidation.generatePassword()
     check("sign auto pw", autoPw.size == 24 && SigningValidation.validatePassword("x", autoPw) == null)
     check("sign auto pw random", !SigningValidation.generatePassword().contentEquals(autoPw))
+
+    // ---- 页面缓存 ----
+    class MemBackend : CacheBackend {
+        val map = mutableMapOf<String, ByteArray>()
+        override fun load(key: String) = map[key]
+        override fun save(key: String, data: ByteArray) { map[key] = data }
+        override fun delete(key: String) { map.remove(key) }
+        override fun keys() = map.keys.toList()
+        override fun clear() = map.clear()
+        override fun totalBytes() = map.values.sumOf { it.size.toLong() }
+    }
+    var fakeNow = 1_000_000L
+    val backendA = MemBackend()
+    val cacheA = PageCache(backendA, clock = { fakeNow })
+    val entry1 = CacheEntry("https://api.github.com/user/repos?page=1", "W/\"abc\"", "<https://api.github.com/user/repos?page=2>; rel=\"next\"", "[{\"id\":1}]", fakeNow)
+    cacheA.put(entry1)
+    check("cache put/get", cacheA.get(entry1.url)?.body == entry1.body)
+    check("cache etag/link kept", cacheA.get(entry1.url)?.etag == "W/\"abc\"" && cacheA.get(entry1.url)?.link?.contains("next") == true)
+    check("cache miss null", cacheA.get("https://api.github.com/nope") == null)
+    // 新实例（模拟重启）从磁盘后端读回
+    val cacheA2 = PageCache(backendA, clock = { fakeNow })
+    check("cache disk roundtrip", cacheA2.get(entry1.url)?.body == entry1.body)
+    // 账号隔离：另一账号后端看不到
+    val cacheB = PageCache(MemBackend(), clock = { fakeNow })
+    check("cache account isolation", cacheB.get(entry1.url) == null)
+    // 304 touch 更新时间戳
+    fakeNow += 60_000
+    cacheA.touch(entry1.url)
+    check("cache touch ts", cacheA.get(entry1.url)?.storedAtMs == fakeNow)
+    // 失效：仓库写操作清该仓+仓库列表+通知，不动别的仓
+    cacheA.put(CacheEntry("https://api.github.com/repos/o/r/issues", "e1", null, "[]", fakeNow))
+    cacheA.put(CacheEntry("https://api.github.com/repos/o/r", "e2", null, "{}", fakeNow))
+    cacheA.put(CacheEntry("https://api.github.com/repos/o/other/issues", "e3", null, "[]", fakeNow))
+    cacheA.put(CacheEntry("https://api.github.com/notifications", "e4", null, "[]", fakeNow))
+    val removed = cacheA.invalidatePrefixes(PageCache.invalidatePrefixesFor("https://api.github.com/repos/o/r/issues/1/comments"))
+    check("cache invalidate repo", cacheA.get("https://api.github.com/repos/o/r/issues") == null && cacheA.get("https://api.github.com/repos/o/r") == null)
+    check("cache invalidate list+notif", cacheA.get(entry1.url) == null && cacheA.get("https://api.github.com/notifications") == null)
+    check("cache invalidate keeps other", cacheA.get("https://api.github.com/repos/o/other/issues") != null && removed >= 4)
+    check("cache prefixes gist", PageCache.invalidatePrefixesFor("https://api.github.com/gists/abc").contains("https://api.github.com/gists"))
+    check("cache prefixes search none", PageCache.invalidatePrefixesFor("https://api.github.com/search/repositories?q=x").isEmpty())
+    // 淘汰：条数上限
+    val smallBackend = MemBackend()
+    val small = PageCache(smallBackend, maxEntries = 3, clock = { fakeNow })
+    for (i in 1..5) { fakeNow += 1000; small.put(CacheEntry("https://api.github.com/x/$i", null, null, "{}", fakeNow)) }
+    check("cache evict count", smallBackend.keys().size <= 3 && small.get("https://api.github.com/x/5") != null && small.get("https://api.github.com/x/1") == null)
+    // 淘汰：字节上限
+    val byteBackend = MemBackend()
+    val byteCache = PageCache(byteBackend, maxDiskBytes = 400, clock = { fakeNow })
+    for (i in 1..5) { fakeNow += 1000; byteCache.put(CacheEntry("https://api.github.com/y/$i", null, null, "{\"pad\":\"" + "x".repeat(120) + "\"}", fakeNow)) }
+    check("cache evict bytes", byteBackend.totalBytes() <= 400 && byteCache.get("https://api.github.com/y/5") != null)
+    // 清除与统计
+    val (cnt, _) = small.stats()
+    small.clear()
+    check("cache clear", cnt in 1..3 && small.stats().first == 0 && small.get("https://api.github.com/x/5") == null)
+    // 年龄标签
+    check("cache age just", PageCache.ageLabel(fakeNow, fakeNow + 30_000).contains("刚刚"))
+    check("cache age min", PageCache.ageLabel(fakeNow, fakeNow + 5 * 60_000).contains("5分钟前"))
+    check("cache age hour", PageCache.ageLabel(fakeNow, fakeNow + 3 * 3600_000).contains("3小时前"))
+    check("cache age day", PageCache.ageLabel(fakeNow, fakeNow + 2 * 86400_000).contains("2天前"))
+    // 损坏条目不崩、视为无缓存
+    val corruptBackend = MemBackend()
+    val corrupt = PageCache(corruptBackend, clock = { fakeNow })
+    corruptBackend.save(corrupt.keyOf("https://api.github.com/z"), "not-json".toByteArray())
+    check("cache corrupt miss", corrupt.get("https://api.github.com/z") == null)
+
+    // ---- ETag / SWR 模式（假 HTTP）----
+    class FakeHttp : GithubHttp(tokenProvider = { "tok" }) {
+        var requests = 0
+        var lastIfNoneMatch: String? = null
+        var responder: (String, String) -> HttpResponse = { _, _ ->
+            HttpResponse(200, mapOf("etag" to "W/\"v1\""), "{\"login\":\"me\"}".toByteArray(), "")
+        }
+        override fun request(
+            method: String, url: String, body: ByteArray?, contentType: String?,
+            accept: String, extraHeaders: Map<String, String>,
+            downloadContext: Boolean, maxBodyBytes: Int,
+        ): HttpResponse {
+            requests++
+            lastIfNoneMatch = extraHeaders["If-None-Match"]
+            return responder(method, url)
+        }
+    }
+    val fake = FakeHttp()
+    val apiT = GithubApi(fake)
+    apiT.cache = PageCache(MemBackend(), clock = { fakeNow })
+    apiT.fetchMode = GithubApi.FetchMode.CACHE_ONLY
+    check("swr cache-only miss throws", runCatching { apiT.me() }.exceptionOrNull() is CacheMissException)
+    check("swr cache-only no network", fake.requests == 0)
+    apiT.fetchMode = GithubApi.FetchMode.NETWORK
+    apiT.resetChanged()
+    check("etag first fetch", apiT.me().login == "me" && fake.requests == 1 && apiT.dataChanged())
+    // 第二次带 If-None-Match，服务器 304 → 沿用缓存、无变化标记
+    fake.responder = { _, _ -> HttpResponse(304, emptyMap(), ByteArray(0), "") }
+    apiT.resetChanged()
+    check("etag 304 reuse", apiT.me().login == "me" && fake.lastIfNoneMatch == "W/\"v1\"" && !apiT.dataChanged())
+    // 缓存遍命中且不发请求
+    val beforeReq = fake.requests
+    apiT.fetchMode = GithubApi.FetchMode.CACHE_ONLY
+    apiT.resetCacheStamp()
+    check("swr cache-only hit", apiT.me().login == "me" && fake.requests == beforeReq && apiT.oldestCacheStamp() != null)
+    // 缓存遍禁止写
+    check("swr cache-only write blocked", runCatching {
+        apiT.addComment("o", "r", 1, "hi")
+    }.exceptionOrNull() is CacheMissException && fake.requests == beforeReq)
+    // 内容变化 → changed 标记
+    apiT.fetchMode = GithubApi.FetchMode.NETWORK
+    fake.responder = { _, _ -> HttpResponse(200, mapOf("etag" to "W/\"v2\""), "{\"login\":\"me2\"}".toByteArray(), "") }
+    apiT.resetChanged()
+    check("etag changed flag", apiT.me().login == "me2" && apiT.dataChanged())
+    // 写操作成功后失效相关缓存
+    apiT.cache!!.put(CacheEntry("https://api.github.com/repos/o/r/issues", "e", null, "[]", fakeNow))
+    fake.responder = { _, _ -> HttpResponse(201, emptyMap(), "{\"id\":9,\"user\":{\"login\":\"me\"}}".toByteArray(), "") }
+    apiT.addComment("o", "r", 1, "hi")
+    check("write invalidates cache", apiT.cache!!.get("https://api.github.com/repos/o/r/issues") == null)
+    apiT.fetchMode = GithubApi.FetchMode.NORMAL
+
     println("RESULT passed=$passed failed=$failed")
     if (failed > 0) kotlin.system.exitProcess(1)
 }

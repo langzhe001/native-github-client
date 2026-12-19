@@ -14,10 +14,13 @@ import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.prism.githubclient.api.CacheMissException
 import com.prism.githubclient.api.GithubApi
 import com.prism.githubclient.api.Issue
 import com.prism.githubclient.api.Repo
 import com.prism.githubclient.auth.DeviceFlow
+import com.prism.githubclient.auth.PageCacheStore
+import com.prism.githubclient.core.PageCache
 import com.prism.githubclient.auth.TokenStore
 import com.prism.githubclient.core.Markdown
 import com.prism.githubclient.net.ApiException
@@ -53,11 +56,17 @@ import com.prism.githubclient.ui.repoInsightsView
 import com.prism.githubclient.ui.repoSecurityView
 import com.prism.githubclient.ui.repoEventsView
 import com.prism.githubclient.ui.signingHomeView
+import com.prism.githubclient.ui.confirm
+import com.prism.githubclient.api.notifications
+import com.prism.githubclient.api.myGists
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 class MainActivity : Activity() {
     internal lateinit var p: Palette
     private lateinit var tokenStore: TokenStore
+    private lateinit var pageCacheStore: PageCacheStore
     internal var token: String? = null
     private var tokenKind: String = "pat"
     internal lateinit var http: GithubHttp
@@ -108,9 +117,11 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         p = palette()
         tokenStore = TokenStore(this)
+        pageCacheStore = PageCacheStore(this)
         tokenStore.load()?.let { (kind, tok) -> tokenKind = kind; token = tok }
         http = GithubHttp(tokenProvider = { token })
         api = GithubApi(http)
+        token?.let { api.cache = pageCacheStore.cacheFor(it) }
         if (token == null) showLogin() else showShell()
     }
 
@@ -132,6 +143,7 @@ class MainActivity : Activity() {
         window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         navStack.clear()
         push(tabTitle(tab)) { tabView(tab) }
+        prefetchTabs()
     }
 
     private fun tabTitle(t: Int) = when (t) { 0 -> "我的仓库"; 1 -> "搜索"; 2 -> "通知"; 3 -> "Gist"; else -> "我的" }
@@ -221,32 +233,137 @@ class MainActivity : Activity() {
     }
 
     // ---------- 通用 ----------
+    /**
+     * SWR 双遍渲染：先缓存遍立即显示（带「缓存·x分钟前」小字），
+     * 再网络遍（ETag 条件请求）覆盖；数据无变化不重绘（防表单重置/闪烁），
+     * 网络失败保留缓存视图。无缓存才显示加载中。
+     */
     internal fun async(
         container: LinearLayout,
         work: () -> View,
     ) {
         container.addView(textView("加载中…", 15f, p.textDim))
         Thread {
+            var shownCache = false
+            // 第一遍：只读缓存
             try {
-                val v = work()
+                api.fetchMode = GithubApi.FetchMode.CACHE_ONLY
+                api.resetCacheStamp()
+                val cachedView = work()
+                val stamp = api.oldestCacheStamp()
+                shownCache = true
                 runOnUiThread {
                     container.removeAllViews()
-                    container.addView(v)
+                    if (stamp != null) {
+                        container.addView(textView(
+                            PageCache.ageLabel(stamp, System.currentTimeMillis()),
+                            12f, p.textDim,
+                        ))
+                    }
+                    container.addView(cachedView)
+                }
+            } catch (_: CacheMissException) {
+                // 无缓存，等网络遍
+            } catch (_: Exception) {
+                // 缓存遍异常不打扰，网络遍兜底
+            }
+            // 第二遍：真实请求覆盖
+            try {
+                api.fetchMode = GithubApi.FetchMode.NETWORK
+                api.resetChanged()
+                val v = work()
+                val changed = api.dataChanged()
+                runOnUiThread {
+                    if (!shownCache || changed) {
+                        container.removeAllViews()
+                        container.addView(v)
+                    } else {
+                        // 数据未变：只摘掉缓存时间戳小字，不重绘
+                        if (container.childCount > 1) container.removeViewAt(0)
+                    }
                 }
             } catch (e: Exception) {
-                runOnUiThread {
-                    container.removeAllViews()
-                    val msg = when {
-                        e is ApiException && e.status == 401 -> "登录已失效，请重新登录"
-                        e is ApiException && e.rateLimited -> "触发 GitHub 限流，请稍后再试"
-                        else -> e.message ?: "请求失败"
+                if (!shownCache) {
+                    runOnUiThread {
+                        container.removeAllViews()
+                        val msg = when {
+                            e is ApiException && e.status == 401 -> "登录已失效，请重新登录"
+                            e is ApiException && e.rateLimited -> "触发 GitHub 限流，请稍后再试"
+                            else -> e.message ?: "请求失败"
+                        }
+                        container.addView(card(p).apply {
+                            addView(textView(msg, 15f, p.danger))
+                        })
                     }
-                    container.addView(card(p).apply {
-                        addView(textView(msg, 15f, p.danger))
-                    })
                 }
+                // 已显示缓存时网络失败：保留缓存视图，不报错打扰
+            } finally {
+                api.fetchMode = GithubApi.FetchMode.NORMAL
             }
         }.start()
+    }
+
+    /** 并行执行两个取数（详情页多接口并行），模式/时间戳/变化标记正确传播合并。 */
+    internal fun <A, B> parallel(a: () -> A, b: () -> B): Pair<A, B> {
+        val mode = api.fetchMode
+        var ra: Result<A>? = null
+        var rb: Result<B>? = null
+        var stampA: Long? = null
+        var stampB: Long? = null
+        var changedA = false
+        var changedB = false
+        val ta = Thread {
+            api.fetchMode = mode; api.resetCacheStamp(); api.resetChanged()
+            ra = runCatching(a); stampA = api.oldestCacheStamp(); changedA = api.dataChanged()
+            api.fetchMode = GithubApi.FetchMode.NORMAL
+        }
+        val tb = Thread {
+            api.fetchMode = mode; api.resetCacheStamp(); api.resetChanged()
+            rb = runCatching(b); stampB = api.oldestCacheStamp(); changedB = api.dataChanged()
+            api.fetchMode = GithubApi.FetchMode.NORMAL
+        }
+        ta.start(); tb.start(); ta.join(); tb.join()
+        api.mergeStamp(stampA); api.mergeStamp(stampB)
+        if (changedA || changedB) api.markDataChanged()
+        return ra!!.getOrThrow() to rb!!.getOrThrow()
+    }
+
+    // ---------- 预取（低优先级单线程，可取消，10 分钟内不重复）----------
+    private val prefetchExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "prefetch").apply { priority = Thread.MIN_PRIORITY; isDaemon = true }
+    }
+    private val prefetchGeneration = AtomicInteger(0)
+    private val prefetchedAt = mutableMapOf<String, Long>()
+
+    internal fun prefetch(key: String, task: () -> Unit) {
+        val now = System.currentTimeMillis()
+        synchronized(prefetchedAt) {
+            val last = prefetchedAt[key] ?: 0L
+            if (now - last < 10 * 60_000) return
+            prefetchedAt[key] = now
+        }
+        val gen = prefetchGeneration.get()
+        prefetchExecutor.execute {
+            if (gen != prefetchGeneration.get() || token == null) return@execute
+            try {
+                api.fetchMode = GithubApi.FetchMode.NORMAL
+                task()
+                Thread.sleep(150) // 限流友好：预取之间留间隔
+            } catch (_: Exception) { /* 预取失败静默 */ }
+            finally { api.fetchMode = GithubApi.FetchMode.NORMAL }
+        }
+    }
+
+    internal fun cancelPrefetch() {
+        prefetchGeneration.incrementAndGet()
+        synchronized(prefetchedAt) { prefetchedAt.clear() }
+    }
+
+    /** 底栏五页预加载：通知/Gist/我的先热身，点过去即出缓存。 */
+    private fun prefetchTabs() {
+        prefetch("tab:notifications") { api.notifications() }
+        prefetch("tab:gists") { api.myGists() }
+        prefetch("tab:me") { api.me() }
     }
 
     internal fun primaryButton(label: String, onClick: () -> Unit): Button = Button(this).apply {
@@ -386,6 +503,7 @@ class MainActivity : Activity() {
         token = tok
         Thread {
             try {
+                api.cache = pageCacheStore.cacheFor(tok)
                 val me = api.me()
                 tokenStore.save(tok, kind)
                 tokenKind = kind
@@ -406,9 +524,41 @@ class MainActivity : Activity() {
         col.addView(primaryButton("新建仓库") { push("新建仓库") { createRepoView() } })
         async(col) {
             val page = api.myRepos()
+            // 预取前几个仓库详情/README/文件树，点进去即出缓存
+            page.items.take(5).forEach { repo ->
+                prefetch("repo:${repo.fullName}") {
+                    api.repo(repo.owner, repo.name)
+                    api.readme(repo.owner, repo.name)
+                    api.contents(repo.owner, repo.name, "", repo.defaultBranch)
+                }
+            }
             val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             if (page.items.isEmpty()) inner.addView(textView("暂无仓库", 15f, p.textDim))
             page.items.forEach { inner.addView(repoCard(it)) }
+            if (page.nextUrl != null) {
+                var nextPage = 2
+                lateinit var moreBtn: Button
+                moreBtn = ghostButton("加载更多") {
+                    moreBtn.text = "加载中…"
+                    moreBtn.isEnabled = false
+                    Thread {
+                        try {
+                            api.fetchMode = GithubApi.FetchMode.NETWORK
+                            val more = api.myRepos(nextPage)
+                            runOnUiThread {
+                                more.items.forEach { inner.addView(repoCard(it), inner.childCount - 1) }
+                                if (more.nextUrl == null) inner.removeView(moreBtn)
+                                else { nextPage++; moreBtn.text = "加载更多"; moreBtn.isEnabled = true }
+                            }
+                        } catch (e: Exception) {
+                            runOnUiThread { moreBtn.text = "加载失败，点重试"; moreBtn.isEnabled = true }
+                        } finally {
+                            api.fetchMode = GithubApi.FetchMode.NORMAL
+                        }
+                    }.start()
+                }
+                inner.addView(moreBtn)
+            }
             inner
         }
         return scroll
@@ -458,10 +608,30 @@ class MainActivity : Activity() {
                 addView(textView("设置", 16f, p.text, bold = true))
                 addView(textView("主题跟随系统 · 权限只留联网 · 无遥测 · 无自填代理", 14f, p.textDim))
             })
+            inner.addView(card(p).apply {
+                addView(textView("页面缓存", 16f, p.text, bold = true))
+                val (count, bytes) = api.cache?.stats() ?: (0 to 0L)
+                addView(textView(
+                    "已缓存 $count 页 · ${"%.1f".format(bytes / 1024.0 / 1024.0)} MB（加密存本机，打开先出缓存再刷新）",
+                    14f, p.textDim,
+                ))
+                addView(spacer(8))
+                addView(ghostButton("清除缓存") {
+                    confirm("清除缓存", "删除本机全部页面缓存？下次打开将重新加载。", "清除") {
+                        Thread {
+                            api.cache?.clear()
+                            runOnUiThread { renderTop() }
+                        }.start()
+                    }
+                })
+            })
             inner.addView(ghostButton("软件签名") { push("软件签名") { signingHomeView() } })
             inner.addView(ghostButton("我的资料") { push("我的资料") { userProfileView(me.login) } })
             inner.addView(ghostButton("我的组织") { push("我的组织") { orgsView() } })
             inner.addView(ghostButton("退出登录") {
+                cancelPrefetch()
+                token?.let { pageCacheStore.clearAccount(it) }
+                api.cache = null
                 token = null
                 tokenStore.clear()
                 navStack.clear()
@@ -508,8 +678,16 @@ class MainActivity : Activity() {
         val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         col.addView(holder)
         async(holder) {
-            val readme = api.readme(repo.owner, repo.name)
+            val (fresh, readme) = parallel(
+                { runCatching { api.repo(repo.owner, repo.name) }.getOrNull() },
+                { api.readme(repo.owner, repo.name) },
+            )
             val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            if (fresh != null && (fresh.stars != repo.stars || fresh.forks != repo.forks)) {
+                inner.addView(textView(
+                    "最新：★ ${fresh.stars} · ⑂ ${fresh.forks}", 13f, p.textDim,
+                ))
+            }
             if (readme != null) {
                 inner.addView(textView("README", 16f, p.text, bold = true))
                 inner.addView(spacer(6))

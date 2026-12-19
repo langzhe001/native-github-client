@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>原生 GitHub 客户端 UI 结构示意图（待大王批准）</title>
+<style>
+  :root{
+    --bg:#f2f5fa; --surface:#ffffff; --muted:#e8eef7; --text:#121c2d; --dim:#5f7087;
+    --accent:#2f6fed; --border:#d6e0ee; --success:#23a05a; --danger:#dc3545;
+    --page:#e9edf4; --note:#5f7087;
+  }
+  body.dark{
+    --bg:#0b1220; --surface:#162034; --muted:#1e2b44; --text:#ebf1fa; --dim:#96a6be;
+    --accent:#5b8cff; --border:#2b3a54; --page:#070d18; --note:#96a6be;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:var(--page);color:var(--text)}
+  header{padding:28px 32px 8px}
+  h1{font-size:26px;margin:0 0 6px}
+  .sub{color:var(--note);font-size:14px;line-height:1.7;max-width:900px}
+  .toggle{margin:14px 32px 0;padding:9px 18px;border:1px solid var(--border);border-radius:999px;background:var(--surface);color:var(--text);cursor:pointer;font-size:14px}
+  .grid{display:flex;flex-wrap:wrap;gap:36px;padding:28px 32px 48px}
+  .screen{width:340px}
+  .screen h2{font-size:17px;margin:0 0 10px}
+  .phone{border:1px solid var(--border);border-radius:36px;overflow:hidden;background:var(--bg);box-shadow:0 12px 32px rgba(10,20,40,.14);height:680px;display:flex;flex-direction:column}
+  .statusbar{display:flex;justify-content:space-between;padding:10px 22px 2px;font-size:12px;color:var(--dim)}
+  .content{flex:1;overflow:hidden;padding:10px 16px 16px}
+  .largetitle{font-size:28px;font-weight:800;letter-spacing:.2px;margin:6px 0 12px}
+  .navrow{display:flex;align-items:center;gap:6px;margin:4px 0 12px}
+  .navrow .title{font-size:19px;font-weight:700;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .cacheline{font-size:11px;color:var(--dim);margin:0 2px 8px}
+  .card{background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:14px 16px;margin-bottom:12px}
+  .repo-name{font-size:16px;font-weight:700}
+  .repo-desc{font-size:13.5px;color:var(--dim);line-height:1.45;margin-top:3px}
+  .meta{display:flex;align-items:center;gap:12px;font-size:12.5px;color:var(--dim);margin-top:9px}
+  .dot{width:10px;height:10px;border-radius:50%;display:inline-block;vertical-align:-1px;margin-right:4px}
+  .pill{border:1px solid var(--border);border-radius:999px;padding:1px 8px;font-size:11.5px}
+  .primary{background:var(--accent);color:#fff;border-radius:12px;text-align:center;padding:12px;font-size:15px;font-weight:600;margin-bottom:12px}
+  .section{font-size:12.5px;font-weight:700;color:var(--dim);letter-spacing:1.2px;margin:18px 4px 8px}
+  .group{background:var(--surface);border:1px solid var(--border);border-radius:16px;overflow:hidden;margin-bottom:6px}
+  .row{display:flex;align-items:center;gap:12px;padding:13px 16px;border-bottom:1px solid var(--border);font-size:15px}
+  .row:last-child{border-bottom:none}
+  .row .ic{width:30px;height:30px;border-radius:8px;background:var(--muted);display:flex;align-items:center;justify-content:center;flex:none}
+  .row .ic svg{width:17px;height:17px;stroke:var(--accent);fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+  .row .grow{flex:1}
+  .row .sub2{font-size:12.5px;color:var(--dim);margin-top:1px}
+  .chev{color:var(--dim);font-size:17px}
+  .tabbar{display:flex;background:var(--surface);border-top:1px solid var(--border);padding:8px 0 18px}
+  .tab{flex:1;text-align:center;font-size:11.5px;color:var(--dim)}
+  .tab svg{width:23px;height:23px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;display:block;margin:0 auto 3px}
+  .tab.on{color:var(--accent);font-weight:700}
+  .tab .badge{position:relative}
+  .tab .badge::after{content:"3";position:absolute;top:-5px;right:-11px;background:var(--danger);color:#fff;font-size:9.5px;border-radius:999px;padding:0 5px;line-height:15px}
+  .notes{font-size:13px;color:var(--note);line-height:1.75;margin-top:12px;padding-left:18px}
+  .notes li{margin-bottom:3px}
+  .notes b{color:var(--text)}
+  .skel{border-radius:8px;background:linear-gradient(90deg,var(--muted) 25%,var(--border) 50%,var(--muted) 75%);background-size:200% 100%;animation:sh 1.4s infinite}
+  @keyframes sh{to{background-position:-200% 0}}
+  .avatar{width:52px;height:52px;border-radius:50%;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;font-size:21px;font-weight:700;flex:none}
+  .topics{margin-top:8px}
+  .topics span{background:var(--muted);color:var(--accent);border-radius:999px;padding:2px 10px;font-size:12px;margin-right:6px}
+  .danger-row{color:var(--danger)}
+  .danger-row .ic svg{stroke:var(--danger)}
+  footer{padding:0 32px 40px;color:var(--note);font-size:13.5px;line-height:1.8;max-width:960px}
+</style>
+</head>
+<body>
+<header>
+  <h1>UI 结构示意图 · 待批准</h1>
+  <div class="sub">
+    依据 apple-design（HIG）层级/间距原则 + 棱镜深蓝玻璃语义令牌（非克隆 iOS 设置页）。
+    全站统一：大标题 28 / 卡片圆角 16 / 页面边距 16 / 分组列表行高约 52 / 图标 30×30 圆角底衬 + SVG 线性图标，不用 emoji。
+    深浅色跟随系统，下方按钮可切换预览。此图批准后再写 UI 代码；提速四层已先行交付 v0.6.0。
+  </div>
+  <button class="toggle" onclick="document.body.classList.toggle('dark')">切换深色 / 浅色预览</button>
+</header>
+
+<div class="grid">
+
+  <!-- 1 仓库列表 -->
+  <div class="screen">
+    <h2>1 · 仓库列表（底栏「仓库」）</h2>
+    <div class="phone">
+      <div class="statusbar"><span>21:35</span><span>5G ▰▰▰</span></div>
+      <div class="content">
+        <div class="largetitle">我的仓库</div>
+        <div class="cacheline">缓存 · 3分钟前（刷新完成自动消失）</div>
+        <div class="primary">＋ 新建仓库</div>
+        <div class="card">
+          <div class="repo-name">langzhe001/native-github-client</div>
+          <div class="meta"><span class="pill">私有</span><span><span class="dot" style="background:#7F52FF"></span>Kotlin</span><span>★ 0</span><span>⑂ 0</span><span>2小时前更新</span></div>
+        </div>
+        <div class="card">
+          <div class="repo-name">langzhe001/Prism</div>
+          <div class="repo-desc">棱镜工具箱</div>
+          <div class="meta"><span class="pill">私有</span><span><span class="dot" style="background:#3178C6"></span>TypeScript</span><span>★ 0</span><span>⑂ 0</span><span>昨天更新</span></div>
+        </div>
+        <div class="card">
+          <div class="repo-name">langzhe001/yx-android</div>
+          <div class="repo-desc">Cloudflare 优选 IP 测速 · 安卓版</div>
+          <div class="meta"><span class="pill">公开</span><span><span class="dot" style="background:#00ADD8"></span>Go</span><span>★ 0</span><span>⑂ 0</span><span>3天前更新</span></div>
+        </div>
+        <div class="card"><div class="skel" style="height:16px;width:62%"></div><div class="skel" style="height:12px;width:40%;margin-top:10px"></div></div>
+      </div>
+      <div class="tabbar">
+        <div class="tab on"><svg viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V4a2 2 0 0 0-2-2H6.5A2.5 2.5 0 0 0 4 4.5z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/></svg>仓库</div>
+        <div class="tab"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>搜索</div>
+        <div class="tab"><span class="badge"><svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M10.3 21a2 2 0 0 0 3.4 0"/></svg></span>通知</div>
+        <div class="tab"><svg viewBox="0 0 24 24"><path d="M8 3v3a2 2 0 0 1-2 2H3"/><path d="M21 8h-3a2 2 0 0 1-2-2V3"/><path d="M3 16h3a2 2 0 0 1 2 2v3"/><path d="M16 21v-3a2 2 0 0 1 2-2h3"/></svg>Gist</div>
+        <div class="tab"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/></svg>我的</div>
+      </div>
+    </div>
+    <ul class="notes">
+      <li><b>大标题</b> 28 粗体；缓存时间戳小字 11 位于标题下（提速层已实现）</li>
+      <li><b>卡片</b>：仓名 16 粗 / 描述 13.5 次级 / 元信息行加<b>语言色点</b>（GitHub 官方语言色）与<b>相对更新时间</b></li>
+      <li><b>加载</b>：无缓存时骨架屏（灰条微光），有缓存直接出内容</li>
+      <li><b>分页</b>：底部「加载更多」行，懒加载下一页（已实现）</li>
+    </ul>
+  </div>
+
+  <!-- 2 仓库详情 -->
+  <div class="screen">
+    <h2>2 · 仓库详情（截图问题主改）</h2>
+    <div class="phone">
+      <div class="statusbar"><span>21:35</span><span>5G ▰▰▰</span></div>
+      <div class="content">
+        <div class="navrow"><span style="color:var(--accent);font-size:20px">‹</span><span class="title">langzhe001/native-github-client</span></div>
+        <div class="card">
+          <div class="repo-desc" style="color:var(--text);font-size:14.5px">原生 GitHub 客户端 · 只连官方域名</div>
+          <div class="meta"><span class="pill">私有</span><span>默认分支 main</span><span>★ 0</span><span>⑂ 0</span></div>
+          <div class="topics"><span>#kotlin</span><span>#android</span></div>
+        </div>
+        <div class="section">代码</div>
+        <div class="group">
+          <div class="row"><span class="ic"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span><span class="grow">文件</span><span class="chev">›</span></div>
+          <div class="row"><span class="ic"><svg viewBox="0 0 24 24"><path d="M12 16V4m0 0 4 4m-4-4L8 8"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg></span><span class="grow">上传文件<div class="sub2">多文件 / 目录 / 压缩包</div></span><span class="chev">›</span></div>
+          <div class="row"><span class="ic"><svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="8" r="2.5"/><path d="M6 8.5v7M18 10.5c0 4-5 3.5-8.5 5"/></svg></span><span class="grow">分支</span><span class="chev">›</span></div>
+          <div class="row"><span class="ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M3 12h6M15 12h6"/></svg></span><span class="grow">提交历史</span><span class="chev">›</span></div>
+        </div>
+        <div class="section">协作</div>
+        <div class="group">
+          <div class="row"><span class="ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5v.5"/></svg></span><span class="grow">Issue / PR</span><span class="chev">›</span></div>
+          <div class="row"><span class="ic"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.5 3-5.5 6.5-5.5s6.5 2 6.5 5.5M16 4.6a3.5 3.5 0 0 1 0 6.8M21.5 20c0-3-1.8-4.9-4.5-5.4"/></svg></span><span class="grow">贡献者 / Star / Fork</span><span class="chev">›</span></div>
+        </div>
+        <div class="section">运维</div>
+        <div class="group">
+          <div class="row"><span class="ic"><svg viewBox="0 0 24 24"><path d="M6 4.5v15l13-7.5z"/></svg></span><span class="grow">Actions</span><span class="chev">›</span></div>
+          <div class="row"><span class="ic"><svg viewBox="0 0 24 24"><path d="M12.6 2.6 21 11a2 2 0 0 1 0 2.8l-7.2 7.2a2 2 0 0 1-2.8 0L2.6 12.6A2 2 0 0 1 2 11.2V4a2 2 0 0 1 2-2h7.2a2 2 0 0 1 1.4.6z"/><circle cx="7.5" cy="7.5" r="1.3"/></svg></span><span class="grow">Releases</span><span class="chev">›</span></div>
+          <div class="row"><span class="ic"><svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></span><span class="grow">Secrets / Variables</span><span class="chev">›</span></div>
+        </div>
+        <div class="section">设置</div>
+        <div class="group">
+          <div class="row"><span class="ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg></span><span class="grow">仓库设置</span><span class="chev">›</span></div>
+          <div class="row"><span class="ic"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"/></svg></span><span class="grow">高级设置 / 安全</span><span class="chev">›</span></div>
+        </div>
+        <div class="section">README</div>
+        <div class="card"><div class="repo-desc">Markdown 原生渲染，外链图只放行 camo/白名单域…</div></div>
+      </div>
+    </div>
+    <ul class="notes">
+      <li><b>长列大蓝字按钮 → 分组列表</b>：代码 / 协作 / 运维 / 设置 四区，每行 图标+标题(+副题)+右箭头</li>
+      <li>图标 30×30 圆角底衬（surfaceMuted）+ accent 线性 SVG；行高约 52，分隔线只在组内</li>
+      <li>头部卡：描述 / 私有标 / 默认分支 / 星叉 / topics 胶囊；README 在分组之后</li>
+    </ul>
+  </div>
+
+  <!-- 3 文件树 -->
+  <div class="screen">
+    <h2>3 · 文件树</h2>
+    <div class="phone">
+      <div class="statusbar"><span>21:35</span><span>5G ▰▰▰</span></div>
+      <div class="content">
+        <div class="navrow"><span style="color:var(--accent);font-size:20px">‹</span><span class="title">app/src/main</span></div>
+        <div class="cacheline">缓存 · 刚刚</div>
+        <div class="group">
+          <div class="row"><span class="ic"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span><span class="grow">新建文件</span><span class="chev">›</span></div>
+          <div class="row"><span class="ic"><svg viewBox="0 0 24 24"><path d="M12 16V4m0 0 4 4m-4-4L8 8"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg></span><span class="grow">上传到此目录</span><span class="chev">›</span></div>
+        </div>
+        <div class="section">目录内容 · main</div>
+        <div class="group">
+          <div class="row"><span class="ic"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span><span class="grow">java</span><span class="chev">›</span></div>
+          <div class="row"><span class="ic"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span><span class="grow">res</span><span class="chev">›</span></div>
+          <div class="row"><span class="ic"><svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg></span><span class="grow">AndroidManifest.xml</span><span style="color:var(--dim);font-size:12.5px">1.2 KB</span></div>
+        </div>
+        <div class="section">空状态示意</div>
+        <div class="card" style="text-align:center;padding:26px 16px">
+          <svg viewBox="0 0 24 24" style="width:38px;height:38px;stroke:var(--dim);fill:none;stroke-width:1.5;stroke-linecap:round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+          <div style="color:var(--dim);font-size:14px;margin-top:8px">空目录</div>
+          <div style="color:var(--accent);font-size:14px;margin-top:6px">上传文件</div>
+        </div>
+      </div>
+    </div>
+    <ul class="notes">
+      <li>操作行与内容行同为<b>分组列表</b>，目录在前文件在后（现逻辑不变）</li>
+      <li>文件行右侧大小（KB 化）；路径作标题，等宽字体副题可选</li>
+      <li><b>空状态</b>统一：图标 + 一句说明 + 可点动作，全站复用</li>
+    </ul>
+  </div>
+
+  <!-- 4 底栏 -->
+  <div class="screen">
+    <h2>4 · 底栏（五页签）</h2>
+    <div class="phone" style="height:340px">
+      <div class="statusbar"><span>21:35</span><span>5G ▰▰▰</span></div>
+      <div class="content">
+        <div class="largetitle">通知</div>
+        <div class="group">
+          <div class="row"><span class="ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5v.5"/></svg></span><span class="grow">Issue 被评论<div class="sub2">langzhe001/Prism · 10分钟前</div></span><span style="width:9px;height:9px;border-radius:50%;background:var(--accent)"></span></div>
+          <div class="row"><span class="ic"><svg viewBox="0 0 24 24"><path d="M6 4.5v15l13-7.5z"/></svg></span><span class="grow">Actions 构建成功<div class="sub2">native-github-client · 1小时前</div></span></div>
+        </div>
+      </div>
+      <div class="tabbar">
+        <div class="tab"><svg viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V4a2 2 0 0 0-2-2H6.5A2.5 2.5 0 0 0 4 4.5z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/></svg>仓库</div>
+        <div class="tab"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>搜索</div>
+        <div class="tab on"><span class="badge"><svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M10.3 21a2 2 0 0 0 3.4 0"/></svg></span>通知</div>
+        <div class="tab"><svg viewBox="0 0 24 24"><path d="M8 3v3a2 2 0 0 1-2 2H3"/><path d="M21 8h-3a2 2 0 0 1-2-2V3"/><path d="M3 16h3a2 2 0 0 1 2 2v3"/><path d="M16 21v-3a2 2 0 0 1 2-2h3"/></svg>Gist</div>
+        <div class="tab"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/></svg>我的</div>
+      </div>
+    </div>
+    <ul class="notes">
+      <li><b>图标达意</b>：仓库=书本（现方框废弃）、搜索=放大镜、通知=铃铛（现感叹号废弃）、Gist=代码片段框、我的=人像</li>
+      <li>选中态 accent + 粗体，未选 textDim；通知未读<b>角标</b>（红点数字）</li>
+      <li>底栏 surface 底 + 顶分隔线，仅根层显示（现逻辑不变）</li>
+    </ul>
+  </div>
+
+  <!-- 5 我的/设置 -->
+  <div class="screen">
+    <h2>5 · 我的 / 设置</h2>
+    <div class="phone">
+      <div class="statusbar"><span>21:35</span><span>5G ▰▰▰</span></div>
+      <div class="content">
+        <div class="largetitle">我的</div>
+        <div class="card" style="display:flex;gap:14px;align-items:center">
+          <div class="avatar">L</div>
+          <div>
+            <div style="font-size:18px;font-weight:700">@langzhe001</div>
+            <div style="font-size:13px;color:var(--dim);margin-top:2px">设备码登录（标准档）· 只连官方域名</div>
+          </div>
+        </div>
+        <div class="section">功能</div>
+        <div class="group">
+          <div class="row"><span class="ic"><svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="4.5"/><path d="m11.2 11.8 8.3-8.3M17 6l3 3M14.5 8.5l2.5 2.5"/></svg></span><span class="grow">软件签名<div class="sub2">生成钥匙 · 一键推送仓库 Secrets</div></span><span class="chev">›</span></div>
+          <div class="row"><span class="ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/></svg></span><span class="grow">我的资料</span><span class="chev">›</span></div>
+          <div class="row"><span class="ic"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.5 3-5.5 6.5-5.5s6.5 2 6.5 5.5M16 4.6a3.5 3.5 0 0 1 0 6.8M21.5 20c0-3-1.8-4.9-4.5-5.4"/></svg></span><span class="grow">我的组织</span><span class="chev">›</span></div>
+        </div>
+        <div class="section">缓存</div>
+        <div class="group">
+          <div class="row"><span class="ic"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="5.5" rx="8" ry="3"/><path d="M4 5.5v13c0 1.7 3.6 3 8 3s8-1.3 8-3v-13"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg></span><span class="grow">页面缓存<div class="sub2">已缓存 128 页 · 3.2 MB（加密存本机）</div></span></div>
+          <div class="row"><span class="grow" style="color:var(--accent)">清除缓存</span></div>
+        </div>
+        <div class="section">外观</div>
+        <div class="group">
+          <div class="row"><span class="grow">主题</span><span style="color:var(--dim);font-size:14px">跟随系统</span><span class="chev">›</span></div>
+        </div>
+        <div class="group" style="margin-top:18px">
+          <div class="row danger-row"><span class="grow" style="text-align:center;font-weight:600">退出登录</span></div>
+        </div>
+        <div style="font-size:12.5px;color:var(--dim);line-height:1.6;margin:4px 2px">退出只删本机令牌与页面缓存；彻底撤销请到 github.com 设置里撤销授权/PAT。</div>
+      </div>
+      <div class="tabbar">
+        <div class="tab"><svg viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V4a2 2 0 0 0-2-2H6.5A2.5 2.5 0 0 0 4 4.5z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/></svg>仓库</div>
+        <div class="tab"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>搜索</div>
+        <div class="tab"><svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M10.3 21a2 2 0 0 0 3.4 0"/></svg>通知</div>
+        <div class="tab"><svg viewBox="0 0 24 24"><path d="M8 3v3a2 2 0 0 1-2 2H3"/><path d="M21 8h-3a2 2 0 0 1-2-2V3"/><path d="M3 16h3a2 2 0 0 1 2 2v3"/><path d="M16 21v-3a2 2 0 0 1 2-2h3"/></svg>Gist</div>
+        <div class="tab on"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/></svg>我的</div>
+      </div>
+    </div>
+    <ul class="notes">
+      <li>头部卡：头像（首字母占位/官方头像域）+ 账号 + 登录方式</li>
+      <li><b>功能 / 缓存 / 外观</b> 分区组；可配置项全部可见可编辑，不藏功能</li>
+      <li>退出登录独立危险组居中红字；说明小字在组外</li>
+    </ul>
+  </div>
+
+</div>
+
+<footer>
+  <b>全站统一规格（批准后实施）</b>：语义令牌沿用现 Palette（bg/surface/surfaceMuted/text/textDim/accent/border/success/danger），深浅色双套；
+  大标题 28 粗、分区标题 12.5 大写距、卡片/分组圆角 16、行高约 52、页面边距 16、卡片间距 12；
+  图标全 SVG 线性 1.8 描边（新增约 14 个 vector 资源）；空状态/骨架屏全站复用；
+  只动视觉层与布局组件，功能逻辑零改动。实施升 v0.7.0（提速 v0.6.0 已先行）。
+</footer>
+</body>
+</html>

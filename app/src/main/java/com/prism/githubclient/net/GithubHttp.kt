@@ -30,13 +30,13 @@ class ApiException(val status: Int, message: String, val rateLimited: Boolean = 
  * （只 GET/HEAD、跨 host 剥离 Authorization、降级拒、跳数≤5）、
  * 全局并发上限、GET 限流退避、非幂等不自动重试、日志脱敏。
  */
-class GithubHttp(
+open class GithubHttp(
     private val tokenProvider: () -> String?,
     private val log: (String) -> Unit = {},
 ) {
     private val gate = Semaphore(4)
 
-    fun request(
+    open fun request(
         method: String,
         url: String,
         body: ByteArray? = null,
