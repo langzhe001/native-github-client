@@ -66,6 +66,91 @@ import com.prism.githubclient.api.releaseById
 import com.prism.githubclient.api.renameReleaseAsset
 import com.prism.githubclient.api.dependabotConfig
 import com.prism.githubclient.api.saveDependabotConfig
+import com.prism.githubclient.core.ActionsTailLogic
+import com.prism.githubclient.api.workflowById
+import com.prism.githubclient.api.setWorkflowEnabled
+import com.prism.githubclient.api.workflowRunsOf
+import com.prism.githubclient.api.workflowTiming
+import com.prism.githubclient.api.runDetail
+import com.prism.githubclient.api.runAttemptDetail
+import com.prism.githubclient.api.runAttemptJobs
+import com.prism.githubclient.api.runTiming
+import com.prism.githubclient.api.jobDetail
+import com.prism.githubclient.api.rerunJob
+import com.prism.githubclient.api.approveRun
+import com.prism.githubclient.api.forceCancelRun
+import com.prism.githubclient.api.deleteRunLogs
+import com.prism.githubclient.api.pendingDeployments
+import com.prism.githubclient.api.reviewPendingDeployments
+import com.prism.githubclient.api.repositoryDispatch
+import com.prism.githubclient.api.setRepoActionsPermissions
+import com.prism.githubclient.api.repoActionsAccess
+import com.prism.githubclient.api.setRepoActionsAccess
+import com.prism.githubclient.api.repoSelectedActions
+import com.prism.githubclient.api.setRepoSelectedActions
+import com.prism.githubclient.api.repoArtifactRetention
+import com.prism.githubclient.api.setRepoArtifactRetention
+import com.prism.githubclient.api.repoForkApproval
+import com.prism.githubclient.api.setRepoForkApproval
+import com.prism.githubclient.api.repoForkPrivate
+import com.prism.githubclient.api.setRepoForkPrivate
+import com.prism.githubclient.api.orgActionsPermissions
+import com.prism.githubclient.api.setOrgActionsPermissions
+import com.prism.githubclient.api.orgActionsSelectedRepos
+import com.prism.githubclient.api.setOrgActionsSelectedRepos
+import com.prism.githubclient.api.addOrgActionsSelectedRepo
+import com.prism.githubclient.api.removeOrgActionsSelectedRepo
+import com.prism.githubclient.api.orgSelectedActions
+import com.prism.githubclient.api.setOrgSelectedActions
+import com.prism.githubclient.api.orgWorkflowPermissions
+import com.prism.githubclient.api.setOrgWorkflowPermissions
+import com.prism.githubclient.api.orgArtifactRetention
+import com.prism.githubclient.api.setOrgArtifactRetention
+import com.prism.githubclient.api.orgForkApproval
+import com.prism.githubclient.api.setOrgForkApproval
+import com.prism.githubclient.api.orgForkPrivate
+import com.prism.githubclient.api.setOrgForkPrivate
+import com.prism.githubclient.api.repoCacheUsage
+import com.prism.githubclient.api.orgCacheUsage
+import com.prism.githubclient.api.orgCacheUsageByRepo
+import com.prism.githubclient.api.repoCaches
+import com.prism.githubclient.api.deleteRepoCache
+import com.prism.githubclient.api.deleteRepoCachesByKey
+import com.prism.githubclient.api.repoCacheStorageLimit
+import com.prism.githubclient.api.setRepoCacheStorageLimit
+import com.prism.githubclient.api.repoCacheRetentionLimit
+import com.prism.githubclient.api.setRepoCacheRetentionLimit
+import com.prism.githubclient.api.orgCacheStorageLimit
+import com.prism.githubclient.api.setOrgCacheStorageLimit
+import com.prism.githubclient.api.orgCacheRetentionLimit
+import com.prism.githubclient.api.setOrgCacheRetentionLimit
+import com.prism.githubclient.api.repoRunners
+import com.prism.githubclient.api.repoRunner
+import com.prism.githubclient.api.deleteRepoRunner
+import com.prism.githubclient.api.repoRunnerRegistrationToken
+import com.prism.githubclient.api.repoRunnerRemoveToken
+import com.prism.githubclient.api.repoRunnerDownloads
+import com.prism.githubclient.api.orgRunners
+import com.prism.githubclient.api.orgRunner
+import com.prism.githubclient.api.deleteOrgRunner
+import com.prism.githubclient.api.orgRunnerRegistrationToken
+import com.prism.githubclient.api.orgRunnerRemoveToken
+import com.prism.githubclient.api.orgRunnerDownloads
+import com.prism.githubclient.api.orgRunnerGroups
+import com.prism.githubclient.api.orgRunnerGroup
+import com.prism.githubclient.api.createOrgRunnerGroup
+import com.prism.githubclient.api.updateOrgRunnerGroup
+import com.prism.githubclient.api.deleteOrgRunnerGroup
+import com.prism.githubclient.api.orgRunnerGroupRunners
+import com.prism.githubclient.api.setOrgRunnerGroupRunners
+import com.prism.githubclient.api.addRunnerToGroup
+import com.prism.githubclient.api.removeRunnerFromGroup
+import com.prism.githubclient.api.orgRunnerGroupRepos
+import com.prism.githubclient.api.setOrgRunnerGroupRepos
+import com.prism.githubclient.api.addRepoToRunnerGroup
+import com.prism.githubclient.api.removeRepoFromRunnerGroup
+import com.prism.githubclient.api.orgBillingActions
+import com.prism.githubclient.api.orgBillingSharedStorage
 import com.prism.githubclient.crypto.Blake2b
 import com.prism.githubclient.crypto.SealedBox
 import com.prism.githubclient.api.SecretNames
@@ -1209,6 +1294,459 @@ fun main() {
         check("tail api dependabot config write", last().first == "PUT" &&
             last().second.contains("/contents/.github/dependabot.yml") &&
             last().third.contains("\"sha\":\"sha1\""))
+    }
+
+
+    // ---- Actions 长尾纯逻辑（v0.18.0）----
+    run {
+        val A = ActionsTailLogic
+        check("act workflow path bare", A.normalizeWorkflowPath("build.yml") == ".github/workflows/build.yml")
+        check("act workflow path full", A.normalizeWorkflowPath(".github/workflows/ci.yaml") == ".github/workflows/ci.yaml")
+        check("act workflow path subdir reject", A.normalizeWorkflowPath(".github/workflows/sub/x.yml") == null)
+        check("act workflow path ext reject", A.normalizeWorkflowPath("build.txt") == null)
+        check("act workflow path traversal reject", A.normalizeWorkflowPath("../x.yml") == null &&
+            A.normalizeWorkflowPath(".github/workflows/..yml") == null)
+        check("act workflow yaml ok", A.validateWorkflowYaml(A.workflowTemplate("CI")) == null)
+        check("act workflow yaml no jobs", A.validateWorkflowYaml("on: push\n") != null)
+        check("act workflow yaml no on", A.validateWorkflowYaml("jobs:\n  a:\n    runs-on: ubuntu-latest\n") != null)
+        check("act workflow yaml tab reject", A.validateWorkflowYaml("on: push\njobs:\n\ta:\n") != null)
+        check("act workflow yaml quoted on", A.validateWorkflowYaml("\"on\": push\njobs:\n  a:\n    runs-on: ubuntu-latest\n") == null)
+        check("act retention validate", A.validateRetentionDays(90) == null &&
+            A.validateRetentionDays(0) != null && A.validateRetentionDays(401) != null)
+        check("act cache limits validate", A.validateCacheSizeGb(10) == null &&
+            A.validateCacheSizeGb(0) != null && A.validateCacheRetentionDays(365) == null &&
+            A.validateCacheRetentionDays(366) != null)
+        check("act id list", A.parseIdList("1, 2\n3;2") == listOf(1L, 2L, 3L) &&
+            A.parseIdList("") == emptyList<Long>() && A.parseIdList("1,x") == null &&
+            A.parseIdList("-3") == null)
+        check("act patterns", A.parsePatterns("actions/*\n\nowner/repo@*\nactions/*") ==
+            listOf("actions/*", "owner/repo@*") && A.parsePatterns("a b") == null)
+        check("act selected payload", A.selectedActionsPayload(true, false, listOf("actions/*"))
+            .render().contains("\"patterns_allowed\":[\"actions/*\"]"))
+        check("act event type", A.validateEventType("deploy") == null &&
+            A.validateEventType("") != null && A.validateEventType("x".repeat(101)) != null)
+        check("act client payload", A.parseClientPayload("") == null &&
+            A.parseClientPayload("{\"a\":1}")?.long("a") == 1L &&
+            runCatching { A.parseClientPayload("[1]") }.isFailure &&
+            runCatching {
+                A.parseClientPayload((1..11).joinToString(",", "{", "}") { "\"k$it\":1" })
+            }.isFailure)
+        check("act attempts", A.attemptNumbers(3) == listOf(1L, 2L, 3L) &&
+            A.attemptNumbers(0) == listOf(1L))
+        check("act fmt bytes", A.fmtBytes(512) == "512 B" &&
+            A.fmtBytes(1536).contains("KB") && A.fmtBytes(2L * 1024 * 1024 * 1024).contains("GB"))
+        check("act fmt duration", A.fmtDurationMs(90_000) == "1 分 30 秒" &&
+            A.fmtDurationMs(3_660_000) == "1 小时 1 分")
+        val timing = Json.parse(
+            "{\"run_duration_ms\":120000,\"billable\":{\"UBUNTU\":{\"total_ms\":60000}}}"
+        ) as Json.Obj
+        check("act timing lines", A.timingLines(timing).size == 2 &&
+            A.timingLines(timing)[1].contains("UBUNTU"))
+        val billing = Json.parse(
+            "{\"total_minutes_used\":100,\"included_minutes\":2000," +
+                "\"total_paid_minutes_used\":0,\"minutes_used_breakdown\":{\"UBUNTU\":80,\"MACOS\":0}}"
+        ) as Json.Obj
+        check("act billing lines", A.billingActionsLines(billing).any { it.contains("UBUNTU") } &&
+            A.billingActionsLines(billing).none { it.contains("MACOS") })
+        check("act state label", A.workflowStateLabel("disabled_fork").contains("fork"))
+    }
+
+    // ---- Actions 长尾 API（v0.18.0，假 HTTP 记录请求）----
+    run {
+        class ActHttp : GithubHttp(tokenProvider = { "tok" }) {
+            val calls = mutableListOf<Triple<String, String, String>>()
+            var responder: (String, String) -> HttpResponse = { _, _ ->
+                HttpResponse(200, emptyMap(), "{}".toByteArray(), "")
+            }
+            override fun request(
+                method: String, url: String, body: ByteArray?, contentType: String?,
+                accept: String, extraHeaders: Map<String, String>,
+                downloadContext: Boolean, maxBodyBytes: Int,
+            ): HttpResponse {
+                calls.add(Triple(method, url, body?.toString(Charsets.UTF_8) ?: ""))
+                return responder(method, url)
+            }
+        }
+        val http = ActHttp()
+        val api = GithubApi(http)
+        fun last() = http.calls.last()
+
+        http.responder = { _, _ -> HttpResponse(200, emptyMap(),
+            "{\"id\":5,\"name\":\"CI\",\"path\":\".github/workflows/ci.yml\",\"state\":\"active\"}".toByteArray(), "") }
+        check("act api workflow by id", api.workflowById("o", "r", 5).state == "active" &&
+            last().second.endsWith("/actions/workflows/5"))
+        http.responder = { _, _ -> HttpResponse(204, emptyMap(), ByteArray(0), "") }
+        api.setWorkflowEnabled("o", "r", 5, false)
+        check("act api workflow disable", last().first == "PUT" &&
+            last().second.endsWith("/actions/workflows/5/disable"))
+        api.setWorkflowEnabled("o", "r", 5, true)
+        check("act api workflow enable", last().second.endsWith("/actions/workflows/5/enable"))
+        http.responder = { _, _ -> HttpResponse(200, emptyMap(),
+            "{\"total_count\":1,\"workflow_runs\":[{\"id\":9,\"name\":\"CI\",\"status\":\"completed\"}]}".toByteArray(), "") }
+        check("act api workflow runs", api.workflowRunsOf("o", "r", 5, 1).size == 1 &&
+            last().second.contains("/actions/workflows/5/runs?per_page=30"))
+        http.responder = { _, _ -> HttpResponse(200, emptyMap(),
+            "{\"billable\":{\"UBUNTU\":{\"total_ms\":1000}}}".toByteArray(), "") }
+        api.workflowTiming("o", "r", 5)
+        check("act api workflow timing", last().second.endsWith("/actions/workflows/5/timing"))
+
+        http.responder = { _, _ -> HttpResponse(200, emptyMap(),
+            ("{\"id\":9,\"name\":\"CI\",\"status\":\"waiting\",\"run_number\":3,\"run_attempt\":2," +
+                "\"workflow_id\":5,\"head_sha\":\"abc123\",\"actor\":{\"login\":\"me\"}}").toByteArray(), "") }
+        val detail = api.runDetail("o", "r", 9)
+        check("act api run detail", detail.runAttempt == 2L && detail.actor == "me" &&
+            last().second.endsWith("/actions/runs/9"))
+        api.runAttemptDetail("o", "r", 9, 1)
+        check("act api attempt detail", last().second.endsWith("/actions/runs/9/attempts/1"))
+        http.responder = { _, _ -> HttpResponse(200, emptyMap(),
+            ("{\"total_count\":1,\"jobs\":[{\"id\":7,\"name\":\"build\",\"status\":\"completed\"," +
+                "\"conclusion\":\"success\",\"runner_name\":\"runner-1\",\"labels\":[\"self-hosted\"],\"steps\":[]}]}").toByteArray(), "") }
+        val attemptJobs = api.runAttemptJobs("o", "r", 9, 1)
+        check("act api attempt jobs", attemptJobs[0].runnerName == "runner-1" &&
+            attemptJobs[0].labels == listOf("self-hosted") &&
+            last().second.contains("/attempts/1/jobs"))
+        http.responder = { _, _ -> HttpResponse(200, emptyMap(),
+            "{\"run_duration_ms\":5000,\"billable\":{}}".toByteArray(), "") }
+        api.runTiming("o", "r", 9)
+        check("act api run timing", last().second.endsWith("/actions/runs/9/timing"))
+        http.responder = { _, _ -> HttpResponse(200, emptyMap(),
+            "{\"id\":7,\"name\":\"build\",\"status\":\"completed\",\"run_id\":9,\"steps\":[]}".toByteArray(), "") }
+        check("act api job detail", api.jobDetail("o", "r", 7).runId == 9L &&
+            last().second.endsWith("/actions/jobs/7"))
+        http.responder = { _, _ -> HttpResponse(201, emptyMap(), ByteArray(0), "") }
+        api.rerunJob("o", "r", 7)
+        check("act api job rerun", last().first == "POST" &&
+            last().second.endsWith("/actions/jobs/7/rerun"))
+        api.approveRun("o", "r", 9)
+        check("act api approve run", last().second.endsWith("/actions/runs/9/approve"))
+        api.forceCancelRun("o", "r", 9)
+        check("act api force cancel", last().second.endsWith("/actions/runs/9/force-cancel"))
+        http.responder = { _, _ -> HttpResponse(204, emptyMap(), ByteArray(0), "") }
+        api.deleteRunLogs("o", "r", 9)
+        check("act api delete run logs", last().first == "DELETE" &&
+            last().second.endsWith("/actions/runs/9/logs"))
+
+        http.responder = { _, _ -> HttpResponse(200, emptyMap(),
+            ("[{\"environment\":{\"id\":11,\"name\":\"prod\"},\"wait_timer\":0," +
+                "\"current_user_can_approve\":true," +
+                "\"reviewers\":[{\"type\":\"User\",\"reviewer\":{\"login\":\"me\"}}]}]").toByteArray(), "") }
+        val pending = api.pendingDeployments("o", "r", 9)
+        check("act api pending deployments", pending[0].environmentName == "prod" &&
+            pending[0].canApprove && pending[0].reviewers == listOf("me"))
+        http.responder = { _, _ -> HttpResponse(200, emptyMap(), "[]".toByteArray(), "") }
+        api.reviewPendingDeployments("o", "r", 9, listOf(11), "approved", "ok")
+        check("act api review pending", last().first == "POST" &&
+            last().third.contains("\"environment_ids\":[11]") &&
+            last().third.contains("\"state\":\"approved\""))
+        check("act api review state reject",
+            runCatching { api.reviewPendingDeployments("o", "r", 9, listOf(11), "maybe", null) }.isFailure)
+
+        http.responder = { _, _ -> HttpResponse(204, emptyMap(), ByteArray(0), "") }
+        api.repositoryDispatch("o", "r", "deploy-prod",
+            ActionsTailLogic.parseClientPayload("{\"env\":\"prod\"}"))
+        check("act api repo dispatch", last().second.endsWith("/repos/o/r/dispatches") &&
+            last().third.contains("\"event_type\":\"deploy-prod\"") &&
+            last().third.contains("\"client_payload\":{\"env\":\"prod\"}"))
+        check("act api dispatch blank reject",
+            runCatching { api.repositoryDispatch("o", "r", "", null) }.isFailure)
+
+        // 权限细项（仓库）
+        api.setRepoActionsPermissions("o", "r", true, "selected", true)
+        check("act api repo perms put", last().first == "PUT" &&
+            last().second.endsWith("/actions/permissions") &&
+            last().third.contains("\"allowed_actions\":\"selected\"") &&
+            last().third.contains("\"sha_pinning_required\":true"))
+        http.responder = { _, _ -> HttpResponse(200, emptyMap(),
+            "{\"access_level\":\"organization\"}".toByteArray(), "") }
+        check("act api repo access get", api.repoActionsAccess("o", "r")
+            .str("access_level") == "organization")
+        http.responder = { _, _ -> HttpResponse(204, emptyMap(), ByteArray(0), "") }
+        api.setRepoActionsAccess("o", "r", "none")
+        check("act api repo access put", last().second.endsWith("/permissions/access") &&
+            last().third.contains("\"access_level\":\"none\""))
+        check("act api access invalid reject",
+            runCatching { api.setRepoActionsAccess("o", "r", "world") }.isFailure)
+        http.responder = { _, _ -> HttpResponse(200, emptyMap(),
+            "{\"github_owned_allowed\":true,\"verified_allowed\":false,\"patterns_allowed\":[\"actions/*\"]}".toByteArray(), "") }
+        api.repoSelectedActions("o", "r")
+        check("act api repo selected get", last().second.endsWith("/permissions/selected-actions"))
+        http.responder = { _, _ -> HttpResponse(204, emptyMap(), ByteArray(0), "") }
+        api.setRepoSelectedActions("o", "r", true, false, listOf("actions/*"))
+        check("act api repo selected put", last().third.contains("\"patterns_allowed\":[\"actions/*\"]"))
+        http.responder = { _, _ -> HttpResponse(200, emptyMap(), "{\"days\":90}".toByteArray(), "") }
+        check("act api repo retention get", api.repoArtifactRetention("o", "r").long("days") == 90L)
+        http.responder = { _, _ -> HttpResponse(204, emptyMap(), ByteArray(0), "") }
+        api.setRepoArtifactRetention("o", "r", 30)
+        check("act api repo retention put", last().second.endsWith("/artifact-and-log-retention") &&
+            last().third.contains("\"days\":30"))
+        check("act api retention invalid reject",
+            runCatching { api.setRepoArtifactRetention("o", "r", 0) }.isFailure)
+        http.responder = { _, _ -> HttpResponse(200, emptyMap(),
+            "{\"approval_policy\":\"first_time_contributors\"}".toByteArray(), "") }
+        api.repoForkApproval("o", "r")
+        check("act api repo fork approval get",
+            last().second.endsWith("/permissions/fork-pr-contributor-approval"))
+        http.responder = { _, _ -> HttpResponse(204, emptyMap(), ByteArray(0), "") }
+        api.setRepoForkApproval("o", "r", "all_external_contributors")
+        check("act api repo fork approval put",
+            last().third.contains("\"approval_policy\":\"all_external_contributors\""))
+        http.responder = { _, _ -> HttpResponse(200, emptyMap(),
+            "{\"run_workflows_from_fork_pull_requests\":false}".toByteArray(), "") }
+        api.repoForkPrivate("o", "r")
+        check("act api repo fork private get",
+            last().second.endsWith("/permissions/fork-pr-workflows-private-repos"))
+        http.responder = { _, _ -> HttpResponse(204, emptyMap(), ByteArray(0), "") }
+        api.setRepoForkPrivate("o", "r", true, false, false, null)
+        check("act api repo fork private put",
+            last().third.contains("\"run_workflows_from_fork_pull_requests\":true") &&
+            !last().third.contains("require_approval"))
+
+        // 权限细项（组织）
+        http.responder = { _, _ -> HttpResponse(200, emptyMap(),
+            "{\"enabled_repositories\":\"selected\",\"allowed_actions\":\"all\"}".toByteArray(), "") }
+        api.orgActionsPermissions("org1")
+        check("act api org perms get", last().second.endsWith("/orgs/org1/actions/permissions"))
+        http.responder = { _, _ -> HttpResponse(204, emptyMap(), ByteArray(0), "") }
+        api.setOrgActionsPermissions("org1", "selected", "selected", null)
+        check("act api org perms put", last().third.contains("\"enabled_repositories\":\"selected\""))
+        http.responder = { _, _ -> HttpResponse(200, emptyMap(),
+            "{\"total_count\":1,\"repositories\":[{\"id\":3,\"name\":\"r\",\"full_name\":\"org1/r\",\"owner\":{\"login\":\"org1\"}}]}".toByteArray(), "") }
+        check("act api org selected repos", api.orgActionsSelectedRepos("org1")[0].id == 3L &&
+            last().second.contains("/permissions/repositories"))
+        http.responder = { _, _ -> HttpResponse(204, emptyMap(), ByteArray(0), "") }
+        api.setOrgActionsSelectedRepos("org1", listOf(3, 4))
+        check("act api org selected repos put",
+            last().third.contains("\"selected_repository_ids\":[3,4]"))
+        api.addOrgActionsSelectedRepo("org1", 5)
+        check("act api org selected repo add", last().first == "PUT" &&
+            last().second.endsWith("/permissions/repositories/5"))
+        api.removeOrgActionsSelectedRepo("org1", 5)
+        check("act api org selected repo remove", last().first == "DELETE")
+        http.responder = { _, _ -> HttpResponse(200, emptyMap(), "{}".toByteArray(), "") }
+        api.orgSelectedActions("org1")
+        check("act api org selected get",
+            last().second.endsWith("/orgs/org1/actions/permissions/selected-actions"))
+        http.responder = { _, _ -> HttpResponse(204, emptyMap(), ByteArray(0), "") }
+        api.setOrgSelectedActions("org1", false, true, emptyList())
+        check("act api org selected put", last().third.contains("\"verified_allowed\":true"))
+        http.responder = { _, _ -> HttpResponse(200, emptyMap(),
+            "{\"default_workflow_permissions\":\"read\",\"can_approve_pull_request_reviews\":false}".toByteArray(), "") }
+        api.orgWorkflowPermissions("org1")
+        check("act api org workflow perm get",
+            last().second.endsWith("/orgs/org1/actions/permissions/workflow"))
+        http.responder = { _, _ -> HttpResponse(204, emptyMap(), ByteArray(0), "") }
+        api.setOrgWorkflowPermissions("org1", "write", true)
+        check("act api org workflow perm put",
+            last().third.contains("\"default_workflow_permissions\":\"write\""))
+        http.responder = { _, _ -> HttpResponse(200, emptyMap(), "{\"days\":60}".toByteArray(), "") }
+        api.orgArtifactRetention("org1")
+        check("act api org retention get",
+            last().second.contains("/orgs/org1/actions/permissions/artifact-and-log-retention"))
+        http.responder = { _, _ -> HttpResponse(204, emptyMap(), ByteArray(0), "") }
+        api.setOrgArtifactRetention("org1", 60)
+        check("act api org retention put", last().first == "PUT")
+        http.responder = { _, _ -> HttpResponse(200, emptyMap(),
+            "{\"approval_policy\":\"first_time_contributors_new_to_github\"}".toByteArray(), "") }
+        api.orgForkApproval("org1")
+        check("act api org fork approval get",
+            last().second.contains("/orgs/org1/actions/permissions/fork-pr-contributor-approval"))
+        http.responder = { _, _ -> HttpResponse(204, emptyMap(), ByteArray(0), "") }
+        api.setOrgForkApproval("org1", "first_time_contributors")
+        check("act api org fork approval put", last().first == "PUT")
+        http.responder = { _, _ -> HttpResponse(200, emptyMap(), "{}".toByteArray(), "") }
+        api.orgForkPrivate("org1")
+        check("act api org fork private get",
+            last().second.contains("/orgs/org1/actions/permissions/fork-pr-workflows-private-repos"))
+        http.responder = { _, _ -> HttpResponse(204, emptyMap(), ByteArray(0), "") }
+        api.setOrgForkPrivate("org1", false, false, false, true)
+        check("act api org fork private put",
+            last().third.contains("\"require_approval_for_fork_pr_workflows\":true"))
+
+        // 缓存
+        http.responder = { _, _ -> HttpResponse(200, emptyMap(),
+            "{\"full_name\":\"o/r\",\"active_caches_size_in_bytes\":1024,\"active_caches_count\":2}".toByteArray(), "") }
+        check("act api repo cache usage", api.repoCacheUsage("o", "r")
+            .long("active_caches_count") == 2L &&
+            last().second.endsWith("/actions/cache/usage"))
+        http.responder = { _, _ -> HttpResponse(200, emptyMap(),
+            "{\"total_active_caches_size_in_bytes\":2048,\"total_active_caches_count\":3}".toByteArray(), "") }
+        api.orgCacheUsage("org1")
+        check("act api org cache usage", last().second.endsWith("/orgs/org1/actions/cache/usage"))
+        http.responder = { _, _ -> HttpResponse(200, emptyMap(),
+            "{\"total_count\":1,\"repository_cache_usages\":[{\"full_name\":\"org1/r\",\"active_caches_count\":1}]}".toByteArray(), "") }
+        check("act api org cache by repo", api.orgCacheUsageByRepo("org1").size == 1 &&
+            last().second.contains("/actions/cache/usage-by-repository"))
+        http.responder = { _, _ -> HttpResponse(200, emptyMap(),
+            ("{\"total_count\":1,\"actions_caches\":[{\"id\":8,\"key\":\"deps-1\"," +
+                "\"ref\":\"refs/heads/main\",\"size_in_bytes\":512}]}").toByteArray(), "") }
+        val caches = api.repoCaches("o", "r", "deps", "refs/heads/main")
+        check("act api caches list", caches[0].key == "deps-1" &&
+            last().second.contains("/actions/caches?key=deps") &&
+            last().second.contains("ref=refs%2Fheads%2Fmain"))
+        http.responder = { _, _ -> HttpResponse(204, emptyMap(), ByteArray(0), "") }
+        api.deleteRepoCache("o", "r", 8)
+        check("act api cache delete", last().first == "DELETE" &&
+            last().second.endsWith("/actions/caches/8"))
+        http.responder = { _, _ -> HttpResponse(200, emptyMap(),
+            "{\"total_count\":2,\"actions_caches\":[]}".toByteArray(), "") }
+        check("act api cache delete by key", api.deleteRepoCachesByKey("o", "r", "deps-1", null) == 2L &&
+            last().second.contains("/actions/caches?key=deps-1"))
+        http.responder = { _, _ -> HttpResponse(200, emptyMap(),
+            "{\"max_cache_size_gb\":10}".toByteArray(), "") }
+        api.repoCacheStorageLimit("o", "r")
+        check("act api repo cache storage get",
+            last().second.endsWith("/actions/cache/storage-limit"))
+        http.responder = { _, _ -> HttpResponse(204, emptyMap(), ByteArray(0), "") }
+        api.setRepoCacheStorageLimit("o", "r", 20)
+        check("act api repo cache storage put", last().third.contains("\"max_cache_size_gb\":20"))
+        http.responder = { _, _ -> HttpResponse(200, emptyMap(),
+            "{\"max_cache_retention_days\":7}".toByteArray(), "") }
+        api.repoCacheRetentionLimit("o", "r")
+        check("act api repo cache retention get",
+            last().second.endsWith("/actions/cache/retention-limit"))
+        http.responder = { _, _ -> HttpResponse(204, emptyMap(), ByteArray(0), "") }
+        api.setRepoCacheRetentionLimit("o", "r", 14)
+        check("act api repo cache retention put",
+            last().third.contains("\"max_cache_retention_days\":14"))
+        http.responder = { _, _ -> HttpResponse(200, emptyMap(),
+            "{\"max_cache_size_gb\":150}".toByteArray(), "") }
+        api.orgCacheStorageLimit("org1")
+        check("act api org cache storage organizations path",
+            last().second.contains("/organizations/org1/actions/cache/storage-limit"))
+        http.responder = { _, _ -> HttpResponse(204, emptyMap(), ByteArray(0), "") }
+        api.setOrgCacheStorageLimit("org1", 150)
+        check("act api org cache storage put", last().first == "PUT")
+        http.responder = { _, _ -> HttpResponse(200, emptyMap(),
+            "{\"max_cache_retention_days\":80}".toByteArray(), "") }
+        api.orgCacheRetentionLimit("org1")
+        check("act api org cache retention organizations path",
+            last().second.contains("/organizations/org1/actions/cache/retention-limit"))
+        http.responder = { _, _ -> HttpResponse(204, emptyMap(), ByteArray(0), "") }
+        api.setOrgCacheRetentionLimit("org1", 80)
+        check("act api org cache retention put", last().first == "PUT")
+
+        // Runner（仓库/组织）
+        http.responder = { _, _ -> HttpResponse(200, emptyMap(),
+            ("{\"total_count\":1,\"runners\":[{\"id\":4,\"name\":\"box\",\"os\":\"linux\"," +
+                "\"status\":\"online\",\"busy\":false,\"labels\":[{\"name\":\"self-hosted\"}]}]}").toByteArray(), "") }
+        check("act api repo runners", api.repoRunners("o", "r")[0].labels == listOf("self-hosted") &&
+            last().second.contains("/repos/o/r/actions/runners"))
+        http.responder = { _, _ -> HttpResponse(200, emptyMap(),
+            "{\"id\":4,\"name\":\"box\",\"os\":\"linux\",\"status\":\"online\",\"busy\":true,\"labels\":[]}".toByteArray(), "") }
+        check("act api repo runner detail", api.repoRunner("o", "r", 4).busy &&
+            last().second.endsWith("/actions/runners/4"))
+        http.responder = { _, _ -> HttpResponse(204, emptyMap(), ByteArray(0), "") }
+        api.deleteRepoRunner("o", "r", 4)
+        check("act api repo runner delete", last().first == "DELETE")
+        http.responder = { _, _ -> HttpResponse(201, emptyMap(),
+            "{\"token\":\"REGTOKEN\",\"expires_at\":\"2026-12-20T03:00:00Z\"}".toByteArray(), "") }
+        check("act api repo runner reg token",
+            api.repoRunnerRegistrationToken("o", "r").first == "REGTOKEN" &&
+            last().second.endsWith("/actions/runners/registration-token"))
+        api.repoRunnerRemoveToken("o", "r")
+        check("act api repo runner remove token",
+            last().second.endsWith("/actions/runners/remove-token"))
+        http.responder = { _, _ -> HttpResponse(200, emptyMap(),
+            ("[{\"os\":\"linux\",\"architecture\":\"x64\",\"filename\":\"actions-runner.tar.gz\"," +
+                "\"sha256_checksum\":\"abc\"}]").toByteArray(), "") }
+        check("act api repo runner downloads", api.repoRunnerDownloads("o", "r")[0].sha256 == "abc" &&
+            last().second.endsWith("/actions/runners/downloads"))
+        http.responder = { _, _ -> HttpResponse(200, emptyMap(),
+            "{\"total_count\":0,\"runners\":[]}".toByteArray(), "") }
+        api.orgRunners("org1")
+        check("act api org runners", last().second.contains("/orgs/org1/actions/runners"))
+        http.responder = { _, _ -> HttpResponse(200, emptyMap(),
+            "{\"id\":4,\"name\":\"box\",\"os\":\"linux\",\"status\":\"offline\",\"busy\":false,\"labels\":[]}".toByteArray(), "") }
+        api.orgRunner("org1", 4)
+        check("act api org runner detail", last().second.endsWith("/orgs/org1/actions/runners/4"))
+        http.responder = { _, _ -> HttpResponse(204, emptyMap(), ByteArray(0), "") }
+        api.deleteOrgRunner("org1", 4)
+        check("act api org runner delete", last().first == "DELETE")
+        http.responder = { _, _ -> HttpResponse(201, emptyMap(),
+            "{\"token\":\"ORGTOKEN\",\"expires_at\":\"2026-12-20T03:00:00Z\"}".toByteArray(), "") }
+        check("act api org runner reg token",
+            api.orgRunnerRegistrationToken("org1").first == "ORGTOKEN")
+        api.orgRunnerRemoveToken("org1")
+        check("act api org runner remove token",
+            last().second.endsWith("/orgs/org1/actions/runners/remove-token"))
+        http.responder = { _, _ -> HttpResponse(200, emptyMap(), "[]".toByteArray(), "") }
+        api.orgRunnerDownloads("org1")
+        check("act api org runner downloads",
+            last().second.endsWith("/orgs/org1/actions/runners/downloads"))
+
+        // Runner 组
+        http.responder = { _, _ -> HttpResponse(200, emptyMap(),
+            ("{\"total_count\":1,\"runner_groups\":[{\"id\":2,\"name\":\"Default\"," +
+                "\"visibility\":\"all\",\"default\":true,\"allows_public_repositories\":false}]}").toByteArray(), "") }
+        check("act api runner groups", api.orgRunnerGroups("org1")[0].isDefault &&
+            last().second.contains("/orgs/org1/actions/runner-groups"))
+        http.responder = { _, _ -> HttpResponse(200, emptyMap(),
+            "{\"id\":2,\"name\":\"Default\",\"visibility\":\"all\",\"default\":true}".toByteArray(), "") }
+        api.orgRunnerGroup("org1", 2)
+        check("act api runner group detail", last().second.endsWith("/runner-groups/2"))
+        http.responder = { _, _ -> HttpResponse(201, emptyMap(),
+            "{\"id\":6,\"name\":\"builders\",\"visibility\":\"selected\"}".toByteArray(), "") }
+        check("act api runner group create",
+            api.createOrgRunnerGroup("org1", "builders", "selected", false, listOf(3)).id == 6L &&
+            last().third.contains("\"selected_repository_ids\":[3]"))
+        http.responder = { _, _ -> HttpResponse(200, emptyMap(),
+            "{\"id\":6,\"name\":\"builders2\",\"visibility\":\"all\"}".toByteArray(), "") }
+        api.updateOrgRunnerGroup("org1", 6, "builders2", "all", true)
+        check("act api runner group update", last().first == "PATCH" &&
+            last().third.contains("\"allows_public_repositories\":true"))
+        http.responder = { _, _ -> HttpResponse(204, emptyMap(), ByteArray(0), "") }
+        api.deleteOrgRunnerGroup("org1", 6)
+        check("act api runner group delete", last().first == "DELETE" &&
+            last().second.endsWith("/runner-groups/6"))
+        http.responder = { _, _ -> HttpResponse(200, emptyMap(),
+            "{\"total_count\":0,\"runners\":[]}".toByteArray(), "") }
+        api.orgRunnerGroupRunners("org1", 6)
+        check("act api group runners", last().second.contains("/runner-groups/6/runners"))
+        http.responder = { _, _ -> HttpResponse(204, emptyMap(), ByteArray(0), "") }
+        api.setOrgRunnerGroupRunners("org1", 6, listOf(4, 5))
+        check("act api group runners set", last().third.contains("\"runner_ids\":[4,5]"))
+        api.addRunnerToGroup("org1", 6, 4)
+        check("act api group runner add", last().first == "PUT" &&
+            last().second.endsWith("/runner-groups/6/runners/4"))
+        api.removeRunnerFromGroup("org1", 6, 4)
+        check("act api group runner remove", last().first == "DELETE")
+        http.responder = { _, _ -> HttpResponse(200, emptyMap(),
+            "{\"total_count\":0,\"repositories\":[]}".toByteArray(), "") }
+        api.orgRunnerGroupRepos("org1", 6)
+        check("act api group repos", last().second.contains("/runner-groups/6/repositories"))
+        http.responder = { _, _ -> HttpResponse(204, emptyMap(), ByteArray(0), "") }
+        api.setOrgRunnerGroupRepos("org1", 6, listOf(3))
+        check("act api group repos set",
+            last().third.contains("\"selected_repository_ids\":[3]"))
+        api.addRepoToRunnerGroup("org1", 6, 3)
+        check("act api group repo add", last().second.endsWith("/runner-groups/6/repositories/3"))
+        api.removeRepoFromRunnerGroup("org1", 6, 3)
+        check("act api group repo remove", last().first == "DELETE")
+
+        // 账单用量 + 尝试日志下载来源
+        http.responder = { _, _ -> HttpResponse(200, emptyMap(),
+            "{\"total_minutes_used\":10,\"included_minutes\":2000}".toByteArray(), "") }
+        api.orgBillingActions("org1")
+        check("act api org billing actions",
+            last().second.endsWith("/orgs/org1/settings/billing/actions"))
+        http.responder = { _, _ -> HttpResponse(200, emptyMap(),
+            "{\"days_left_in_billing_cycle\":5}".toByteArray(), "") }
+        api.orgBillingSharedStorage("org1")
+        check("act api org billing storage",
+            last().second.endsWith("/orgs/org1/settings/billing/shared-storage"))
+        val attemptSource = api.downloadSource(DownloadRecord(
+            id = "x", kind = com.prism.githubclient.core.DownloadKind.RUN_LOGS,
+            owner = "o", repo = "r", refId = 9, aux1 = "2",
+            fileName = "logs.zip",
+        ))
+        check("act attempt logs source",
+            attemptSource.url.endsWith("/actions/runs/9/attempts/2/logs"))
+        val runSource = api.downloadSource(DownloadRecord(
+            id = "x", kind = com.prism.githubclient.core.DownloadKind.RUN_LOGS,
+            owner = "o", repo = "r", refId = 9, fileName = "logs.zip",
+        ))
+        check("act run logs source unchanged",
+            runSource.url.endsWith("/actions/runs/9/logs"))
     }
 
     println("RESULT passed=$passed failed=$failed")

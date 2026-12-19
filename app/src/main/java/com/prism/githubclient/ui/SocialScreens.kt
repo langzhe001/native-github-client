@@ -832,6 +832,9 @@ fun MainActivity.orgDetailView(org: String): View {
             inner.addView(ghostButton("组织 Secrets / Variables") {
                 push("组织 Secrets / Variables") { orgSecretsView(org) }
             })
+            inner.addView(ghostButton("组织 Actions（权限/缓存/Runner/用量）") {
+                push("组织 Actions") { orgActionsHubView(org) }
+            })
             inner.addView(ghostButton("封锁名单") {
                 push("封锁名单") { orgBlocksView(org) }
             })

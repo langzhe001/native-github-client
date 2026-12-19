@@ -69,6 +69,9 @@ fun MainActivity.actionsHomeView(repo: Repo): View {
     }
 
     col.addView(ghostButton("刷新") { loadAll() })
+    col.addView(ghostButton("Actions 长尾（权限细项/缓存/Runner/dispatch/新建工作流）") {
+        push("Actions 长尾") { actionsTailHubView(repo) }
+    })
     col.addView(sectionTitle(p, "工作流"))
     col.addView(workflowsHolder)
     col.addView(sectionTitle(p, "最近运行"))
@@ -94,6 +97,9 @@ private fun MainActivity.workflowRows(repo: Repo, items: List<Workflow>): View {
             addView(spacer(6))
             addView(ghostButton("手动触发") {
                 push("手动触发") { dispatchView(repo, wf) }
+            })
+            addView(ghostButton("详情 / 启用停用 / 该工作流运行 / 用量") {
+                push(wf.name.ifBlank { wf.path }) { workflowDetailView(repo, wf) }
             })
         })
     }
@@ -337,6 +343,9 @@ fun MainActivity.runDetailView(repo: Repo, run: WorkflowRun): View {
 
     col.addView(sectionTitle(p, "操作"))
     col.addView(ghostButton("刷新 jobs 与产物") { reload() })
+    col.addView(ghostButton("运行长尾（详情/尝试/批准/待审部署/强制取消/删日志/用量）") {
+        push("运行长尾") { runTailView(repo, run) }
+    })
     col.addView(buttonRow(
         ghostButton("取消运行") {
             confirm(
@@ -437,6 +446,9 @@ private fun MainActivity.jobRows(repo: Repo, items: List<Job>): View {
             addView(spacer(6))
             addView(ghostButton("查看日志") {
                 push("job 日志") { jobLogView(repo, job) }
+            })
+            addView(ghostButton("Job 详情 / 重跑") {
+                push("Job 详情") { jobDetailView(repo, job.id) }
             })
         })
     }
