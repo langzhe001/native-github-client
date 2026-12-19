@@ -860,6 +860,60 @@ fun main() {
     check("line of", com.prism.githubclient.core.CodeView.lineOf("a\nb\nc", 4) == 2)
 
 
+    // ---- 组织域纯逻辑（v0.16.0）----
+    run {
+        val orig = Json.parse("""{"name":"Old","description":"d","members_can_create_repositories":true,"default_repository_permission":"read"}""") as Json.Obj
+        val patch = com.prism.githubclient.core.OrgLogic.settingsPatch(orig,
+            com.prism.githubclient.core.OrgLogic.SettingsForm(name = " New ", description = "d",
+                membersCanCreateRepositories = false, defaultRepositoryPermission = "write"))
+        check("org settings diff only changed", patch.str("name") == "New" && patch["description"] == null &&
+            patch.bool("members_can_create_repositories") == false &&
+            patch.str("default_repository_permission") == "write" && patch.map.size == 3)
+        val none = com.prism.githubclient.core.OrgLogic.settingsPatch(orig,
+            com.prism.githubclient.core.OrgLogic.SettingsForm(name = "Old"))
+        check("org settings no change empty", none.map.isEmpty())
+        val clear = com.prism.githubclient.core.OrgLogic.settingsPatch(orig,
+            com.prism.githubclient.core.OrgLogic.SettingsForm(description = ""))
+        check("org settings clear field sent", clear.str("description") == "")
+        check("org settings bad permission reject", runCatching {
+            com.prism.githubclient.core.OrgLogic.settingsPatch(orig,
+                com.prism.githubclient.core.OrgLogic.SettingsForm(defaultRepositoryPermission = "owner"))
+        }.isFailure)
+    }
+    check("org repo name ok", com.prism.githubclient.core.OrgLogic.validateRepoName("my-repo_1.0") == null)
+    check("org repo name bad", com.prism.githubclient.core.OrgLogic.validateRepoName("a/b") != null &&
+        com.prism.githubclient.core.OrgLogic.validateRepoName("x.git") != null &&
+        com.prism.githubclient.core.OrgLogic.validateRepoName("  ") != null)
+    check("org username validate", com.prism.githubclient.core.OrgLogic.validateUsername("@octo-cat") == null &&
+        com.prism.githubclient.core.OrgLogic.validateUsername("-bad") != null &&
+        com.prism.githubclient.core.OrgLogic.validateUsername("a--b") != null)
+    check("org team name validate", com.prism.githubclient.core.OrgLogic.validateTeamName("Core Team") == null &&
+        com.prism.githubclient.core.OrgLogic.validateTeamName("") != null)
+    check("org parse repo ids", com.prism.githubclient.core.OrgLogic.parseRepoIds("1, 2\n2;3") == listOf(1L, 2L, 3L) &&
+        com.prism.githubclient.core.OrgLogic.parseRepoIds("").isEmpty())
+    check("org parse repo ids bad", runCatching {
+        com.prism.githubclient.core.OrgLogic.parseRepoIds("1,abc") }.isFailure &&
+        runCatching { com.prism.githubclient.core.OrgLogic.parseRepoIds("-5") }.isFailure)
+    check("org visibility validate", com.prism.githubclient.core.OrgLogic.validateVisibility("selected", listOf(1L)) == null &&
+        com.prism.githubclient.core.OrgLogic.validateVisibility("selected", emptyList()) != null &&
+        com.prism.githubclient.core.OrgLogic.validateVisibility("all", listOf(1L)) != null &&
+        com.prism.githubclient.core.OrgLogic.validateVisibility("bogus", emptyList()) != null)
+    check("org highest team permission", com.prism.githubclient.core.OrgLogic.highestTeamPermission(
+        Json.parse("""{"pull":true,"push":true,"admin":false}""") as Json.Obj) == "push" &&
+        com.prism.githubclient.core.OrgLogic.highestTeamPermission(null) == null)
+    check("org labels", com.prism.githubclient.core.OrgLogic.orgRoleLabel("admin").contains("管理员") &&
+        com.prism.githubclient.core.OrgLogic.visibilityLabel("selected").contains("选定") &&
+        com.prism.githubclient.core.OrgLogic.interactionLimitLabel("collaborators_only").contains("协作者"))
+    run {
+        val e = Json.parse("""{"action":"repo.create","actor":"alice","repo":"org/demo","@timestamp":1700000000000}""") as Json.Obj
+        check("org audit summary", com.prism.githubclient.core.OrgLogic.auditSummary(e) ==
+            "repo.create  ·  @alice  ·  org/demo")
+        check("org audit time", com.prism.githubclient.core.OrgLogic.auditTimeMs(e) == 1700000000000L)
+        val e2 = Json.parse("""{"action":"org.update_member","actor":"bob","user":"carol"}""") as Json.Obj
+        check("org audit summary user target", com.prism.githubclient.core.OrgLogic.auditSummary(e2)
+            .endsWith("@carol"))
+    }
+
     println("RESULT passed=$passed failed=$failed")
     if (failed > 0) kotlin.system.exitProcess(1)
 }
