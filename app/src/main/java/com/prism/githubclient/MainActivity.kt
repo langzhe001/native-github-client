@@ -262,11 +262,19 @@ class MainActivity : Activity() {
                     }
                 }
             }
-            val iconBox = android.widget.FrameLayout(this)
+            // 图标盒定宽居中：竖直 LinearLayout 默认子宽 MATCH_PARENT，
+            // 不显式定宽会让图标文本靠左、选中胶囊显偏（v0.9.1 修）
+            val iconBox = android.widget.FrameLayout(this).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(40), dp(22)).apply {
+                    gravity = Gravity.CENTER_HORIZONTAL
+                }
+            }
             iconBox.addView(ImageView(this).apply {
                 setImageResource(icon)
                 setColorFilter(if (selected) p.text else p.textFaint)
-                layoutParams = android.widget.FrameLayout.LayoutParams(dp(22), dp(22))
+                layoutParams = android.widget.FrameLayout.LayoutParams(
+                    dp(22), dp(22), Gravity.CENTER,
+                )
             })
             if (idx == 2 && unreadCount > 0) {
                 iconBox.addView(textView(
@@ -278,12 +286,17 @@ class MainActivity : Activity() {
                     layoutParams = android.widget.FrameLayout.LayoutParams(
                         android.widget.FrameLayout.LayoutParams.WRAP_CONTENT, dp(16),
                         Gravity.TOP or Gravity.END,
-                    ).apply { leftMargin = dp(13) }
+                    )
                 })
             }
             cell.addView(iconBox)
             cell.addView(textView(label, 11f, if (selected) p.text else p.textFaint,
-                bold = selected))
+                bold = selected, gravity = Gravity.CENTER).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { gravity = Gravity.CENTER_HORIZONTAL }
+            })
             bar.addView(cell)
         }
         wrap.addView(bar)
@@ -704,10 +717,10 @@ class MainActivity : Activity() {
             })
             // 指标小卡行
             val metrics = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            fun metric(value: String, label: String, onClick: (() -> Unit)? = null): View =
+            fun metric(value: String, label: String, last: Boolean = false, onClick: (() -> Unit)? = null): View =
                 card(p).apply {
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                        .apply { rightMargin = dp(8) }
+                        .apply { if (!last) rightMargin = dp(8) }
                     setPadding(dp(13), dp(11), dp(13), dp(10))
                     addView(textView(value, 20f, p.text, bold = true, serif = true))
                     addView(textView(label, 12f, p.textFaint))
@@ -717,7 +730,7 @@ class MainActivity : Activity() {
             metrics.addView(metric("$unread", "未读通知") {
                 tab = 2; navStack.clear(); push(tabTitle(tab)) { tabView(tab) }
             })
-            metrics.addView(metric("${page.items.count { it.private }}", "私有仓库"))
+            metrics.addView(metric("${page.items.count { it.private }}", "私有仓库", last = true))
             inner.addView(metrics)
             // 快捷入口宫格
             inner.addView(groupLabel(p, "快捷入口"))
@@ -732,7 +745,9 @@ class MainActivity : Activity() {
                         gravity = Gravity.CENTER
                         background = rounded(p.surface, 14, p.border)
                         elevation = 0f
-                        layoutParams = LinearLayout.LayoutParams(dp(50), dp(50))
+                        layoutParams = LinearLayout.LayoutParams(dp(50), dp(50)).apply {
+                            gravity = Gravity.CENTER_HORIZONTAL
+                        }
                         addView(ImageView(this@MainActivity).apply {
                             setImageResource(icon)
                             setColorFilter(p.textDim)
@@ -740,7 +755,14 @@ class MainActivity : Activity() {
                         })
                     })
                     addView(spacer(6))
-                    addView(textView(label, 12f, p.textDim))
+                    // 竖直 LinearLayout 默认子宽 MATCH_PARENT，须显式 WRAP+居中，
+                    // 否则文本靠左、与图标不同轴（v0.9.1 修）
+                    addView(textView(label, 12f, p.textDim, gravity = Gravity.CENTER).apply {
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.WRAP_CONTENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT,
+                        ).apply { gravity = Gravity.CENTER_HORIZONTAL }
+                    })
                     setOnClickListener { action() }
                 }
             quick.addView(quickItem(R.drawable.ic_book, "新建仓库") { push("新建仓库") { createRepoView() } })

@@ -573,8 +573,9 @@ private fun MainActivity.buttonRow(a: Button, b: Button): View =
             ).apply { bottomMargin = dp(10) }
             addView(btn)
         }
-        // 两按钮间留缝：给第二个加左外边距
-        (b.layoutParams as LinearLayout.LayoutParams).leftMargin = dp(8)
+        // 两按钮等宽：缝隙两侧各半，避免权重均分后宽度不等
+        (a.layoutParams as LinearLayout.LayoutParams).rightMargin = dp(4)
+        (b.layoutParams as LinearLayout.LayoutParams).leftMargin = dp(4)
     }
 
 private fun MainActivity.stateColor(status: String, conclusion: String?): Int =
