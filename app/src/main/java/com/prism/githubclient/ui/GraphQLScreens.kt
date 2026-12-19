@@ -24,8 +24,8 @@ class ContributionHeatmapView(
     private val calendar: ContributionCalendar,
     private val palette: Palette,
 ) : View(context) {
-    private val cell = dp(11)
-    private val gap = dp(3)
+    private val cell = context.dp(11)
+    private val gap = context.dp(3)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
 
     private fun levelColor(level: Int): Int = when {
@@ -54,7 +54,7 @@ class ContributionHeatmapView(
                 val y = di * (cell + gap)
                 rect.set(x.toFloat(), y.toFloat(), (x + cell).toFloat(), (y + cell).toFloat())
                 paint.color = levelColor(ContributionParse.level(day.count))
-                canvas.drawRoundRect(rect, dp(2).toFloat(), dp(2).toFloat(), paint)
+                canvas.drawRoundRect(rect, context.dp(2).toFloat(), context.dp(2).toFloat(), paint)
             }
         }
     }
