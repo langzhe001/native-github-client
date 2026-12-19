@@ -14,6 +14,8 @@ import com.prism.githubclient.api.CommitDetail
 import com.prism.githubclient.api.CommitFile
 import com.prism.githubclient.api.Repo
 import com.prism.githubclient.api.addCommitComment
+import com.prism.githubclient.api.deleteCommitComment
+import com.prism.githubclient.api.updateCommitComment
 import com.prism.githubclient.api.automatedSecurityFixes
 import com.prism.githubclient.api.branches
 import com.prism.githubclient.api.codeScanningAlerts
@@ -354,6 +356,7 @@ fun MainActivity.commitDetailView(repo: Repo, sha: String): View {
     }
 
     // 评论
+    val status = textView("", 14f, p.textDim)
     col.addView(sectionTitle(p, "评论"))
     val commentsHolder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     col.addView(commentsHolder)
@@ -367,13 +370,42 @@ fun MainActivity.commitDetailView(repo: Repo, sha: String): View {
                 inner.addView(card(p).apply {
                     addView(textView("@${cm.author} · ${fmtBrowseDate(cm.createdAt)}", 14f, p.text, bold = true))
                     if (!cm.body.isNullOrBlank()) addView(markdownView(cm.body))
+                    addView(spacer(6))
+                    addView(ghostButton("编辑评论") {
+                        val edit = input(p, "评论内容", cm.body ?: "", minLines = 3)
+                        AlertDialog.Builder(this@commitDetailView)
+                            .setTitle("编辑提交评论")
+                            .setMessage("只能编辑自己的评论，服务端会校验作者。")
+                            .setView(edit)
+                            .setNegativeButton("取消", null)
+                            .setPositiveButton("保存") { _, _ ->
+                                val body = edit.text.toString().trim()
+                                if (body.isEmpty()) return@setPositiveButton
+                                runBg(status, "正在保存评论…", {
+                                    api.updateCommitComment(repo.owner, repo.name, cm.id, body)
+                                    "评论已更新"
+                                }) { loadComments() }
+                            }
+                            .show()
+                    })
+                    addView(dangerButton(p, "删除评论") {
+                        confirm(
+                            "删除提交评论",
+                            "删除 @${cm.author} 的这条提交评论？此操作不可撤销（只能删自己的，服务端校验）。",
+                            "删除",
+                        ) {
+                            runBg(status, "正在删除评论…", {
+                                api.deleteCommitComment(repo.owner, repo.name, cm.id)
+                                "评论已删除"
+                            }) { loadComments() }
+                        }
+                    })
                 })
             }
             inner
         }
     }
     loadComments()
-    val status = textView("", 14f, p.textDim)
     val input = input(p, "写评论…", minLines = 2)
     col.addView(spacer(8))
     col.addView(input)
@@ -494,6 +526,14 @@ fun MainActivity.repoSocialView(repo: Repo): View {
 fun MainActivity.repoInsightsView(repo: Repo): View {
     val (scroll, col) = scrollColumn(p)
     val status = textView("", 14f, p.textDim)
+
+    col.addView(sectionTitle(p, "流量与仓库统计"))
+    col.addView(ghostButton("views/clones/热门/提交活动/代码频率/打卡图") {
+        push("流量与统计") { trafficStatsView(repo) }
+    })
+    col.addView(ghostButton("Check Runs 与部署记录") {
+        push("Check 与部署") { checksDeploymentsView(repo) }
+    })
 
     // 语言占比
     col.addView(sectionTitle(p, "语言占比"))
@@ -682,6 +722,10 @@ fun MainActivity.repoSecurityView(repo: Repo): View {
                 inner.addView(card(p).apply {
                     addView(textView(title, 15f, p.text, bold = true))
                     addView(textView(sub, 13f, p.textDim))
+                    addView(spacer(6))
+                    addView(ghostButton("处置此告警（关闭/重开）") {
+                        push("告警处置") { alertDisposeView(repo, kind, a) { loadAlerts() } }
+                    })
                 })
             }
             inner
@@ -730,9 +774,26 @@ fun MainActivity.repoSecurityView(repo: Repo): View {
         inner
     }
 
-    // 规则集（列表 + 详情 + 删除；新建/编辑 JSON 复杂，不做）
+    // 私密漏洞报告 / 安全公告 / Dependabot 配置
+    col.addView(sectionTitle(p, "更多安全设置"))
+    col.addView(ghostButton("私密漏洞报告开关") {
+        push("私密漏洞报告") { privateVulnView(repo) }
+    })
+    col.addView(ghostButton("安全公告列表") {
+        push("安全公告") { securityAdvisoriesView(repo) }
+    })
+    col.addView(ghostButton("Dependabot 配置（.github/dependabot.yml）") {
+        push("Dependabot 配置") { dependabotConfigView(repo) }
+    })
+
+    // 规则集（列表 + 详情 + 新建/编辑 + 删除）
     col.addView(sectionTitle(p, "规则集"))
-    col.addView(textView("只支持查看与删除；新建/编辑规则集请到网页端。", 13f, p.textDim))
+    col.addView(ghostButton("新建规则集") {
+        push("新建规则集") { rulesetEditView(repo, null) }
+    })
+    col.addView(ghostButton("查询分支生效规则") {
+        push("分支生效规则") { branchRulesView(repo) }
+    })
     val rulesHolder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     col.addView(rulesHolder)
     fun loadRules() {
@@ -752,6 +813,9 @@ fun MainActivity.repoSecurityView(repo: Repo): View {
                     addView(spacer(6))
                     addView(ghostButton("查看详情") {
                         push(r.str("name") ?: "规则集") { rulesetDetailView(repo, id) }
+                    })
+                    addView(ghostButton("编辑规则集") {
+                        push("编辑规则集") { rulesetEditView(repo, id) }
                     })
                     addView(dangerButton(p, "删除规则集") {
                         confirm(

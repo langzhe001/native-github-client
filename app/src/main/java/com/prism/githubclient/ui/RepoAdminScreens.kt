@@ -39,6 +39,8 @@ import com.prism.githubclient.api.environments
 import com.prism.githubclient.api.invitations
 import com.prism.githubclient.api.pagesBuilds
 import com.prism.githubclient.api.pagesInfo
+import com.prism.githubclient.api.latestPagesBuild
+import com.prism.githubclient.api.requestPagesBuild
 import com.prism.githubclient.api.pingWebhook
 import com.prism.githubclient.api.putEnvSecret
 import com.prism.githubclient.api.removeCollaborator
@@ -74,6 +76,9 @@ fun MainActivity.repoAdminView(repo: Repo): View {
         Triple("Webhook", "事件推送地址、secret、ping 测试", { push("Webhook") { webhooksView(repo) } }),
         Triple("Deploy Keys", "给服务器/CI 用的仓库级 SSH 公钥", { push("Deploy Keys") { deployKeysView(repo) } }),
         Triple("环境", "部署环境与环境级 Secrets/Variables", { push("环境") { environmentsView(repo) } }),
+        Triple("Autolinks", "前缀自动外链，如 TICKET-123", { push("Autolinks") { autolinksView(repo) } }),
+        Triple("仓库团队", "有权访问本仓库的组织团队与权限", { push("仓库团队") { repoTeamsView(repo) } }),
+        Triple("Fork 同步与服务端合并", "同步上游分支、服务端合并分支", { push("同步与合并") { mergeToolsView(repo) } }),
     )
     for ((title, desc, action) in entries) {
         col.addView(card(p).apply {
@@ -647,7 +652,12 @@ private fun MainActivity.pagesView(repo: Repo): View {
                 buildsError = e.message
                 emptyList()
             }
-            buildPagesForm(repo, info, builds, buildsError, status) { load() }
+            val latestBuild = if (info == null) null else try {
+                api.latestPagesBuild(repo.owner, repo.name)
+            } catch (e: Exception) {
+                null
+            }
+            buildPagesForm(repo, info, builds, buildsError, latestBuild, status) { load() }
         }
     }
     load()
@@ -656,6 +666,7 @@ private fun MainActivity.pagesView(repo: Repo): View {
 
 private fun MainActivity.buildPagesForm(
     repo: Repo, info: Json.Obj?, builds: List<Json.Obj>, buildsError: String?,
+    latestBuild: Json.Obj?,
     status: TextView, onReload: () -> Unit,
 ): View {
     val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -747,6 +758,30 @@ private fun MainActivity.buildPagesForm(
                     "已停用 Pages"
                 }) { onReload() }
             }
+        })
+    }
+
+    if (info != null) {
+        col.addView(sectionTitle(p, "请求构建"))
+        col.addView(card(p).apply {
+            addView(textView(
+                if (latestBuild == null) "最近构建：无记录"
+                else "最近构建：${latestBuild.str("status") ?: "未知"} · " +
+                    fmtAdminTime(latestBuild.str("created_at")) +
+                    (latestBuild.str("commit")?.let { " · 提交 ${it.take(12)}" } ?: ""),
+                14f, p.text,
+            ))
+            latestBuild?.obj("error")?.str("message")?.takeIf { it.isNotBlank() }?.let {
+                addView(textView(it, 13f, p.danger))
+            }
+            addView(spacer(8))
+            addView(primaryButton("请求一次构建") {
+                runBg(status, "正在请求 Pages 构建…", work = {
+                    val build = api.requestPagesBuild(repo.owner, repo.name)
+                    "已请求构建（状态 ${build.str("status") ?: "queued"}），稍后刷新看结果"
+                }) { onReload() }
+            })
+            addView(ghostButton("刷新构建状态") { onReload() })
         })
     }
 
@@ -949,6 +984,13 @@ private fun MainActivity.webhookRow(
         }
     }))
     addView(row)
+    addView(spacer(8))
+    addView(adminSmallButton("投递记录 / 重投") {
+        push("投递记录") { webhookDeliveriesView(repo, item) }
+    }.apply {
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+    })
 }
 
 // ---- Deploy Keys ----
@@ -1130,8 +1172,8 @@ private fun MainActivity.environmentsView(repo: Repo): View {
         addView(fieldLabel(p, "防自审（触发部署的人不能批准自己的部署）"))
         addView(preventBtn)
         addView(textView(
-            "本屏只提交等待时间与防自审两项（留空/不修改即不传该项）；" +
-                "评审人名单与部署分支策略不在本屏编辑范围，保存不会提交这两项。",
+            "本表单只提交等待时间与防自审两项（留空/不修改即不传该项）；" +
+                "评审人名单与部署分支策略在每个环境的「评审人/分支策略」页编辑。",
             13f, p.textDim,
         ))
         addView(spacer(8))
@@ -1196,6 +1238,13 @@ private fun MainActivity.environmentRow(
         layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
     })
     addView(row)
+    addView(spacer(8))
+    addView(adminSmallButton("评审人 / 部署分支策略") {
+        push("环境保护 ${item.name}") { environmentProtectionView(repo, item.name) }
+    }.apply {
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+    })
     setOnClickListener {
         push("环境 ${item.name}") { envSecretsView(repo, item.name) }
     }

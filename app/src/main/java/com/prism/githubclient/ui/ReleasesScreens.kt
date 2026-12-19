@@ -20,6 +20,10 @@ import com.prism.githubclient.api.generateReleaseNotes
 import com.prism.githubclient.api.listTags
 import com.prism.githubclient.api.updateRelease
 import com.prism.githubclient.api.uploadReleaseAsset
+import com.prism.githubclient.api.releaseById
+import com.prism.githubclient.api.renameReleaseAsset
+import com.prism.githubclient.core.RepoTailLogic
+import android.app.AlertDialog
 
 /**
  * Releases 管理 UI（第二批）：列表+标签 / 新建编辑表单 / 详情+附件。
@@ -294,28 +298,35 @@ fun MainActivity.releaseEditView(repo: Repo, existing: Release?): View {
     return scroll
 }
 
-/** Release 详情：Markdown 正文 + 附件下载/删除/上传 + 编辑入口。 */
+/** Release 详情：Markdown 正文 + 附件下载/改名/删除/上传 + 编辑入口 + 按 ID 单取刷新。 */
 fun MainActivity.releaseDetailView(repo: Repo, release: Release): View {
     val (scroll, col) = scrollColumn(p)
-    col.addView(textView(
-        release.name?.takeIf { it.isNotBlank() } ?: release.tag, 20f, p.text, bold = true,
-    ))
-    val marks = listOfNotNull(
-        release.tag,
-        if (release.draft) "草稿" else null,
-        if (release.prerelease) "预发布" else null,
-        relativeTime(release.publishedAt, withTime = true).takeIf { it.isNotBlank() },
-    ).joinToString("  ·  ")
-    col.addView(textView(marks, 13f, p.textDim))
-    col.addView(spacer(8))
-    if (!release.body.isNullOrBlank()) {
-        col.addView(markdownView(release.body))
-    } else {
-        col.addView(textView("（无发布说明）", 14f, p.textDim))
+    var current = release
+    val headerHolder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    fun renderHeader() {
+        headerHolder.removeAllViews()
+        headerHolder.addView(textView(
+            current.name?.takeIf { it.isNotBlank() } ?: current.tag, 20f, p.text, bold = true,
+        ))
+        val marks = listOfNotNull(
+            current.tag,
+            if (current.draft) "草稿" else null,
+            if (current.prerelease) "预发布" else null,
+            relativeTime(current.publishedAt, withTime = true).takeIf { it.isNotBlank() },
+        ).joinToString("  ·  ")
+        headerHolder.addView(textView(marks, 13f, p.textDim))
+        headerHolder.addView(spacer(8))
+        if (!current.body.isNullOrBlank()) {
+            headerHolder.addView(markdownView(current.body!!))
+        } else {
+            headerHolder.addView(textView("（无发布说明）", 14f, p.textDim))
+        }
     }
+    renderHeader()
+    col.addView(headerHolder)
     col.addView(spacer(8))
     col.addView(ghostButton("编辑 Release") {
-        push("编辑 Release") { releaseEditView(repo, release) }
+        push("编辑 Release") { releaseEditView(repo, current) }
     })
 
     col.addView(sectionTitle(p, "附件"))
@@ -352,6 +363,42 @@ fun MainActivity.releaseDetailView(repo: Repo, release: Release): View {
                         0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f,
                     ).apply { rightMargin = dp(8); bottomMargin = 0 }
                 })
+                row.addView(ghostButton("改名") {
+                    val edit = input(p, "新附件名", asset.name, mono = true)
+                    AlertDialog.Builder(this@releaseDetailView)
+                        .setTitle("附件改名")
+                        .setMessage("把附件「${asset.name}」改名为（下载链接随之变化）：")
+                        .setView(edit)
+                        .setNegativeButton("取消", null)
+                        .setPositiveButton("改名") { _, _ ->
+                            val newName = edit.text.toString().trim()
+                            RepoTailLogic.validateAssetName(newName)?.let {
+                                status.text = it
+                                return@setPositiveButton
+                            }
+                            if (newName == asset.name) return@setPositiveButton
+                            status.text = "正在改名…"
+                            Thread {
+                                try {
+                                    val renamed = api.renameReleaseAsset(
+                                        repo.owner, repo.name, asset.id, newName)
+                                    runOnUiThread {
+                                        val idx = assets.indexOfFirst { it.id == asset.id }
+                                        if (idx >= 0) assets[idx] = renamed
+                                        status.text = "已改名为 ${renamed.name}"
+                                        renderAssets()
+                                    }
+                                } catch (e: Exception) {
+                                    runOnUiThread { status.text = "改名失败：${e.message}" }
+                                }
+                            }.start()
+                        }
+                        .show()
+                }.apply {
+                    layoutParams = LinearLayout.LayoutParams(
+                        0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f,
+                    ).apply { rightMargin = dp(8); bottomMargin = 0 }
+                })
                 row.addView(ghostButton("删除") {
                     confirm(
                         "删除附件",
@@ -382,6 +429,25 @@ fun MainActivity.releaseDetailView(repo: Repo, release: Release): View {
         }
     }
     renderAssets()
+
+    col.addView(ghostButton("刷新详情（按 ID 单取）") {
+        status.text = "正在刷新 Release #${current.id}…"
+        Thread {
+            try {
+                val fresh = api.releaseById(repo.owner, repo.name, current.id)
+                runOnUiThread {
+                    current = fresh
+                    renderHeader()
+                    assets.clear()
+                    assets.addAll(fresh.assets)
+                    renderAssets()
+                    status.text = "已刷新到最新详情（附件 ${fresh.assets.size} 个）"
+                }
+            } catch (e: Exception) {
+                runOnUiThread { status.text = "刷新失败：${e.message}" }
+            }
+        }.start()
+    })
 
     val uploadStatusCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     col.addView(spacer(8))
