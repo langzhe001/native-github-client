@@ -48,6 +48,7 @@ import com.prism.githubclient.api.setTeamMembership
 import com.prism.githubclient.api.setTeamRepoPermission
 import com.prism.githubclient.api.teamDetail
 import com.prism.githubclient.api.teamMembers
+import com.prism.githubclient.api.teamRepoPermission
 import com.prism.githubclient.api.teamMembershipOf
 import com.prism.githubclient.api.teamRepos
 import com.prism.githubclient.api.unblockOrgUser
@@ -829,4 +830,424 @@ private fun MainActivity.loadTeamRepos(
         }
         inner
     }
+}
+
+// ---------------------------------------------------------------- 组织级 Secrets / Variables
+
+/**
+ * 组织级 Secrets/Variables。明文纪律同仓库级：Secret 值只在密码框与 CharArray 中，
+ * 保存即清框、请求结束清零；本屏禁截屏。visibility selected 时填可见仓 ID，
+ * 也可进每项的「可见仓」页逐个增删/整表替换。需组织管理员权限。
+ */
+fun MainActivity.orgSecretsView(org: String): View {
+    window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    val (scroll, col) = scrollColumn(p)
+    col.addView(orgNote(
+        "组织级 Secrets 经 sealed box 加密上传、不可读回，本应用不保存明文；Variables 明文可见，不要放密钥。" +
+            "visibility：all 全部仓库 / private 仅私有仓 / selected 选定仓库。需要组织管理员权限，本屏已禁止截屏。",
+    ))
+
+    // ---- Secrets ----
+    col.addView(sectionTitle(p, "组织 Secrets"))
+    val secretsHolder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    col.addView(secretsHolder)
+    val secretStatus = textView("", 14f, p.textDim)
+    fun loadSecrets() {
+        secretsHolder.removeAllViews()
+        async(secretsHolder) {
+            val items = api.listOrgSecrets(org)
+            val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            if (items.isEmpty()) inner.addView(textView("暂无组织 Secret（或无管理员权限）", 15f, p.textDim))
+            for (item in items) {
+                inner.addView(card(p).apply {
+                    addView(textView(item.name, 16f, p.text, bold = true))
+                    addView(textView(
+                        "可见性：${OrgLogic.visibilityLabel(item.visibility)}" +
+                            (item.updatedAt?.let { "  ·  更新 ${relativeTime(it)}" } ?: ""),
+                        13.5f, p.textDim,
+                    ))
+                    addView(spacer(6))
+                    if (item.visibility == "selected") {
+                        addView(ghostButton("可见仓管理") {
+                            push("${item.name} 可见仓") {
+                                orgSelectedReposView(org, item.name, isSecret = true)
+                            }
+                        })
+                    }
+                    addView(dangerButton(p, "删除 Secret") {
+                        confirm("删除组织 Secret", "确定删除 ${item.name}？使用它的工作流将拿不到该值。", "删除") {
+                            runBg(secretStatus, "删除中…", {
+                                api.deleteOrgSecret(org, item.name)
+                                "已删除 ${item.name}"
+                            }) { loadSecrets() }
+                        }
+                    })
+                })
+            }
+            inner
+        }
+    }
+    loadSecrets()
+
+    val secretNameIn = input(p, "名称，如 API_TOKEN", mono = true)
+    val secretValueIn = input(p, "值（加密上传，不可读回）", password = true)
+    val secretIdsIn = input(p, "可见仓 ID（selected 时填，逗号分隔）", mono = true)
+    val (secretVisBtn, secretVisValue) = orgCycle(
+        "可见性",
+        OrgLogic.secretVisibilities.map { it to OrgLogic.visibilityLabel(it) },
+        "private",
+    )
+    val secretSaveBtn = primaryButton("加密保存 Secret") {}
+    secretSaveBtn.setOnClickListener {
+        val name = secretNameIn.text.toString().trim()
+        SecretNames.validate(name)?.let { secretStatus.text = it; return@setOnClickListener }
+        val ids = try {
+            OrgLogic.parseRepoIds(secretIdsIn.text.toString())
+        } catch (e: IllegalArgumentException) {
+            secretStatus.text = e.message
+            return@setOnClickListener
+        }
+        OrgLogic.validateVisibility(secretVisValue(), ids)?.let {
+            secretStatus.text = it
+            return@setOnClickListener
+        }
+        val chars = CharArray(secretValueIn.text.length).also {
+            secretValueIn.text.getChars(0, it.size, it, 0)
+        }
+        if (chars.isEmpty()) {
+            secretStatus.text = "值不能为空"
+            return@setOnClickListener
+        }
+        secretValueIn.setText("")
+        secretSaveBtn.isEnabled = false
+        secretStatus.text = "正在加密并保存…"
+        Thread {
+            try {
+                api.putOrgSecret(org, name, chars, secretVisValue(), ids)
+                runOnUiThread {
+                    secretStatus.text = "已保存 $name（加密上传，明文未落盘）"
+                    loadSecrets()
+                }
+            } catch (e: Exception) {
+                runOnUiThread { secretStatus.text = "失败：${e.message}" }
+            } finally {
+                chars.fill('\u0000')
+                runOnUiThread { secretSaveBtn.isEnabled = true }
+            }
+        }.start()
+    }
+    col.addView(card(p).apply {
+        addView(textView("新增 / 更新 Secret", 16f, p.text, bold = true))
+        addView(fieldLabel(p, "名称"))
+        addView(secretNameIn)
+        addView(fieldLabel(p, "值"))
+        addView(secretValueIn)
+        addView(spacer(8))
+        addView(secretVisBtn)
+        addView(fieldLabel(p, "可见仓 ID"))
+        addView(secretIdsIn)
+        addView(spacer(10))
+        addView(secretSaveBtn)
+        addView(secretStatus)
+    })
+
+    // ---- Variables ----
+    col.addView(sectionTitle(p, "组织 Variables（非保密）"))
+    val varsHolder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    col.addView(varsHolder)
+    val varStatus = textView("", 14f, p.textDim)
+    val varNameIn = input(p, "名称，如 DEPLOY_ENV", mono = true)
+    val varValueIn = input(p, "值（明文可见）")
+    val varIdsIn = input(p, "可见仓 ID（selected 时填，逗号分隔）", mono = true)
+    val (varVisBtn, varVisValue) = orgCycle(
+        "可见性",
+        OrgLogic.secretVisibilities.map { it to OrgLogic.visibilityLabel(it) },
+        "all",
+    )
+    fun loadVars() {
+        varsHolder.removeAllViews()
+        async(varsHolder) {
+            val items = api.listOrgVariables(org)
+            val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            if (items.isEmpty()) inner.addView(textView("暂无组织 Variable（或无管理员权限）", 15f, p.textDim))
+            for (item in items) {
+                inner.addView(card(p).apply {
+                    addView(textView(item.name, 16f, p.text, bold = true))
+                    addView(textView(
+                        "${item.value}  ·  ${OrgLogic.visibilityLabel(item.visibility)}",
+                        13.5f, p.textDim,
+                    ))
+                    addView(spacer(6))
+                    addView(ghostButton("填入下方表单编辑") {
+                        varNameIn.setText(item.name)
+                        varValueIn.setText(item.value)
+                    })
+                    if (item.visibility == "selected") {
+                        addView(ghostButton("可见仓管理") {
+                            push("${item.name} 可见仓") {
+                                orgSelectedReposView(org, item.name, isSecret = false)
+                            }
+                        })
+                    }
+                    addView(dangerButton(p, "删除 Variable") {
+                        confirm("删除组织 Variable", "确定删除 ${item.name}？", "删除") {
+                            runBg(varStatus, "删除中…", {
+                                api.deleteOrgVariable(org, item.name)
+                                "已删除 ${item.name}"
+                            }) { loadVars() }
+                        }
+                    })
+                })
+            }
+            inner
+        }
+    }
+    loadVars()
+    col.addView(card(p).apply {
+        addView(textView("新增 / 更新 Variable", 16f, p.text, bold = true))
+        addView(fieldLabel(p, "名称"))
+        addView(varNameIn)
+        addView(fieldLabel(p, "值（非保密）"))
+        addView(varValueIn)
+        addView(spacer(8))
+        addView(varVisBtn)
+        addView(fieldLabel(p, "可见仓 ID"))
+        addView(varIdsIn)
+        addView(spacer(10))
+        addView(primaryButton("保存 Variable") {
+            val name = varNameIn.text.toString().trim()
+            SecretNames.validate(name)?.let { varStatus.text = it; return@primaryButton }
+            val ids = try {
+                OrgLogic.parseRepoIds(varIdsIn.text.toString())
+            } catch (e: IllegalArgumentException) {
+                varStatus.text = e.message
+                return@primaryButton
+            }
+            OrgLogic.validateVisibility(varVisValue(), ids)?.let {
+                varStatus.text = it
+                return@primaryButton
+            }
+            val value = varValueIn.text.toString()
+            runBg(varStatus, "保存中…", {
+                try {
+                    api.updateOrgVariable(org, name, value, varVisValue(), ids)
+                    "已更新 $name"
+                } catch (e: ApiException) {
+                    if (e.status == 404) {
+                        api.createOrgVariable(org, name, value, varVisValue(), ids)
+                        "已新建 $name"
+                    } else throw e
+                }
+            }) { loadVars() }
+        })
+        addView(varStatus)
+    })
+    return scroll
+}
+
+/** selected 可见仓管理：当前列表逐个移除 + 按 ID 追加 + 整表替换 + 组织仓 ID 参考。 */
+fun MainActivity.orgSelectedReposView(org: String, name: String, isSecret: Boolean): View {
+    val (scroll, col) = scrollColumn(p)
+    val status = textView("", 14f, p.textDim)
+    val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    col.addView(orgNote(
+        (if (isSecret) "Secret " else "Variable ") +
+            "$name 的可见仓。追加/移除/整表替换均需组织管理员权限。",
+    ))
+    val idIn = input(p, "仓库 ID（数字）", mono = true)
+    col.addView(fieldLabel(p, "追加可见仓 ID"))
+    col.addView(idIn)
+    col.addView(primaryButton("追加") {
+        val id = idIn.text.toString().trim().toLongOrNull()
+        if (id == null || id <= 0) {
+            status.text = "仓库 ID 须为正整数"
+            return@primaryButton
+        }
+        runBg(status, "处理中…", {
+            if (isSecret) api.addOrgSecretRepo(org, name, id) else api.addOrgVariableRepo(org, name, id)
+            "已追加仓库 $id"
+        }) { loadSelectedRepos(holder, org, name, isSecret, status) }
+    })
+    val idsIn = input(p, "整表 ID 列表（逗号分隔，替换现有）", mono = true, minLines = 2)
+    col.addView(fieldLabel(p, "整表替换"))
+    col.addView(idsIn)
+    col.addView(ghostButton("整表替换可见仓") {
+        val ids = try {
+            OrgLogic.parseRepoIds(idsIn.text.toString())
+        } catch (e: IllegalArgumentException) {
+            status.text = e.message
+            return@ghostButton
+        }
+        if (ids.isEmpty()) {
+            status.text = "整表不能为空"
+            return@ghostButton
+        }
+        confirm("整表替换", "确定把 $name 的可见仓整表替换为 ${ids.size} 个仓库？", "替换") {
+            runBg(status, "处理中…", {
+                if (isSecret) api.setOrgSecretRepos(org, name, ids)
+                else api.setOrgVariableRepos(org, name, ids)
+                "已整表替换为 ${ids.size} 个仓库"
+            }) { loadSelectedRepos(holder, org, name, isSecret, status) }
+        }
+    })
+    col.addView(status)
+    col.addView(sectionTitle(p, "当前可见仓"))
+    col.addView(holder)
+    loadSelectedRepos(holder, org, name, isSecret, status)
+
+    col.addView(sectionTitle(p, "组织仓库 ID 参考"))
+    val refHolder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    col.addView(refHolder)
+    async(refHolder) {
+        val repos = api.orgRepos(org)
+        val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        if (repos.isEmpty()) inner.addView(textView("暂无组织仓库", 15f, p.textDim))
+        for (repo in repos) {
+            inner.addView(card(p).apply {
+                addView(textView(repo.fullName, 15f, p.text, bold = true))
+                addView(textView("ID ${repo.id}", 13f, p.textDim, mono = true))
+            })
+        }
+        inner
+    }
+    return scroll
+}
+
+private fun MainActivity.loadSelectedRepos(
+    holder: LinearLayout,
+    org: String,
+    name: String,
+    isSecret: Boolean,
+    status: android.widget.TextView,
+) {
+    holder.removeAllViews()
+    async(holder) {
+        val repos = if (isSecret) api.orgSecretRepos(org, name) else api.orgVariableRepos(org, name)
+        val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        if (repos.isEmpty()) inner.addView(textView("可见仓为空", 15f, p.textDim))
+        for (repo in repos) {
+            inner.addView(card(p).apply {
+                addView(textView(repo.fullName, 16f, p.text, bold = true))
+                addView(textView("ID ${repo.id}", 13f, p.textDim, mono = true))
+                addView(spacer(6))
+                addView(dangerButton(p, "移除可见仓") {
+                    confirm("移除可见仓", "确定把 ${repo.fullName} 移出 $name 的可见仓？", "移除") {
+                        runBg(status, "处理中…", {
+                            if (isSecret) api.removeOrgSecretRepo(org, name, repo.id)
+                            else api.removeOrgVariableRepo(org, name, repo.id)
+                            "已移除 ${repo.fullName}"
+                        }) { loadSelectedRepos(holder, org, name, isSecret, status) }
+                    }
+                })
+            })
+        }
+        inner
+    }
+}
+
+// ---------------------------------------------------------------- 审计日志（只读）
+
+/** 组织审计日志只读：有管理员权限才显示条目，无权限/未开启如实标注。 */
+fun MainActivity.orgAuditLogView(org: String): View {
+    val (scroll, col) = scrollColumn(p)
+    val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    col.addView(orgNote("只读。需要组织管理员权限；无权限或组织未开启审计日志时此处如实标注，不显示任何条目。"))
+    val phraseIn = input(p, "搜索语法（可空，如 action:repo.create）", mono = true)
+    col.addView(fieldLabel(p, "过滤 phrase"))
+    col.addView(phraseIn)
+    fun load() {
+        holder.removeAllViews()
+        async(holder) {
+            val entries = try {
+                api.orgAuditLog(org, phraseIn.text.toString())
+            } catch (e: ApiException) {
+                if (e.status == 403 || e.status == 404) {
+                    return@async card(p).apply {
+                        background = rounded(p.amberSoft, Palette.R_CARD)
+                        addView(textView(
+                            "无权限查看审计日志，或该组织未开启审计日志（HTTP ${e.status}）。" +
+                                "需要组织管理员权限；免费组织审计保留期与可用范围以 GitHub 套餐为准。",
+                            14.5f, p.text,
+                        ))
+                    }
+                }
+                throw e
+            }
+            val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            if (entries.isEmpty()) inner.addView(textView("暂无审计条目", 15f, p.textDim))
+            for (entry in entries) {
+                inner.addView(card(p).apply {
+                    addView(textView(OrgLogic.auditSummary(entry), 14.5f, p.text))
+                    val timeMs = OrgLogic.auditTimeMs(entry)
+                    if (timeMs != null) {
+                        addView(textView(
+                            com.prism.githubclient.core.TimeFmt.format(timeMs, withTime = true),
+                            12.5f, p.textFaint,
+                        ))
+                    }
+                })
+            }
+            inner
+        }
+    }
+    col.addView(spacer(8))
+    col.addView(primaryButton("查询") { load() })
+    col.addView(holder)
+    load()
+    return scroll
+}
+
+// ---------------------------------------------------------------- 组织互动限制
+
+/** 组织互动限制：当前状态 + 设置/解除。需管理员。 */
+fun MainActivity.orgInteractionLimitView(org: String): View {
+    val (scroll, col) = scrollColumn(p)
+    val status = textView("", 14f, p.textDim)
+    val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    col.addView(orgNote("限制谁能在组织仓库评论、开 Issue/PR。需要组织管理员权限。"))
+    col.addView(holder)
+    fun load() {
+        holder.removeAllViews()
+        async(holder) {
+            val cur = api.orgInteractionLimit(org)
+            card(p).apply {
+                addView(textView(
+                    if (cur == null) "当前无互动限制"
+                    else "当前限制：${OrgLogic.interactionLimitLabel(cur.str("limit"))}，" +
+                        "到期 ${relativeTime(cur.str("expires_at"), withTime = true)}",
+                    15f, p.text,
+                ))
+            }
+        }
+    }
+    load()
+    val (limitBtn, limitValue) = orgCycle(
+        "限制范围",
+        OrgLogic.interactionLimits.map { it to OrgLogic.interactionLimitLabel(it) },
+        "existing_users",
+    )
+    val (expiryBtn, expiryValue) = orgCycle(
+        "持续时间",
+        OrgLogic.interactionExpiries.map { it to OrgLogic.interactionExpiryLabel(it) },
+        "one_week",
+    )
+    col.addView(spacer(8))
+    col.addView(limitBtn)
+    col.addView(expiryBtn)
+    col.addView(primaryButton("设置互动限制") {
+        runBg(status, "设置中…", {
+            api.setOrgInteractionLimit(org, limitValue(), expiryValue())
+            "互动限制已设置"
+        }) { load() }
+    })
+    col.addView(ghostButton("解除互动限制") {
+        confirm("解除互动限制", "解除后所有人可在组织仓库正常评论与开 Issue/PR。", "解除") {
+            runBg(status, "解除中…", {
+                api.removeOrgInteractionLimit(org)
+                "互动限制已解除"
+            }) { load() }
+        }
+    })
+    col.addView(status)
+    return scroll
 }
