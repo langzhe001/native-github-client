@@ -60,6 +60,8 @@ import com.prism.githubclient.ui.downloadsView
 import com.prism.githubclient.ui.opsHomeView
 import com.prism.githubclient.ui.healthBoardView
 import com.prism.githubclient.ui.radarView
+import com.prism.githubclient.ui.offlineView
+import com.prism.githubclient.offline.OfflineManager
 import com.prism.githubclient.radar.RadarPoller
 import com.prism.githubclient.radar.RadarStore
 import com.prism.githubclient.ui.contributionCard
@@ -974,6 +976,15 @@ class MainActivity : Activity() {
                     },
                 ) {
                     push("更新雷达") { radarView() }
+                },
+                navRow(
+                    p, R.drawable.ic_offline, "离线包",
+                    OfflineManager.packs(this).let {
+                        if (it.isEmpty()) "源码 + Release 附件整包离线保存"
+                        else "${it.size} 个包 · 断网看文件装 APK"
+                    },
+                ) {
+                    push("离线包") { offlineView() }
                 },
                 navRow(
                     p, R.drawable.ic_download, "下载管理",

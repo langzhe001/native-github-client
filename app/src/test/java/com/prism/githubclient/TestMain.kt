@@ -746,6 +746,39 @@ fun main() {
     check("radar seen merge cap", com.prism.githubclient.core.RadarLogic.mergeSeenNotifIds(
         (1..250).map { it.toString() }, listOf("999")).size == 200)
 
+
+    // ---- 离线包 ----
+    val offPack = com.prism.githubclient.core.OfflinePack("p1", "a", "b", "v1", 100, listOf("d1", "d2"))
+    val offDone = DownloadRecord(id = "d1", kind = DownloadKind.ARCHIVE, owner = "a", repo = "b",
+        fileName = "b.zip", totalBytes = 1000, doneBytes = 1000, status = DownloadStatus.DONE)
+    val offApk = DownloadRecord(id = "d2", kind = DownloadKind.RELEASE_ASSET, owner = "a", repo = "b",
+        refId = 3, fileName = "app.apk", totalBytes = 2000, doneBytes = 500, status = DownloadStatus.DOWNLOADING)
+    val offSummary = com.prism.githubclient.core.OfflineLogic.summarize(offPack, listOf(offDone, offApk))
+    check("offline summarize active", offSummary.totalBytes == 3000L && offSummary.doneCount == 1 &&
+        offSummary.activeCount == 1 && offSummary.statusLabel.contains("下载中"))
+    check("offline summarize done", com.prism.githubclient.core.OfflineLogic.summarize(
+        offPack, listOf(offDone, offApk.copy(status = DownloadStatus.DONE, doneBytes = 2000))
+    ).statusLabel.contains("已完成"))
+    check("offline summarize missing", com.prism.githubclient.core.OfflineLogic.summarize(
+        offPack, emptyList()).missingCount == 2)
+    check("offline zip safe", com.prism.githubclient.core.OfflineLogic.isSafeZipEntry("a-b-sha/src/Main.kt") &&
+        !com.prism.githubclient.core.OfflineLogic.isSafeZipEntry("../evil") &&
+        !com.prism.githubclient.core.OfflineLogic.isSafeZipEntry("/abs/path") &&
+        !com.prism.githubclient.core.OfflineLogic.isSafeZipEntry("a/../../evil"))
+    check("offline display path", com.prism.githubclient.core.OfflineLogic.displayPath("a-b-sha/src/Main.kt") == "src/Main.kt" &&
+        com.prism.githubclient.core.OfflineLogic.displayPath("a-b-sha/") == "")
+    check("offline text file", com.prism.githubclient.core.OfflineLogic.isTextFile("src/Main.kt", 100) &&
+        com.prism.githubclient.core.OfflineLogic.isTextFile("README.md", 100) &&
+        !com.prism.githubclient.core.OfflineLogic.isTextFile("app.apk", 100) &&
+        !com.prism.githubclient.core.OfflineLogic.isTextFile("big.txt", 9999999))
+    val offBack = com.prism.githubclient.core.OfflineLogic.decodePacks(
+        com.prism.githubclient.core.OfflineLogic.encodePacks(listOf(offPack)))
+    check("offline pack roundtrip", offBack.size == 1 && offBack[0].downloadIds == listOf("d1", "d2") &&
+        offBack[0].version == "v1")
+    check("offline decode corrupt skip", com.prism.githubclient.core.OfflineLogic.decodePacks("not json").isEmpty() &&
+        com.prism.githubclient.core.OfflineLogic.decodePacks("[{\"id\":\"x\"}]").isEmpty())
+    check("offline pack id safe", !com.prism.githubclient.core.OfflineLogic.packId("a", "b", "../v1", 100).contains("/"))
+
     println("RESULT passed=$passed failed=$failed")
     if (failed > 0) kotlin.system.exitProcess(1)
 }
