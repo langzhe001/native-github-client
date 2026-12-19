@@ -36,6 +36,9 @@ import com.prism.githubclient.ui.fileActionsView
 import com.prism.githubclient.ui.repoSettingsView
 import com.prism.githubclient.ui.createRepoView
 import com.prism.githubclient.ui.secretsView
+import com.prism.githubclient.ui.actionsHomeView
+import com.prism.githubclient.ui.releasesHomeView
+import com.prism.githubclient.ui.repoAdminView
 import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : Activity() {
@@ -467,10 +470,11 @@ class MainActivity : Activity() {
             "文件" to { push("文件") { fileTreeView(repo, "") } },
             "上传文件" to { push("上传文件") { uploadView(repo) } },
             "Issue / PR" to { push("Issue / PR") { issueListView(repo) } },
-            "Actions" to { push("Actions") { actionsView(repo) } },
-            "Releases" to { push("Releases") { releasesView(repo) } },
+            "Actions" to { push("Actions") { actionsHomeView(repo) } },
+            "Releases" to { push("Releases") { releasesHomeView(repo) } },
             "Secrets / Variables" to { push("Secrets / Variables") { secretsView(repo) } },
             "仓库设置" to { push("仓库设置") { repoSettingsView(repo) } },
+            "高级设置" to { push("高级设置") { repoAdminView(repo) } },
         )
         for ((label, action) in sections) col.addView(ghostButton(label, action))
         val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
