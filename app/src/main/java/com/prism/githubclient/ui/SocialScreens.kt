@@ -814,11 +814,32 @@ fun MainActivity.orgDetailView(org: String): View {
             inner.addView(ghostButton("仓库") {
                 push("仓库") { repoListScreen { api.orgRepos(org) } }
             })
-            inner.addView(ghostButton("成员") {
-                push("成员") { userListView { api.orgMembers(org) } }
+            inner.addView(ghostButton("在组织建仓") {
+                push("在组织建仓") { orgCreateRepoView(org) }
             })
-            inner.addView(ghostButton("团队") {
-                push("团队") { orgTeamsView(org) }
+            inner.addView(ghostButton("成员管理") {
+                push("成员管理") { orgMembersManageView(org) }
+            })
+            inner.addView(ghostButton("公开成员") {
+                push("公开成员") { orgPublicMembersView(org) }
+            })
+            inner.addView(ghostButton("团队管理") {
+                push("团队管理") { orgTeamsManageView(org) }
+            })
+            inner.addView(ghostButton("组织设置") {
+                push("组织设置") { orgSettingsView(org) }
+            })
+            inner.addView(ghostButton("组织 Secrets / Variables") {
+                push("组织 Secrets / Variables") { orgSecretsView(org) }
+            })
+            inner.addView(ghostButton("封锁名单") {
+                push("封锁名单") { orgBlocksView(org) }
+            })
+            inner.addView(ghostButton("审计日志（只读）") {
+                push("审计日志") { orgAuditLogView(org) }
+            })
+            inner.addView(ghostButton("互动限制") {
+                push("互动限制") { orgInteractionLimitView(org) }
             })
             inner.addView(sectionTitle(p, "邀请成员"))
             inner.addView(textView("需要组织管理员权限；按邮箱邀请，角色选一。", 13f, p.textDim))
