@@ -56,6 +56,7 @@ import com.prism.githubclient.ui.compareView
 import com.prism.githubclient.ui.repoSocialView
 import com.prism.githubclient.ui.repoInsightsView
 import com.prism.githubclient.ui.repoSecurityView
+import com.prism.githubclient.ui.repoTailHubView
 import com.prism.githubclient.ui.repoEventsView
 import com.prism.githubclient.ui.signingHomeView
 import com.prism.githubclient.ui.downloadsView
@@ -1188,6 +1189,9 @@ class MainActivity : Activity() {
             },
             navRow(p, R.drawable.ic_issue, "安全", "安全告警与规则集") {
                 push("安全") { repoSecurityView(repo) }
+            },
+            navRow(p, R.drawable.ic_search, "仓库长尾", "流量统计、Check/部署、公告、Autolinks 等") {
+                push("仓库长尾") { repoTailHubView(repo) }
             },
         )))
         col.addView(groupLabel(p, "设置"))
