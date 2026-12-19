@@ -184,7 +184,7 @@ fun MainActivity.secretsView(repo: Repo): View {
     val variableTypeBtn = ghostButton("Variable（非保密）") {}
     fun refreshTypeButtons() {
         for ((btn, selected) in listOf(secretTypeBtn to batchAsSecret, variableTypeBtn to !batchAsSecret)) {
-            btn.background = rounded(if (selected) p.accent else p.surface, Palette.R_PILL)
+            btn.background = rounded(if (selected) p.accent else p.surface, Palette.R_PILL, if (selected) null else p.border)
             btn.setTextColor(if (selected) p.onAccent else p.textDim)
             btn.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 .apply { bottomMargin = dp(10) }

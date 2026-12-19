@@ -89,7 +89,7 @@ private fun MainActivity.segmentRow(
         row.addView(Button(this).apply {
             text = label
             setTextColor(if (active) p.onAccent else p.textDim)
-            background = rounded(if (active) p.accent else p.surface, Palette.R_PILL)
+            background = rounded(if (active) p.accent else p.surface, Palette.R_PILL, if (active) null else p.border)
             setPadding(dp(8), dp(10), dp(8), dp(10))
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 .apply { if (idx > 0) leftMargin = dp(8) }

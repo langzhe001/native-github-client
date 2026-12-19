@@ -165,7 +165,7 @@ class MainActivity : Activity() {
     internal fun renderTop() {
         window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         val (title, builder) = navStack.last()
-        val root = LinearLayout(this).apply {
+        val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(p.bg)
         }
@@ -178,9 +178,9 @@ class MainActivity : Activity() {
         if (navStack.size > 1) {
             val back = LinearLayout(this).apply {
                 gravity = Gravity.CENTER
-                background = rounded(p.surface, Palette.R_PILL)
-                elevation = dp(2).toFloat()
-                layoutParams = LinearLayout.LayoutParams(dp(38), dp(38)).apply { rightMargin = dp(12) }
+                background = rounded(p.surface, Palette.R_PILL, p.border)
+                elevation = 0f
+                layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply { rightMargin = dp(12) }
                 setOnClickListener { onBackPressed() }
                 addView(ImageView(this@MainActivity).apply {
                     setImageResource(R.drawable.ic_back)
@@ -190,33 +190,51 @@ class MainActivity : Activity() {
             }
             bar.addView(back)
         }
-        bar.addView(textView(title, if (navStack.size == 1) 27f else 19f, p.text,
+        bar.addView(textView(title, if (navStack.size == 1) 25f else 18f, p.text,
             bold = navStack.size > 1, serif = navStack.size == 1).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
-        root.addView(bar)
+        column.addView(bar)
         val content = builder()
-        root.addView(content, LinearLayout.LayoutParams(
+        column.addView(content, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
         ))
-        // 底栏（仅根层显示）
-        if (navStack.size == 1) root.addView(bottomBar())
+        val root = android.widget.FrameLayout(this).apply { setBackgroundColor(p.bg) }
+        root.addView(column, android.widget.FrameLayout.LayoutParams(
+            android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+            android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+        ))
+        // 液态玻璃悬浮底栏（仅根层显示，覆盖在内容之上）
+        if (navStack.size == 1) {
+            (content as? android.view.ViewGroup)?.apply {
+                clipToPadding = false
+                setPadding(paddingLeft, paddingTop, paddingRight, dp(96))
+            }
+            root.addView(bottomBar(), android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM,
+            ))
+        }
         setContentView(root)
     }
 
     private var unreadCount = 0
 
+    /**
+     * 苹果液态玻璃悬浮底栏：悬浮胶囊、半透明底+高光描边+轻阴影模拟毛玻璃，
+     * 选中项玻璃胶囊高亮，通知角标保留。原生无真模糊，靠透明度与描边出质感。
+     */
     private fun bottomBar(): View {
         val wrap = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(p.bg)
-            setPadding(dp(14), dp(4), dp(14), dp(14))
+            setPadding(dp(18), dp(6), dp(18), dp(16))
         }
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            background = rounded(p.surface, 28)
-            elevation = dp(4).toFloat()
-            setPadding(dp(8), dp(8), dp(8), dp(8))
+            background = rounded(p.glass, 32, p.glassStroke)
+            elevation = dp(10).toFloat()
+            setPadding(dp(6), dp(6), dp(6), dp(6))
         }
         val items = listOf(
             Triple(R.drawable.ic_book, "仓库", 0),
@@ -231,37 +249,41 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                setPadding(0, dp(5), 0, dp(3))
-                if (selected) background = rounded(p.accentSoft, Palette.R_PILL)
+                setPadding(0, dp(6), 0, dp(4))
+                if (selected) background = rounded(p.glassSelected, Palette.R_PILL, p.glassStroke)
                 setOnClickListener {
                     if (tab != idx) {
-                        tab = idx
-                        navStack.clear()
-                        push(tabTitle(tab)) { tabView(tab) }
+                        animate().scaleX(0.94f).scaleY(0.94f).setDuration(90)
+                            .withEndAction {
+                                tab = idx
+                                navStack.clear()
+                                push(tabTitle(tab)) { tabView(tab) }
+                            }.start()
                     }
                 }
             }
             val iconBox = android.widget.FrameLayout(this)
             iconBox.addView(ImageView(this).apply {
                 setImageResource(icon)
-                setColorFilter(if (selected) p.accent else p.textFaint)
-                layoutParams = android.widget.FrameLayout.LayoutParams(dp(23), dp(23))
+                setColorFilter(if (selected) p.text else p.textFaint)
+                layoutParams = android.widget.FrameLayout.LayoutParams(dp(22), dp(22))
             })
             if (idx == 2 && unreadCount > 0) {
                 iconBox.addView(textView(
-                    if (unreadCount > 99) "99+" else "$unreadCount", 10f, p.onAccent, bold = true,
+                    if (unreadCount > 99) "99+" else "$unreadCount", 10f, Color.WHITE, bold = true,
                     gravity = Gravity.CENTER,
                 ).apply {
-                    background = rounded(p.accent, Palette.R_PILL)
+                    background = rounded(p.danger, Palette.R_PILL)
                     setPadding(dp(5), 0, dp(5), 0)
                     layoutParams = android.widget.FrameLayout.LayoutParams(
                         android.widget.FrameLayout.LayoutParams.WRAP_CONTENT, dp(16),
                         Gravity.TOP or Gravity.END,
-                    ).apply { leftMargin = dp(14) }
+                    ).apply { leftMargin = dp(13) }
                 })
             }
             cell.addView(iconBox)
-            cell.addView(textView(label, 11f, if (selected) p.accent else p.textFaint))
+            cell.addView(textView(label, 11f, if (selected) p.text else p.textFaint,
+                bold = selected))
             bar.addView(cell)
         }
         wrap.addView(bar)
@@ -454,8 +476,8 @@ class MainActivity : Activity() {
     internal fun primaryButton(label: String, onClick: () -> Unit): Button = Button(this).apply {
         text = label
         setTextColor(p.onAccent)
-        background = rounded(p.accent, Palette.R_PILL)
-        setPadding(dp(16), dp(12), dp(16), dp(12))
+        background = rounded(p.accent, Palette.R_BUTTON)
+        setPadding(dp(16), dp(10), dp(16), dp(10))
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { bottomMargin = dp(10) }
@@ -465,8 +487,8 @@ class MainActivity : Activity() {
     internal fun ghostButton(label: String, onClick: () -> Unit): Button = Button(this).apply {
         text = label
         setTextColor(p.text)
-        background = rounded(p.surface, Palette.R_PILL)
-        setPadding(dp(16), dp(12), dp(16), dp(12))
+        background = rounded(p.surface, Palette.R_BUTTON, p.border)
+        setPadding(dp(16), dp(10), dp(16), dp(10))
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { bottomMargin = dp(10) }
@@ -543,8 +565,8 @@ class MainActivity : Activity() {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             setTextColor(p.text)
             setHintTextColor(p.textDim)
-            background = rounded(p.surfaceMuted, Palette.R_INPUT)
-            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = rounded(p.surface, Palette.R_INPUT, p.border)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
         }
         col.addView(card(p).apply {
             addView(textView("PAT 登录（主推收窄档）", 16f, p.text, bold = true))
@@ -654,9 +676,9 @@ class MainActivity : Activity() {
             val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             // 状态总览卡
             inner.addView(card(p).apply {
-                background = rounded(p.accentSoft, 24)
+                background = rounded(p.surface, Palette.R_CARD, p.border)
                 elevation = 0f
-                setPadding(dp(20), dp(18), dp(20), dp(18))
+                setPadding(dp(16), dp(14), dp(16), dp(14))
                 val top = LinearLayout(this@MainActivity).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
@@ -666,7 +688,7 @@ class MainActivity : Activity() {
                     gravity = Gravity.CENTER,
                 ).apply {
                     background = rounded(p.accent, Palette.R_PILL)
-                    layoutParams = LinearLayout.LayoutParams(dp(42), dp(42)).apply { rightMargin = dp(13) }
+                    layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply { rightMargin = dp(12) }
                 })
                 top.addView(LinearLayout(this@MainActivity).apply {
                     orientation = LinearLayout.VERTICAL
@@ -686,7 +708,7 @@ class MainActivity : Activity() {
                 card(p).apply {
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                         .apply { rightMargin = dp(8) }
-                    setPadding(dp(14), dp(13), dp(14), dp(12))
+                    setPadding(dp(13), dp(11), dp(13), dp(10))
                     addView(textView(value, 20f, p.text, bold = true, serif = true))
                     addView(textView(label, 12f, p.textFaint))
                     if (onClick != null) setOnClickListener { onClick() }
@@ -708,13 +730,13 @@ class MainActivity : Activity() {
                     setPadding(0, dp(4), 0, dp(4))
                     addView(LinearLayout(this@MainActivity).apply {
                         gravity = Gravity.CENTER
-                        background = rounded(p.surface, 18)
-                        elevation = dp(2).toFloat()
-                        layoutParams = LinearLayout.LayoutParams(dp(54), dp(54))
+                        background = rounded(p.surface, 14, p.border)
+                        elevation = 0f
+                        layoutParams = LinearLayout.LayoutParams(dp(50), dp(50))
                         addView(ImageView(this@MainActivity).apply {
                             setImageResource(icon)
-                            setColorFilter(p.accent)
-                            layoutParams = LinearLayout.LayoutParams(dp(24), dp(24))
+                            setColorFilter(p.textDim)
+                            layoutParams = LinearLayout.LayoutParams(dp(23), dp(23))
                         })
                     })
                     addView(spacer(6))
@@ -767,8 +789,8 @@ class MainActivity : Activity() {
         val input = EditText(this).apply {
             hint = "搜索公开仓库，如 kotlin android"
             setTextColor(p.text); setHintTextColor(p.textDim)
-            background = rounded(p.surfaceMuted, Palette.R_INPUT)
-            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = rounded(p.surface, Palette.R_INPUT, p.border)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
         }
         col.addView(input)
         col.addView(spacer(8))
@@ -1101,8 +1123,8 @@ class MainActivity : Activity() {
         val input = EditText(this).apply {
             hint = "写评论…"
             setTextColor(p.text); setHintTextColor(p.textDim)
-            background = rounded(p.surfaceMuted, Palette.R_INPUT)
-            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = rounded(p.surface, Palette.R_INPUT, p.border)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
             minLines = 2
         }
         col.addView(spacer(8))

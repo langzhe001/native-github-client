@@ -17,35 +17,42 @@ import java.util.Locale
 import java.util.TimeZone
 
 /**
- * 设计令牌（v0.7.0）：Muse 设计语言 + FlClash 首页组织方式。
- * 暖白/深灰底、陶土橙单一强调色、大圆角、底色分层轻阴影、衬线大标题。
+ * 设计令牌（v0.9.0）：大王选定混合规格。
+ * 配色 ChatGPT/Codex 风（黑白灰中性色、发丝线、克制，无陶土橙主导）；
+ * 布局结构与样式参照 Claude 风 B 套（分组行、层级间距收紧、衬线标题）；
+ * 底栏苹果液态玻璃悬浮栏（半透明底+高光描边+轻阴影模拟毛玻璃）。
  * 全站颜色/圆角/间距只在此定义，功能屏只引用令牌。
  */
 class Palette(val dark: Boolean) {
-    val bg = if (dark) Color.rgb(38, 38, 36) else Color.rgb(250, 249, 245)          // #262624 / #FAF9F5
-    val surface = if (dark) Color.rgb(48, 48, 46) else Color.WHITE                    // #30302E
-    val surfaceMuted = if (dark) Color.rgb(58, 58, 55) else Color.rgb(243, 241, 234)  // #3A3A37 / #F3F1EA
-    val text = if (dark) Color.rgb(240, 238, 230) else Color.rgb(61, 57, 41)          // #F0EEE6 / #3D3929
-    val textDim = if (dark) Color.rgb(184, 180, 166) else Color.rgb(115, 112, 95)     // #B8B4A6 / #73705F
-    val textFaint = if (dark) Color.rgb(138, 135, 120) else Color.rgb(163, 160, 142)  // #8A8778 / #A3A08E
-    val accent = if (dark) Color.rgb(224, 138, 109) else Color.rgb(217, 119, 87)      // #E08A6D / #D97757
-    val accentSoft = if (dark) Color.rgb(69, 51, 43) else Color.rgb(247, 232, 225)    // #45332B / #F7E8E1
-    val onAccent = Color.rgb(255, 247, 242)                                           // #FFF7F2
-    val danger = if (dark) Color.rgb(224, 138, 123) else Color.rgb(188, 91, 76)       // #E08A7B / #BC5B4C
-    val dangerSoft = if (dark) Color.rgb(68, 48, 44) else Color.rgb(248, 233, 229)    // #44302C / #F8E9E5
-    val border = if (dark) Color.rgb(62, 62, 58) else Color.rgb(234, 231, 220)        // #3E3E3A / #EAE7DC
-    val success = if (dark) Color.rgb(147, 188, 150) else Color.rgb(94, 140, 97)      // #93BC96 / #5E8C61
-    val successSoft = if (dark) Color.rgb(46, 59, 46) else Color.rgb(231, 239, 228)
-    val amber = if (dark) Color.rgb(217, 179, 106) else Color.rgb(185, 138, 47)
-    val amberSoft = if (dark) Color.rgb(64, 56, 31) else Color.rgb(246, 238, 221)
+    val bg = if (dark) Color.rgb(20, 20, 20) else Color.rgb(247, 247, 248)           // #141414 / #F7F7F8
+    val surface = if (dark) Color.rgb(33, 33, 33) else Color.WHITE                    // #212121
+    val surfaceMuted = if (dark) Color.rgb(47, 47, 47) else Color.rgb(240, 240, 240)  // #2F2F2F / #F0F0F0
+    val text = if (dark) Color.rgb(245, 245, 245) else Color.rgb(13, 13, 13)          // #F5F5F5 / #0D0D0D
+    val textDim = if (dark) Color.rgb(180, 180, 180) else Color.rgb(93, 93, 93)       // #B4B4B4 / #5D5D5D
+    val textFaint = if (dark) Color.rgb(138, 138, 138) else Color.rgb(138, 138, 138)  // #8A8A8A
+    val accent = if (dark) Color.rgb(245, 245, 245) else Color.rgb(13, 13, 13)        // 主行动：白/黑
+    val accentSoft = if (dark) Color.rgb(47, 47, 47) else Color.rgb(236, 236, 236)    // #2F2F2F / #ECECEC
+    val onAccent = if (dark) Color.rgb(13, 13, 13) else Color.WHITE
+    val danger = if (dark) Color.rgb(229, 115, 106) else Color.rgb(192, 57, 43)       // #E5736A / #C0392B
+    val dangerSoft = if (dark) Color.rgb(61, 38, 36) else Color.rgb(251, 234, 234)
+    val border = if (dark) Color.rgb(51, 51, 51) else Color.rgb(230, 230, 230)        // 发丝线 #333 / #E6E6E6
+    val success = if (dark) Color.rgb(134, 184, 138) else Color.rgb(74, 124, 78)
+    val successSoft = if (dark) Color.rgb(36, 50, 38) else Color.rgb(234, 243, 234)
+    val amber = if (dark) Color.rgb(204, 170, 102) else Color.rgb(154, 116, 40)
+    val amberSoft = if (dark) Color.rgb(56, 48, 30) else Color.rgb(246, 240, 222)
+    // 液态玻璃底栏：半透明底 + 高光描边（原生模拟毛玻璃，无真模糊）
+    val glass = if (dark) Color.argb(199, 38, 38, 38) else Color.argb(209, 255, 255, 255)
+    val glassStroke = if (dark) Color.argb(71, 255, 255, 255) else Color.argb(140, 255, 255, 255)
+    val glassSelected = if (dark) Color.argb(46, 255, 255, 255) else Color.argb(20, 13, 13, 13)
 
     companion object {
-        const val R_CARD = 20
-        const val R_ROW = 16
-        const val R_INPUT = 16
+        const val R_CARD = 14
+        const val R_ROW = 12
+        const val R_INPUT = 10
+        const val R_BUTTON = 12
         const val R_PILL = 999
-        const val PAD_PAGE = 20
-        const val GAP_CARD = 11
+        const val PAD_PAGE = 16
+        const val GAP_CARD = 8
     }
 }
 
@@ -61,7 +68,7 @@ fun Context.rounded(color: Int, radiusDp: Int = Palette.R_ROW, stroke: Int? = nu
     GradientDrawable().apply {
         setColor(color)
         cornerRadius = dp(radiusDp).toFloat()
-        if (stroke != null) setStroke(dp(1), stroke)
+        if (stroke != null) setStroke(maxOf(1, (resources.displayMetrics.density * 0.75f).toInt()), stroke)
     }
 
 fun Context.textView(
@@ -83,13 +90,13 @@ fun Context.textView(
 
 /** 大标题：系统衬线（不打包字体）。 */
 fun Context.bigTitle(p: Palette, text: String): TextView =
-    textView(text, 27f, p.text, serif = true)
+    textView(text, 25f, p.text, serif = true)
 
 fun Context.card(p: Palette): LinearLayout = LinearLayout(this).apply {
     orientation = LinearLayout.VERTICAL
-    background = rounded(p.surface, Palette.R_CARD)
-    elevation = dp(2).toFloat()
-    setPadding(dp(17), dp(15), dp(17), dp(14))
+    background = rounded(p.surface, Palette.R_CARD, p.border)
+    elevation = 0f
+    setPadding(dp(14), dp(12), dp(14), dp(11))
     layoutParams = LinearLayout.LayoutParams(
         LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
     ).apply { bottomMargin = dp(Palette.GAP_CARD) }
@@ -116,7 +123,7 @@ fun Context.spacer(hDp: Int): View = View(this).apply {
 fun Context.badge(p: Palette, label: String, bg: Int = p.surfaceMuted, fg: Int = p.textDim): TextView =
     textView(label, 11f, fg).apply {
         background = rounded(bg, Palette.R_PILL)
-        setPadding(dp(9), dp(3), dp(9), dp(3))
+        setPadding(dp(7), dp(2), dp(7), dp(2))
     }
 
 /** 分组列表行：图标 + 标题 + 副标题 + 右箭头（详情/设置统一形态）。 */
@@ -127,18 +134,18 @@ fun Context.navRow(
     val row = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        setPadding(dp(16), dp(13), dp(14), dp(13))
+        setPadding(dp(14), dp(11), dp(12), dp(11))
         isClickable = true
         setOnClickListener { onClick() }
     }
     if (iconRes != null) {
         row.addView(LinearLayout(this).apply {
             gravity = Gravity.CENTER
-            background = rounded(if (danger) p.dangerSoft else p.accentSoft, 12)
-            layoutParams = LinearLayout.LayoutParams(dp(38), dp(38)).apply { rightMargin = dp(13) }
+            background = rounded(if (danger) p.dangerSoft else p.surfaceMuted, 9)
+            layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)).apply { rightMargin = dp(12) }
             addView(ImageView(this@navRow).apply {
                 setImageResource(iconRes)
-                setColorFilter(if (danger) p.danger else p.accent)
+                setColorFilter(if (danger) p.danger else p.textDim)
                 layoutParams = LinearLayout.LayoutParams(dp(20), dp(20))
             })
         })
@@ -160,8 +167,8 @@ fun Context.navRow(
 fun Context.groupCard(p: Palette, rows: List<View>): LinearLayout {
     val box = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        background = rounded(p.surface, Palette.R_CARD)
-        elevation = dp(2).toFloat()
+        background = rounded(p.surface, Palette.R_CARD, p.border)
+        elevation = 0f
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { bottomMargin = dp(Palette.GAP_CARD) }
@@ -171,7 +178,7 @@ fun Context.groupCard(p: Palette, rows: List<View>): LinearLayout {
             setBackgroundColor(p.border)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(1)
-            ).apply { leftMargin = dp(16); rightMargin = dp(16) }
+            ).apply { leftMargin = dp(14); rightMargin = dp(14) }
         })
         box.addView(r)
     }
@@ -181,7 +188,7 @@ fun Context.groupCard(p: Palette, rows: List<View>): LinearLayout {
 /** 分区小标题（分组上方）。 */
 fun Context.groupLabel(p: Palette, text: String): TextView =
     textView(text, 13f, p.textFaint, bold = true).apply {
-        setPadding(dp(4), dp(14), 0, dp(8))
+        setPadding(dp(2), dp(16), 0, dp(7))
     }
 
 /** 空状态：居中柔和文案。 */
@@ -198,8 +205,8 @@ fun Context.skeleton(p: Palette): View = LinearLayout(this).apply {
     repeat(3) {
         addView(LinearLayout(this@skeleton).apply {
             orientation = LinearLayout.VERTICAL
-            background = rounded(p.surface, Palette.R_CARD)
-            setPadding(dp(17), dp(16), dp(17), dp(16))
+            background = rounded(p.surface, Palette.R_CARD, p.border)
+            setPadding(dp(14), dp(13), dp(14), dp(13))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { bottomMargin = dp(Palette.GAP_CARD) }

@@ -96,7 +96,7 @@ private fun MainActivity.segmentRow(
     fun refresh(selected: Int) {
         buttons.forEachIndexed { i, b ->
             b.setTextColor(if (i == selected) p.onAccent else p.textDim)
-            b.background = rounded(if (i == selected) p.accent else p.surface, Palette.R_PILL)
+            b.background = rounded(if (i == selected) p.accent else p.surface, Palette.R_PILL, if (i == selected) null else p.border)
         }
     }
     labels.forEachIndexed { i, label ->

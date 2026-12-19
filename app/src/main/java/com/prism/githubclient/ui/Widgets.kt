@@ -16,8 +16,8 @@ import android.widget.Toast
 /** 表单通用件：分区标题、输入框、开关行、确认框。功能屏统一用这套，保证结构规整。 */
 
 fun Context.sectionTitle(p: Palette, text: String): TextView =
-    textView(text, 18f, p.text, serif = true).apply {
-        setPadding(dp(2), dp(16), 0, dp(9))
+    textView(text, 17f, p.text, serif = true).apply {
+        setPadding(dp(2), dp(18), 0, dp(8))
     }
 
 fun Context.fieldLabel(p: Palette, text: String): TextView =
@@ -31,8 +31,8 @@ fun Context.input(
     setText(initial)
     setTextColor(p.text)
     setHintTextColor(p.textFaint)
-    background = rounded(p.surfaceMuted, Palette.R_INPUT)
-    setPadding(dp(14), dp(12), dp(14), dp(12))
+    background = rounded(p.surface, Palette.R_INPUT, p.border)
+    setPadding(dp(12), dp(10), dp(12), dp(10))
     textSize = 15f
     this.minLines = minLines
     if (mono) typeface = android.graphics.Typeface.MONOSPACE
@@ -73,8 +73,8 @@ fun Context.switchRow(p: Palette, label: String, desc: String?, initial: Boolean
 fun Context.dangerButton(p: Palette, label: String, onClick: () -> Unit): Button = Button(this).apply {
     text = label
     setTextColor(p.danger)
-    background = rounded(p.dangerSoft, Palette.R_PILL)
-    setPadding(dp(16), dp(12), dp(16), dp(12))
+    background = rounded(p.dangerSoft, Palette.R_BUTTON)
+    setPadding(dp(16), dp(10), dp(16), dp(10))
     layoutParams = LinearLayout.LayoutParams(
         LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
     ).apply { bottomMargin = dp(10) }
