@@ -39,6 +39,19 @@ import com.prism.githubclient.ui.secretsView
 import com.prism.githubclient.ui.actionsHomeView
 import com.prism.githubclient.ui.releasesHomeView
 import com.prism.githubclient.ui.repoAdminView
+import com.prism.githubclient.ui.issuesHomeView
+import com.prism.githubclient.ui.notificationsView
+import com.prism.githubclient.ui.searchHomeView
+import com.prism.githubclient.ui.gistsHomeView
+import com.prism.githubclient.ui.orgsView
+import com.prism.githubclient.ui.userProfileView
+import com.prism.githubclient.ui.branchesView
+import com.prism.githubclient.ui.commitsView
+import com.prism.githubclient.ui.compareView
+import com.prism.githubclient.ui.repoSocialView
+import com.prism.githubclient.ui.repoInsightsView
+import com.prism.githubclient.ui.repoSecurityView
+import com.prism.githubclient.ui.repoEventsView
 import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : Activity() {
@@ -120,7 +133,7 @@ class MainActivity : Activity() {
         push(tabTitle(tab)) { tabView(tab) }
     }
 
-    private fun tabTitle(t: Int) = when (t) { 0 -> "我的仓库"; 1 -> "搜索"; else -> "我的" }
+    private fun tabTitle(t: Int) = when (t) { 0 -> "我的仓库"; 1 -> "搜索"; 2 -> "通知"; 3 -> "Gist"; else -> "我的" }
 
     internal fun push(title: String, builder: () -> View) {
         navStack.add(title to builder)
@@ -171,7 +184,9 @@ class MainActivity : Activity() {
         val items = listOf(
             Triple(R.drawable.ic_repo, "仓库", 0),
             Triple(R.drawable.ic_search, "搜索", 1),
-            Triple(R.drawable.ic_person, "我的", 2),
+            Triple(R.drawable.ic_issue, "通知", 2),
+            Triple(R.drawable.ic_file, "Gist", 3),
+            Triple(R.drawable.ic_person, "我的", 4),
         )
         for ((icon, label, idx) in items) {
             val cell = LinearLayout(this).apply {
@@ -198,7 +213,9 @@ class MainActivity : Activity() {
 
     private fun tabView(t: Int): View = when (t) {
         0 -> repoListView()
-        1 -> searchView()
+        1 -> searchHomeView()
+        2 -> notificationsView()
+        3 -> gistsHomeView()
         else -> meView()
     }
 
@@ -440,6 +457,8 @@ class MainActivity : Activity() {
                 addView(textView("设置", 16f, p.text, bold = true))
                 addView(textView("主题跟随系统 · 权限只留联网 · 无遥测 · 无自填代理", 14f, p.textDim))
             })
+            inner.addView(ghostButton("我的资料") { push("我的资料") { userProfileView(me.login) } })
+            inner.addView(ghostButton("我的组织") { push("我的组织") { orgsView() } })
             inner.addView(ghostButton("退出登录") {
                 token = null
                 tokenStore.clear()
@@ -469,12 +488,19 @@ class MainActivity : Activity() {
         val sections = listOf(
             "文件" to { push("文件") { fileTreeView(repo, "") } },
             "上传文件" to { push("上传文件") { uploadView(repo) } },
-            "Issue / PR" to { push("Issue / PR") { issueListView(repo) } },
+            "Issue / PR" to { push("Issue / PR") { issuesHomeView(repo) } },
             "Actions" to { push("Actions") { actionsHomeView(repo) } },
             "Releases" to { push("Releases") { releasesHomeView(repo) } },
             "Secrets / Variables" to { push("Secrets / Variables") { secretsView(repo) } },
             "仓库设置" to { push("仓库设置") { repoSettingsView(repo) } },
             "高级设置" to { push("高级设置") { repoAdminView(repo) } },
+            "分支" to { push("分支") { branchesView(repo) } },
+            "提交历史" to { push("提交历史") { commitsView(repo) } },
+            "比较" to { push("比较") { compareView(repo) } },
+            "贡献者 / Star / Fork" to { push("贡献者 / Star / Fork") { repoSocialView(repo) } },
+            "洞察 / 下载源码" to { push("洞察") { repoInsightsView(repo) } },
+            "安全" to { push("安全") { repoSecurityView(repo) } },
+            "动态" to { push("动态") { repoEventsView(repo.owner, repo.name) } },
         )
         for ((label, action) in sections) col.addView(ghostButton(label, action))
         val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
