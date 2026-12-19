@@ -626,6 +626,20 @@ fun main() {
         """{"data":{"viewer":{"login":"lz"}},"errors":[{"message":"partial"}]}""")
     check("gql partial data kept", gqlPartial.obj("viewer")?.str("login") == "lz")
 
+    // ---- 贡献日历 ----
+    check("contrib level tiers", com.prism.githubclient.api.ContributionParse.level(0) == 0 &&
+        com.prism.githubclient.api.ContributionParse.level(2) == 1 &&
+        com.prism.githubclient.api.ContributionParse.level(5) == 2 &&
+        com.prism.githubclient.api.ContributionParse.level(8) == 3 &&
+        com.prism.githubclient.api.ContributionParse.level(20) == 4)
+    val calParsed = com.prism.githubclient.api.ContributionParse.calendar(
+        Json.parse("""{"user":{"contributionsCollection":{"contributionCalendar":{"totalContributions":42,"weeks":[{"contributionDays":[{"date":"2026-12-18","contributionCount":3},{"date":"2026-12-19","contributionCount":0}]}]}}}}""") as Json.Obj)
+    check("contrib calendar parse", calParsed?.total == 42L &&
+        calParsed.weeks.size == 1 && calParsed.weeks[0][0].count == 3L &&
+        calParsed.weeks[0][1].date == "2026-12-19")
+    check("contrib calendar missing null",
+        com.prism.githubclient.api.ContributionParse.calendar(Json.objOf()) == null)
+
     println("RESULT passed=$passed failed=$failed")
     if (failed > 0) kotlin.system.exitProcess(1)
 }

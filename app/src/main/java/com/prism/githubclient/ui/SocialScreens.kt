@@ -401,6 +401,7 @@ fun MainActivity.userProfileView(login: String): View {
                     14f, p.textDim,
                 ))
             })
+            inner.addView(contributionCard(login))
             val status = textView("", 14f, p.textDim)
             if (followingState != null) {
                 inner.addView(
