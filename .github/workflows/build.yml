@@ -75,8 +75,12 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEYSTORE_SHA256: ${{ secrets.KEYSTORE_SHA256 }}
         run: |
           echo "$KEYSTORE_BASE64" | base64 -d > /tmp/release.keystore
+          if [ -n "$KEYSTORE_SHA256" ]; then
+            echo "$KEYSTORE_SHA256  /tmp/release.keystore" | sha256sum -c - || { echo "钥匙文件校验不符，疑似上传截断"; exit 1; }
+          fi
           APK=$(ls *.apk | head -1)
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" sign \
             --ks /tmp/release.keystore \
