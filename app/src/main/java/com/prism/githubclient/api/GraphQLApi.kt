@@ -535,3 +535,84 @@ fun GithubApi.blame(owner: String, name: String, ref: String, path: String): Lis
     )
     return BlameParse.ranges(data)
 }
+
+// ---- Issue 层级（父 / 子 Issue）----
+
+data class IssueRef(val id: String, val number: Long, val title: String, val state: String)
+data class IssueHierarchy(
+    val issueId: String,
+    val parent: IssueRef?,
+    val subIssues: List<IssueRef>,
+)
+
+object IssueHierarchyParse {
+    fun ref(o: Json.Obj): IssueRef = IssueRef(
+        id = o.str("id") ?: "",
+        number = o.long("number") ?: 0,
+        title = o.str("title") ?: "",
+        state = o.str("state") ?: "",
+    )
+
+    fun hierarchy(data: Json.Obj): IssueHierarchy? {
+        val issue = data.obj("repository")?.obj("issue") ?: return null
+        return IssueHierarchy(
+            issueId = issue.str("id") ?: "",
+            parent = issue.obj("parent")?.let(::ref),
+            subIssues = issue.obj("subIssues")?.arr("nodes")
+                ?.mapNotNull { (it as? Json.Obj)?.let(::ref) } ?: emptyList(),
+        )
+    }
+}
+
+fun GithubApi.issueHierarchy(owner: String, name: String, number: Long): IssueHierarchy? {
+    val data = graphql(
+        """
+        query(${'$'}owner: String!, ${'$'}name: String!, ${'$'}number: Int!) {
+          repository(owner: ${'$'}owner, name: ${'$'}name) {
+            issue(number: ${'$'}number) {
+              id
+              parent { id number title state }
+              subIssues(first: 30) {
+                totalCount
+                nodes { id number title state }
+              }
+            }
+          }
+          ${GraphQL.RATE_LIMIT_FRAGMENT}
+        }
+        """.trimIndent(),
+        Json.objOf("owner" to owner, "name" to name, "number" to number),
+    )
+    return IssueHierarchyParse.hierarchy(data)
+}
+
+/** 按编号解析 Issue 节点 ID（addSubIssue 需要 ID 而非编号）。 */
+fun GithubApi.issueNodeId(owner: String, name: String, number: Long): String {
+    val data = graphql(
+        """
+        query(${'$'}owner: String!, ${'$'}name: String!, ${'$'}number: Int!) {
+          repository(owner: ${'$'}owner, name: ${'$'}name) {
+            issue(number: ${'$'}number) { id }
+          }
+        }
+        """.trimIndent(),
+        Json.objOf("owner" to owner, "name" to name, "number" to number),
+    )
+    return data.obj("repository")?.obj("issue")?.str("id")
+        ?: throw com.prism.githubclient.core.GraphQLException("Issue #$number 不存在")
+}
+
+fun GithubApi.setSubIssue(issueId: String, subIssueId: String, add: Boolean) {
+    val op = if (add) "addSubIssue" else "removeSubIssue"
+    val inputType = if (add) "AddSubIssueInput" else "RemoveSubIssueInput"
+    graphql(
+        """
+        mutation(${'$'}input: $inputType!) {
+          $op(input: ${'$'}input) { issue { id } }
+        }
+        """.trimIndent(),
+        Json.objOf("input" to Json.objOf(
+            "issueId" to issueId, "subIssueId" to subIssueId,
+        )),
+    )
+}

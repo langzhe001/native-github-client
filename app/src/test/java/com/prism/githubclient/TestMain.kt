@@ -684,6 +684,15 @@ fun main() {
     check("blame line label", com.prism.githubclient.api.BlameParse.lineLabel(blameRanges[0]) == "L1–L5" &&
         com.prism.githubclient.api.BlameParse.lineLabel(blameRanges[1]) == "L6")
 
+    // ---- Issue 层级 ----
+    val hier = com.prism.githubclient.api.IssueHierarchyParse.hierarchy(
+        Json.parse("""{"repository":{"issue":{"id":"I_1","parent":{"id":"I_0","number":1,"title":"epic","state":"OPEN"},"subIssues":{"totalCount":2,"nodes":[{"id":"I_2","number":2,"title":"a","state":"OPEN"},{"id":"I_3","number":3,"title":"b","state":"CLOSED"}]}}}}""") as Json.Obj)
+    check("issue hierarchy parse", hier?.issueId == "I_1" &&
+        hier.parent?.number == 1L && hier.subIssues.size == 2 &&
+        hier.subIssues[1].state == "CLOSED")
+    check("issue hierarchy missing null",
+        com.prism.githubclient.api.IssueHierarchyParse.hierarchy(Json.objOf()) == null)
+
     println("RESULT passed=$passed failed=$failed")
     if (failed > 0) kotlin.system.exitProcess(1)
 }

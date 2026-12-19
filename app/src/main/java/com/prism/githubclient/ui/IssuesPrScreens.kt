@@ -190,6 +190,8 @@ fun MainActivity.issueDetailPlusView(repo: Repo, issue: Issue): View {
             inner.addView(spacer(8))
             if (!fresh.body.isNullOrBlank()) inner.addView(markdownView(fresh.body))
 
+            inner.addView(issueHierarchyCard(repo, fresh.number))
+
             inner.addView(sectionTitle(p, "标签"))
             inner.addView(chipsRow(fresh.labels, "无标签（点按添加）") {
                 push("选择标签") { labelSelectView(repo, fresh.number, fresh.labels) }

@@ -27,6 +27,9 @@ import com.prism.githubclient.api.projectBoard
 import com.prism.githubclient.api.updateProjectItemStatus
 import com.prism.githubclient.api.addProjectDraft
 import com.prism.githubclient.api.blame
+import com.prism.githubclient.api.issueHierarchy
+import com.prism.githubclient.api.issueNodeId
+import com.prism.githubclient.api.setSubIssue
 
 /**
  * GraphQL 面 UI：贡献日历热力图 / 置顶 / Discussions / ProjectsV2 / Blame。
@@ -441,4 +444,69 @@ fun MainActivity.blameView(repo: com.prism.githubclient.api.Repo, path: String):
         inner
     }
     return scroll
+}
+
+// ---- Issue 层级 ----
+
+/** Issue 父/子层级卡：独立 SWR，失败静默（旧仓/无权限不阻断详情页）。 */
+fun MainActivity.issueHierarchyCard(
+    repo: com.prism.githubclient.api.Repo, number: Long,
+): View {
+    val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    fun load() {
+        holder.removeAllViews()
+        async(holder) {
+            val hier = runCatching {
+                api.issueHierarchy(repo.owner, repo.name, number)
+            }.getOrNull()
+            val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            if (hier != null) {
+                val status = textView("", 14f, p.textDim)
+                inner.addView(sectionTitle(p, "层级"))
+                hier.parent?.let { parent ->
+                    inner.addView(textView(
+                        "父 Issue：#${parent.number} ${parent.title}（${parent.state}）",
+                        14f, p.textDim,
+                    ))
+                }
+                if (hier.subIssues.isEmpty()) {
+                    inner.addView(textView("暂无子 Issue", 14f, p.textDim))
+                }
+                for (sub in hier.subIssues) {
+                    inner.addView(card(p).apply {
+                        addView(textView(
+                            "#${sub.number} ${sub.title}（${sub.state}）",
+                            14f, p.text,
+                        ))
+                        addView(ghostButton("移除子 Issue") {
+                            runBg(status, "处理中…", {
+                                api.setSubIssue(hier.issueId, sub.id, add = false)
+                                "已移除"
+                            }) { load() }
+                        })
+                    })
+                }
+                val numInput = input(p, "子 Issue 编号，如 12")
+                inner.addView(spacer(6))
+                inner.addView(numInput)
+                inner.addView(spacer(6))
+                inner.addView(ghostButton("添加子 Issue") {
+                    val n = numInput.text.toString().trim().toLongOrNull()
+                    if (n == null || n <= 0) {
+                        status.text = "请输入有效的 Issue 编号"
+                        return@ghostButton
+                    }
+                    runBg(status, "处理中…", {
+                        val subId = api.issueNodeId(repo.owner, repo.name, n)
+                        api.setSubIssue(hier.issueId, subId, add = true)
+                        "已添加子 Issue #$n"
+                    }) { load() }
+                })
+                inner.addView(status)
+            }
+            inner
+        }
+    }
+    load()
+    return holder
 }
