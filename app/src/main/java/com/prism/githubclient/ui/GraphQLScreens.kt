@@ -21,6 +21,11 @@ import com.prism.githubclient.api.addDiscussionComment
 import com.prism.githubclient.api.setDiscussionClosed
 import com.prism.githubclient.api.setUpvote
 import com.prism.githubclient.api.setDiscussionAnswer
+import com.prism.githubclient.api.myProjects
+import com.prism.githubclient.api.repoProjects
+import com.prism.githubclient.api.projectBoard
+import com.prism.githubclient.api.updateProjectItemStatus
+import com.prism.githubclient.api.addProjectDraft
 
 /**
  * GraphQL 面 UI：贡献日历热力图 / 置顶 / Discussions / ProjectsV2 / Blame。
@@ -277,5 +282,130 @@ fun MainActivity.newDiscussionView(repo: com.prism.githubclient.api.Repo): View 
         inner.addView(status)
         inner
     }
+    return scroll
+}
+
+// ---- ProjectsV2 ----
+
+private fun MainActivity.projectCard(pj: com.prism.githubclient.api.ProjectInfo): View =
+    card(p).apply {
+        addView(textView(pj.title, 15f, p.text, bold = true))
+        addView(textView(
+            listOfNotNull(
+                "#${pj.number}",
+                "${pj.itemCount} 项",
+                if (pj.closed) "已关闭" else null,
+                pj.description?.takeIf { it.isNotBlank() },
+                relativeTime(pj.updatedAt).takeIf { it.isNotBlank() },
+            ).joinToString("  ·  "),
+            13f, p.textDim,
+        ))
+        setOnClickListener { push(pj.title) { projectBoardView(pj.id) } }
+    }
+
+fun MainActivity.myProjectsView(): View {
+    val (scroll, col) = scrollColumn(p)
+    val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    col.addView(holder)
+    async(holder) {
+        val items = api.myProjects()
+        val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        if (items.isEmpty()) inner.addView(emptyState(p, "暂无 Projects"))
+        items.forEach { inner.addView(projectCard(it)) }
+        inner
+    }
+    return scroll
+}
+
+fun MainActivity.repoProjectsView(repo: com.prism.githubclient.api.Repo): View {
+    val (scroll, col) = scrollColumn(p)
+    val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    col.addView(holder)
+    async(holder) {
+        val items = api.repoProjects(repo.owner, repo.name)
+        val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        if (items.isEmpty()) inner.addView(emptyState(p, "此仓库暂无 Projects"))
+        items.forEach { inner.addView(projectCard(it)) }
+        inner
+    }
+    return scroll
+}
+
+fun MainActivity.projectBoardView(projectId: String): View {
+    val (scroll, col) = scrollColumn(p)
+    val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    col.addView(holder)
+    fun load() {
+        holder.removeAllViews()
+        async(holder) {
+            val board = api.projectBoard(projectId)
+            val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            if (board == null) {
+                inner.addView(emptyState(p, "看板不存在或无权限"))
+                return@async inner
+            }
+            val status = textView("", 14f, p.textDim)
+            for ((groupName, groupItems) in
+                com.prism.githubclient.api.ProjectParse.groupByStatus(board)) {
+                inner.addView(groupLabel(p, "$groupName（${groupItems.size}）"))
+                if (groupItems.isEmpty()) {
+                    inner.addView(textView("空", 13f, p.textFaint))
+                }
+                for (item in groupItems) {
+                    inner.addView(card(p).apply {
+                        addView(textView(item.title, 15f, p.text))
+                        if (board.statusFieldId != null && board.statusOptions.isNotEmpty()) {
+                            addView(spacer(6))
+                            val chips = LinearLayout(this@projectBoardView).apply {
+                                orientation = LinearLayout.HORIZONTAL
+                            }
+                            board.statusOptions.take(4).forEach { opt ->
+                                chips.addView(ghostButton(
+                                    if (opt.name == item.status) "✓ ${opt.name}" else opt.name,
+                                ) {
+                                    if (opt.name != item.status) {
+                                        runBg(status, "移动中…", {
+                                            api.updateProjectItemStatus(
+                                                projectId, item.id,
+                                                board.statusFieldId, opt.id,
+                                            )
+                                            "已移动到 ${opt.name}"
+                                        }) { load() }
+                                    }
+                                }.apply {
+                                    layoutParams = LinearLayout.LayoutParams(
+                                        0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f,
+                                    ).apply { rightMargin = dp(6) }
+                                })
+                            }
+                            addView(chips)
+                        }
+                    })
+                }
+            }
+            inner.addView(status)
+            inner.addView(groupLabel(p, "添加草稿条目"))
+            val titleInput = input(p, "标题")
+            val bodyInput = input(p, "正文（可选）", minLines = 3)
+            inner.addView(titleInput)
+            inner.addView(spacer(6))
+            inner.addView(bodyInput)
+            inner.addView(spacer(8))
+            inner.addView(primaryButton("添加草稿") {
+                val title = titleInput.text.toString().trim()
+                if (title.isEmpty()) {
+                    status.text = "标题不能为空"
+                    return@primaryButton
+                }
+                runBg(status, "添加中…", {
+                    api.addProjectDraft(
+                        projectId, title, bodyInput.text.toString().trim())
+                    "已添加"
+                }) { load() }
+            })
+            inner
+        }
+    }
+    load()
     return scroll
 }

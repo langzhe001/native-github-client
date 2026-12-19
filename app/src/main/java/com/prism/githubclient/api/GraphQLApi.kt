@@ -290,3 +290,191 @@ fun GithubApi.setDiscussionAnswer(commentId: String, mark: Boolean) {
         Json.objOf("input" to Json.objOf("id" to commentId)),
     )
 }
+
+// ---- ProjectsV2 ----
+
+data class ProjectInfo(
+    val id: String, val number: Long, val title: String,
+    val description: String?, val closed: Boolean,
+    val updatedAt: String?, val itemCount: Long,
+)
+data class ProjectStatusOption(val id: String, val name: String)
+data class ProjectItem(val id: String, val title: String, val status: String?)
+data class ProjectBoard(
+    val title: String,
+    val statusFieldId: String?,
+    val statusOptions: List<ProjectStatusOption>,
+    val items: List<ProjectItem>,
+)
+
+object ProjectParse {
+    fun projects(nodes: List<Json>): List<ProjectInfo> = nodes.mapNotNull { n ->
+        (n as? Json.Obj)?.let { o ->
+            ProjectInfo(
+                id = o.str("id") ?: "",
+                number = o.long("number") ?: 0,
+                title = o.str("title") ?: "",
+                description = o.str("shortDescription"),
+                closed = o.bool("closed") ?: false,
+                updatedAt = o.str("updatedAt"),
+                itemCount = o.obj("items")?.long("totalCount") ?: 0,
+            )
+        }
+    }
+
+    fun board(data: Json.Obj): ProjectBoard? {
+        val proj = data.obj("node") ?: return null
+        val fields = proj.obj("fields")?.arr("nodes")
+            ?.mapNotNull { it as? Json.Obj } ?: emptyList()
+        val statusField = fields.firstOrNull {
+            it.str("name")?.equals("Status", true) == true && it["options"] != null
+        } ?: fields.firstOrNull { it["options"] != null }
+        val options = statusField?.arr("options")?.mapNotNull { o ->
+            (o as? Json.Obj)?.let {
+                ProjectStatusOption(it.str("id") ?: "", it.str("name") ?: "")
+            }
+        } ?: emptyList()
+        val statusFieldName = statusField?.str("name")
+        val items = proj.obj("items")?.arr("nodes")?.mapNotNull { n ->
+            val o = n as? Json.Obj ?: return@mapNotNull null
+            val content = o.obj("content")
+            val title = content?.str("title") ?: "(无标题)"
+            val number = content?.long("number")
+            val status = o.obj("fieldValues")?.arr("nodes")
+                ?.mapNotNull { it as? Json.Obj }
+                ?.firstOrNull {
+                    it.obj("field")?.str("name") == statusFieldName && it.str("name") != null
+                }?.str("name")
+            ProjectItem(
+                id = o.str("id") ?: "",
+                title = if (number != null) "#$number $title" else title,
+                status = status,
+            )
+        } ?: emptyList()
+        return ProjectBoard(
+            title = proj.str("title") ?: "",
+            statusFieldId = statusField?.str("id"),
+            statusOptions = options,
+            items = items,
+        )
+    }
+
+    /** 看板分组：按状态选项顺序分组，无状态归「未分类」，空组保留。 */
+    fun groupByStatus(board: ProjectBoard): List<Pair<String, List<ProjectItem>>> {
+        val groups = board.statusOptions.map { opt ->
+            opt.name to board.items.filter { it.status == opt.name }
+        }
+        val uncategorized = board.items.filter { item ->
+            board.statusOptions.none { it.name == item.status }
+        }
+        return if (uncategorized.isEmpty()) groups
+            else groups + ("未分类" to uncategorized)
+    }
+}
+
+private const val PROJECT_FIELDS =
+    "id number title shortDescription closed updatedAt items { totalCount }"
+
+fun GithubApi.myProjects(): List<ProjectInfo> {
+    val data = graphql(
+        """
+        query {
+          viewer { projectsV2(first: 20) { nodes { $PROJECT_FIELDS } } }
+          ${GraphQL.RATE_LIMIT_FRAGMENT}
+        }
+        """.trimIndent(),
+    )
+    return ProjectParse.projects(
+        data.obj("viewer")?.obj("projectsV2")?.arr("nodes") ?: emptyList())
+}
+
+fun GithubApi.repoProjects(owner: String, name: String): List<ProjectInfo> {
+    val data = graphql(
+        """
+        query(${'$'}owner: String!, ${'$'}name: String!) {
+          repository(owner: ${'$'}owner, name: ${'$'}name) {
+            projectsV2(first: 20) { nodes { $PROJECT_FIELDS } }
+          }
+          ${GraphQL.RATE_LIMIT_FRAGMENT}
+        }
+        """.trimIndent(),
+        Json.objOf("owner" to owner, "name" to name),
+    )
+    return ProjectParse.projects(
+        data.obj("repository")?.obj("projectsV2")?.arr("nodes") ?: emptyList())
+}
+
+fun GithubApi.projectBoard(projectId: String): ProjectBoard? {
+    val data = graphql(
+        """
+        query(${'$'}id: ID!) {
+          node(id: ${'$'}id) {
+            ... on ProjectV2 {
+              title
+              fields(first: 20) {
+                nodes {
+                  ... on ProjectV2SingleSelectField {
+                    id name options { id name }
+                  }
+                }
+              }
+              items(first: 50) {
+                nodes {
+                  id
+                  content {
+                    ... on Issue { title number }
+                    ... on PullRequest { title number }
+                    ... on DraftIssue { title }
+                  }
+                  fieldValues(first: 10) {
+                    nodes {
+                      ... on ProjectV2ItemFieldSingleSelectValue {
+                        name
+                        field { ... on ProjectV2SingleSelectField { name } }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+          ${GraphQL.RATE_LIMIT_FRAGMENT}
+        }
+        """.trimIndent(),
+        Json.objOf("id" to projectId),
+    )
+    return ProjectParse.board(data)
+}
+
+fun GithubApi.updateProjectItemStatus(
+    projectId: String, itemId: String, fieldId: String, optionId: String,
+) {
+    graphql(
+        """
+        mutation(${'$'}input: UpdateProjectV2ItemFieldValueInput!) {
+          updateProjectV2ItemFieldValue(input: ${'$'}input) {
+            projectV2Item { id }
+          }
+        }
+        """.trimIndent(),
+        Json.objOf("input" to Json.objOf(
+            "projectId" to projectId, "itemId" to itemId, "fieldId" to fieldId,
+            "value" to Json.objOf("singleSelectOptionId" to optionId),
+        )),
+    )
+}
+
+fun GithubApi.addProjectDraft(projectId: String, title: String, body: String) {
+    graphql(
+        """
+        mutation(${'$'}input: AddProjectV2DraftIssueInput!) {
+          addProjectV2DraftIssue(input: ${'$'}input) {
+            projectItem { id }
+          }
+        }
+        """.trimIndent(),
+        Json.objOf("input" to Json.objOf(
+            "projectId" to projectId, "title" to title, "body" to body,
+        )),
+    )
+}

@@ -659,6 +659,23 @@ fun main() {
         Json.parse("""{"repository":{"discussionCategories":{"nodes":[{"id":"DIC_1","name":"Q&A","isAnswerable":true}]}}}""") as Json.Obj)
     check("discussion categories parse", discCats.size == 1 && discCats[0].isAnswerable)
 
+    // ---- ProjectsV2 ----
+    val boardParsed = com.prism.githubclient.api.ProjectParse.board(
+        Json.parse("""{"node":{"title":"Roadmap","fields":{"nodes":[{"id":"F1","name":"Status","options":[{"id":"O1","name":"Todo"},{"id":"O2","name":"Done"}]}]},"items":{"nodes":[{"id":"I1","content":{"title":"a","number":3},"fieldValues":{"nodes":[{"name":"Todo","field":{"name":"Status"}}]}},{"id":"I2","content":{"title":"draft"},"fieldValues":{"nodes":[]}}]}}}""") as Json.Obj)
+    check("project board parse", boardParsed?.title == "Roadmap" &&
+        boardParsed.statusFieldId == "F1" && boardParsed.items.size == 2 &&
+        boardParsed.items[0].title == "#3 a" && boardParsed.items[0].status == "Todo")
+    val boardGroups = boardParsed?.let {
+        com.prism.githubclient.api.ProjectParse.groupByStatus(it)
+    } ?: emptyList()
+    check("project board grouping", boardGroups.map { it.first } ==
+        listOf("Todo", "Done", "未分类") && boardGroups[0].second.size == 1 &&
+        boardGroups[1].second.isEmpty() && boardGroups[2].second.size == 1)
+    val projectsParsed = com.prism.githubclient.api.ProjectParse.projects(
+        (Json.parse("""[{"id":"P1","number":2,"title":"x","closed":false,"items":{"totalCount":9}}]""") as Json.Arr).items)
+    check("projects list parse", projectsParsed.size == 1 &&
+        projectsParsed[0].itemCount == 9L)
+
     println("RESULT passed=$passed failed=$failed")
     if (failed > 0) kotlin.system.exitProcess(1)
 }

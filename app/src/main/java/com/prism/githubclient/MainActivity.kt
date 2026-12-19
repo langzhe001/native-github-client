@@ -62,6 +62,8 @@ import com.prism.githubclient.ui.healthBoardView
 import com.prism.githubclient.ui.contributionCard
 import com.prism.githubclient.ui.pinnedCard
 import com.prism.githubclient.ui.discussionsView
+import com.prism.githubclient.ui.myProjectsView
+import com.prism.githubclient.ui.repoProjectsView
 import com.prism.githubclient.core.DownloadKind
 import com.prism.githubclient.core.DownloadRecord
 import com.prism.githubclient.download.DownloadManager
@@ -930,6 +932,9 @@ class MainActivity : Activity() {
                 ) {
                     push("下载管理") { downloadsView() }
                 },
+                navRow(p, R.drawable.ic_book, "我的 Projects", "项目看板") {
+                    push("我的 Projects") { myProjectsView() }
+                },
                 navRow(p, R.drawable.ic_person, "我的资料", "@${me.login}") {
                     push("我的资料") { userProfileView(me.login) }
                 },
@@ -1020,6 +1025,9 @@ class MainActivity : Activity() {
             },
             navRow(p, R.drawable.ic_note, "Discussions", "讨论区 · 问答采纳") {
                 push("Discussions") { discussionsView(repo) }
+            },
+            navRow(p, R.drawable.ic_book, "Projects", "项目看板 · 状态流转") {
+                push("Projects") { repoProjectsView(repo) }
             },
             navRow(p, R.drawable.ic_person, "贡献者 / Star / Fork", "参与者与社交") {
                 push("贡献者 / Star / Fork") { repoSocialView(repo) }
