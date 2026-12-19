@@ -1,0 +1,122 @@
+package com.prism.githubclient.ui
+
+import android.app.AlertDialog
+import android.content.Context
+import android.graphics.Color
+import android.text.InputType
+import android.view.Gravity
+import android.view.View
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.Switch
+import android.widget.TextView
+import android.widget.Toast
+
+/** 表单通用件：分区标题、输入框、开关行、确认框。功能屏统一用这套，保证结构规整。 */
+
+fun Context.sectionTitle(p: Palette, text: String): TextView =
+    textView(text, 17f, p.text, bold = true).apply {
+        setPadding(0, dp(14), 0, dp(8))
+    }
+
+fun Context.fieldLabel(p: Palette, text: String): TextView =
+    textView(text, 13f, p.textDim).apply { setPadding(0, dp(10), 0, dp(4)) }
+
+fun Context.input(
+    p: Palette, hint: String, initial: String = "",
+    mono: Boolean = false, password: Boolean = false, minLines: Int = 1,
+): EditText = EditText(this).apply {
+    this.hint = hint
+    setText(initial)
+    setTextColor(p.text)
+    setHintTextColor(p.textDim)
+    background = rounded(p.surface, 12, p.border)
+    setPadding(dp(14), dp(12), dp(14), dp(12))
+    textSize = 15f
+    this.minLines = minLines
+    if (mono) typeface = android.graphics.Typeface.MONOSPACE
+    inputType = when {
+        password -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        minLines > 1 -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        else -> InputType.TYPE_CLASS_TEXT
+    }
+    if (minLines > 1) gravity = Gravity.TOP or Gravity.START
+    layoutParams = LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+    )
+}
+
+fun Context.switchRow(p: Palette, label: String, desc: String?, initial: Boolean): Pair<View, Switch> {
+    val sw = Switch(this).apply { isChecked = initial }
+    val row = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(0, dp(8), 0, dp(8))
+        val texts = LinearLayout(this@switchRow).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            addView(textView(label, 15f, p.text))
+            if (!desc.isNullOrBlank()) addView(textView(desc, 13f, p.textDim))
+        }
+        addView(texts)
+        addView(sw)
+    }
+    return row to sw
+}
+
+fun Context.dangerButton(p: Palette, label: String, onClick: () -> Unit): Button = Button(this).apply {
+    text = label
+    setTextColor(Color.WHITE)
+    background = rounded(p.danger, 12)
+    setPadding(dp(16), dp(12), dp(16), dp(12))
+    layoutParams = LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+    ).apply { bottomMargin = dp(10) }
+    setOnClickListener { onClick() }
+}
+
+fun Context.confirm(title: String, message: String, confirmLabel: String = "确认", onConfirm: () -> Unit) {
+    AlertDialog.Builder(this)
+        .setTitle(title)
+        .setMessage(message)
+        .setNegativeButton("取消", null)
+        .setPositiveButton(confirmLabel) { _, _ -> onConfirm() }
+        .show()
+}
+
+/** 危险操作：必须输入指定文本才放行。 */
+fun Context.confirmTyped(title: String, message: String, expected: String, confirmLabel: String, onConfirm: () -> Unit) {
+    val edit = EditText(this).apply {
+        hint = "输入 $expected"
+        setPadding(dp(20), dp(14), dp(20), dp(14))
+    }
+    AlertDialog.Builder(this)
+        .setTitle(title)
+        .setMessage("$message\n\n请输入 $expected 以确认：")
+        .setView(edit)
+        .setNegativeButton("取消", null)
+        .setPositiveButton(confirmLabel) { _, _ ->
+            if (edit.text.toString().trim() == expected) onConfirm()
+            else Toast.makeText(this, "输入不匹配，已取消", Toast.LENGTH_SHORT).show()
+        }
+        .show()
+}
+
+fun Context.toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+
+/** 后台执行 + 状态文本回显，成功/失败都报。 */
+fun runBg(status: TextView, working: String, work: () -> String, after: (() -> Unit)? = null) {
+    status.text = working
+    Thread {
+        try {
+            val msg = work()
+            status.post {
+                status.text = msg
+                after?.invoke()
+            }
+        } catch (e: Exception) {
+            status.post { status.text = "失败：${e.message}" }
+        }
+    }.start()
+}

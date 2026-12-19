@@ -30,18 +30,62 @@ import com.prism.githubclient.ui.rounded
 import com.prism.githubclient.ui.scrollColumn
 import com.prism.githubclient.ui.spacer
 import com.prism.githubclient.ui.textView
+import com.prism.githubclient.ui.uploadView
+import com.prism.githubclient.ui.newFileView
+import com.prism.githubclient.ui.fileActionsView
+import com.prism.githubclient.ui.repoSettingsView
+import com.prism.githubclient.ui.createRepoView
+import com.prism.githubclient.ui.secretsView
 import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : Activity() {
-    private lateinit var p: Palette
+    internal lateinit var p: Palette
     private lateinit var tokenStore: TokenStore
-    private var token: String? = null
+    internal var token: String? = null
     private var tokenKind: String = "pat"
-    private lateinit var http: GithubHttp
-    private lateinit var api: GithubApi
+    internal lateinit var http: GithubHttp
+    internal lateinit var api: GithubApi
     private val navStack = mutableListOf<Pair<String, () -> View>>()
     private var tab = 0
     private val polling = AtomicBoolean(false)
+    internal var pickCallback: ((List<Uri>) -> Unit)? = null
+    internal fun pickFiles(multiple: Boolean, cb: (List<Uri>) -> Unit) {
+        pickCallback = cb
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            type = "*/*"
+            addCategory(Intent.CATEGORY_OPENABLE)
+            if (multiple) putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        }
+        startActivityForResult(intent, 4101)
+    }
+    internal fun pickTree(cb: (List<Uri>) -> Unit) {
+        pickCallback = cb
+        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), 4102)
+    }
+    internal fun saveFile(suggestedName: String, cb: (Uri?) -> Unit) {
+        saveCallback = cb
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            type = "application/octet-stream"
+            addCategory(Intent.CATEGORY_OPENABLE)
+            putExtra(Intent.EXTRA_TITLE, suggestedName)
+        }
+        startActivityForResult(intent, 4103)
+    }
+    internal var saveCallback: ((Uri?) -> Unit)? = null
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (resultCode != RESULT_OK) { pickCallback = null; saveCallback?.invoke(null); saveCallback = null; return }
+        when (requestCode) {
+            4101, 4102 -> {
+                val uris = mutableListOf<Uri>()
+                data?.clipData?.let { cd -> for (i in 0 until cd.itemCount) uris.add(cd.getItemAt(i).uri) }
+                if (uris.isEmpty()) data?.data?.let { uris.add(it) }
+                val cb = pickCallback; pickCallback = null; cb?.invoke(uris)
+            }
+            4103 -> { val cb = saveCallback; saveCallback = null; cb?.invoke(data?.data) }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -75,12 +119,13 @@ class MainActivity : Activity() {
 
     private fun tabTitle(t: Int) = when (t) { 0 -> "我的仓库"; 1 -> "搜索"; else -> "我的" }
 
-    private fun push(title: String, builder: () -> View) {
+    internal fun push(title: String, builder: () -> View) {
         navStack.add(title to builder)
         renderTop()
     }
 
-    private fun renderTop() {
+    internal fun renderTop() {
+        window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         val (title, builder) = navStack.last()
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -155,7 +200,7 @@ class MainActivity : Activity() {
     }
 
     // ---------- 通用 ----------
-    private fun async(
+    internal fun async(
         container: LinearLayout,
         work: () -> View,
     ) {
@@ -183,7 +228,7 @@ class MainActivity : Activity() {
         }.start()
     }
 
-    private fun primaryButton(label: String, onClick: () -> Unit): Button = Button(this).apply {
+    internal fun primaryButton(label: String, onClick: () -> Unit): Button = Button(this).apply {
         text = label
         setTextColor(Color.WHITE)
         background = rounded(p.accent, 12)
@@ -194,7 +239,7 @@ class MainActivity : Activity() {
         setOnClickListener { onClick() }
     }
 
-    private fun ghostButton(label: String, onClick: () -> Unit): Button = Button(this).apply {
+    internal fun ghostButton(label: String, onClick: () -> Unit): Button = Button(this).apply {
         text = label
         setTextColor(p.accent)
         background = rounded(p.surfaceMuted, 12, p.border)
@@ -205,7 +250,7 @@ class MainActivity : Activity() {
         setOnClickListener { onClick() }
     }
 
-    private fun repoCard(repo: Repo): View = card(p).apply {
+    internal fun repoCard(repo: Repo): View = card(p).apply {
         addView(textView(repo.fullName, 16f, p.text, bold = true))
         if (!repo.description.isNullOrBlank()) {
             addView(textView(repo.description, 14f, p.textDim))
@@ -337,6 +382,7 @@ class MainActivity : Activity() {
     // ---------- 仓库列表 / 搜索 / 我的 ----------
     private fun repoListView(): View {
         val (scroll, col) = scrollColumn(p)
+        col.addView(primaryButton("新建仓库") { push("新建仓库") { createRepoView() } })
         async(col) {
             val page = api.myRepos()
             val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -407,7 +453,7 @@ class MainActivity : Activity() {
     }
 
     // ---------- 仓库详情 ----------
-    private fun repoDetailView(repo: Repo): View {
+    internal fun repoDetailView(repo: Repo): View {
         val (scroll, col) = scrollColumn(p)
         col.addView(card(p).apply {
             if (!repo.description.isNullOrBlank()) addView(textView(repo.description, 15f, p.text))
@@ -419,9 +465,12 @@ class MainActivity : Activity() {
         })
         val sections = listOf(
             "文件" to { push("文件") { fileTreeView(repo, "") } },
+            "上传文件" to { push("上传文件") { uploadView(repo) } },
             "Issue / PR" to { push("Issue / PR") { issueListView(repo) } },
             "Actions" to { push("Actions") { actionsView(repo) } },
             "Releases" to { push("Releases") { releasesView(repo) } },
+            "Secrets / Variables" to { push("Secrets / Variables") { secretsView(repo) } },
+            "仓库设置" to { push("仓库设置") { repoSettingsView(repo) } },
         )
         for ((label, action) in sections) col.addView(ghostButton(label, action))
         val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -439,9 +488,11 @@ class MainActivity : Activity() {
         return scroll
     }
 
-    private fun fileTreeView(repo: Repo, path: String): View {
+    internal fun fileTreeView(repo: Repo, path: String): View {
         val (scroll, col) = scrollColumn(p)
         if (path.isNotEmpty()) col.addView(textView(path, 14f, p.textDim, mono = true))
+        col.addView(ghostButton("上传到此目录") { push("上传文件") { uploadView(repo) } })
+        col.addView(ghostButton("新建文件") { push("新建文件") { newFileView(repo, path) } })
         val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         col.addView(holder)
         async(holder) {
@@ -474,8 +525,9 @@ class MainActivity : Activity() {
         return scroll
     }
 
-    private fun fileView(repo: Repo, path: String): View {
+    internal fun fileView(repo: Repo, path: String): View {
         val (scroll, col) = scrollColumn(p)
+        col.addView(ghostButton("编辑 / 重命名 / 删除") { push("文件操作") { fileActionsView(repo, path) } })
         val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         col.addView(holder)
         async(holder) {
@@ -488,7 +540,7 @@ class MainActivity : Activity() {
         return scroll
     }
 
-    private fun markdownView(md: String): View {
+    internal fun markdownView(md: String): View {
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         for (block in Markdown.parse(md)) {
             when (block) {
@@ -515,7 +567,7 @@ class MainActivity : Activity() {
     }
 
     // ---------- Issue/PR ----------
-    private fun issueListView(repo: Repo): View {
+    internal fun issueListView(repo: Repo): View {
         val (scroll, col) = scrollColumn(p)
         val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         col.addView(holder)
@@ -538,7 +590,7 @@ class MainActivity : Activity() {
         return scroll
     }
 
-    private fun issueDetailView(repo: Repo, issue: Issue): View {
+    internal fun issueDetailView(repo: Repo, issue: Issue): View {
         val (scroll, col) = scrollColumn(p)
         col.addView(textView(issue.title, 20f, p.text, bold = true))
         col.addView(textView("@${issue.author} · ${issue.state}", 14f, p.textDim))
@@ -598,7 +650,7 @@ class MainActivity : Activity() {
 
 
     // ---------- Actions / Releases ----------
-    private fun actionsView(repo: Repo): View {
+    internal fun actionsView(repo: Repo): View {
         val (scroll, col) = scrollColumn(p)
         val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         col.addView(holder)
@@ -621,7 +673,7 @@ class MainActivity : Activity() {
         return scroll
     }
 
-    private fun releasesView(repo: Repo): View {
+    internal fun releasesView(repo: Repo): View {
         val (scroll, col) = scrollColumn(p)
         val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         col.addView(holder)

@@ -11,19 +11,19 @@ import java.net.URLEncoder
  * API 层（1a 子集）：按清单分域组织，只实现冻结子集，长尾见 docs/backlog.md。
  * 服务端返回 URL 不直接跟随：能自拼路径一律自拼。
  */
-class GithubApi(private val http: GithubHttp) {
+class GithubApi(internal val http: GithubHttp) {
 
-    private fun enc(s: String): String = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
+    internal fun enc(s: String): String = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
 
-    private fun encPath(path: String): String = path.split('/').joinToString("/") { enc(it) }
+    internal fun encPath(path: String): String = path.split('/').joinToString("/") { enc(it) }
 
-    private fun getJson(url: String): Pair<Json, Map<String, String>> {
+    internal fun getJson(url: String): Pair<Json, Map<String, String>> {
         val resp = http.request("GET", url)
         ensureOk(resp.status, resp.bodyText(), resp.headers)
         return Json.parse(resp.bodyText()) to resp.headers
     }
 
-    private fun ensureOk(status: Int, body: String, headers: Map<String, String>) {
+    internal fun ensureOk(status: Int, body: String, headers: Map<String, String>) {
         if (status in 200..299) return
         val msg = runCatching { (Json.parse(body) as? Json.Obj)?.str("message") }.getOrNull()
         throw ApiException(
@@ -33,7 +33,7 @@ class GithubApi(private val http: GithubHttp) {
         )
     }
 
-    private fun postJson(url: String, payload: Json.Obj): Json {
+    internal fun postJson(url: String, payload: Json.Obj): Json {
         val resp = http.request(
             "POST", url,
             body = payload.render().toByteArray(Charsets.UTF_8),
@@ -43,7 +43,7 @@ class GithubApi(private val http: GithubHttp) {
         return if (resp.body.isEmpty()) Json.Null else Json.parse(resp.bodyText())
     }
 
-    private fun patchJson(url: String, payload: Json.Obj): Json {
+    internal fun patchJson(url: String, payload: Json.Obj): Json {
         val resp = http.request(
             "PATCH", url,
             body = payload.render().toByteArray(Charsets.UTF_8),
@@ -170,5 +170,21 @@ class GithubApi(private val http: GithubHttp) {
             "https://api.github.com/repos/${enc(owner)}/${enc(name)}/releases?per_page=30"
         )
         return (j as? Json.Arr)?.items?.mapNotNull { (it as? Json.Obj)?.let(Parse::release) } ?: emptyList()
+    }
+
+    internal fun putJson(url: String, payload: Json.Obj?): Json {
+        val resp = http.request("PUT", url, body = payload?.render()?.toByteArray(Charsets.UTF_8), contentType = "application/json")
+        ensureOk(resp.status, resp.bodyText(), resp.headers)
+        return if (resp.body.isEmpty()) Json.Null else Json.parse(resp.bodyText())
+    }
+    internal fun deleteJson(url: String, payload: Json.Obj? = null): Json {
+        val resp = http.request("DELETE", url, body = payload?.render()?.toByteArray(Charsets.UTF_8), contentType = "application/json")
+        ensureOk(resp.status, resp.bodyText(), resp.headers)
+        return if (resp.body.isEmpty()) Json.Null else Json.parse(resp.bodyText())
+    }
+    internal fun requestRaw(method: String, url: String, body: ByteArray? = null, contentType: String? = null, accept: String = "application/vnd.github+json", maxBodyBytes: Int = 64*1024*1024): com.prism.githubclient.net.HttpResponse {
+        val resp = http.request(method, url, body = body, contentType = contentType, accept = accept, maxBodyBytes = maxBodyBytes)
+        ensureOk(resp.status, resp.bodyText(), resp.headers)
+        return resp
     }
 }

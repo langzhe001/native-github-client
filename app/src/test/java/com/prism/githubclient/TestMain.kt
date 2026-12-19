@@ -8,6 +8,8 @@ import com.prism.githubclient.core.Redact
 import com.prism.githubclient.core.Whitelist
 import com.prism.githubclient.crypto.Blake2b
 import com.prism.githubclient.crypto.SealedBox
+import com.prism.githubclient.api.SecretNames
+import com.prism.githubclient.api.ZipExtract
 
 private var passed = 0
 private var failed = 0
@@ -140,6 +142,25 @@ fun main() {
     check("md external image blocked", mdBlocks.filterIsInstance<Markdown.Block.Image>().any { !it.allowed })
     check("md camo image allowed", mdBlocks.filterIsInstance<Markdown.Block.Image>().any { it.allowed })
     check("md html not rendered", Markdown.inline("<script>alert(1)</script>").contains("<script>"))
+    // ---- Secrets 名称校验 ----
+    check("secret name ok", SecretNames.validate("MY_KEY_1") == null)
+    check("secret name digit start", SecretNames.validate("1KEY") != null)
+    check("secret name github prefix", SecretNames.validate("github_token") != null)
+    check("secret name dash", SecretNames.validate("MY-KEY") != null)
+    check("secret name empty", SecretNames.validate("") != null)
+    // ---- Zip 解包 ----
+    fun makeZip(entries: List<Pair<String, String>>): ByteArray {
+        val baos = java.io.ByteArrayOutputStream()
+        java.util.zip.ZipOutputStream(baos).use { z ->
+            for ((n, c) in entries) { z.putNextEntry(java.util.zip.ZipEntry(n)); z.write(c.toByteArray()); z.closeEntry() }
+        }
+        return baos.toByteArray()
+    }
+    val zipped = ZipExtract.extract(makeZip(listOf("a.txt" to "hi", "dir/b.txt" to "yo")))
+    check("zip extract ok", zipped.size == 2 && zipped[0].bytes.toString(Charsets.UTF_8) == "hi")
+    check("zip slip blocked", runCatching { ZipExtract.extract(makeZip(listOf("../evil.txt" to "x"))) }.isFailure)
+    check("zip abs blocked", runCatching { ZipExtract.extract(makeZip(listOf("/etc/passwd" to "x"))) }.isFailure)
+    check("zip entry limit", runCatching { ZipExtract.extract(makeZip(listOf("a" to "1", "b" to "2")), maxEntries = 1) }.isFailure)
     println("RESULT passed=$passed failed=$failed")
     if (failed > 0) kotlin.system.exitProcess(1)
 }

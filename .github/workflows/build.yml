@@ -34,6 +34,8 @@ jobs:
           /tmp/kotlinc/bin/kotlinc -include-runtime -d /tmp/testout/test.jar \
             app/src/main/java/com/prism/githubclient/core/*.kt \
             app/src/main/java/com/prism/githubclient/crypto/*.kt \
+            app/src/main/java/com/prism/githubclient/net/*.kt \
+            app/src/main/java/com/prism/githubclient/api/*.kt \
             app/src/test/java/com/prism/githubclient/TestMain.kt
           java -jar /tmp/testout/test.jar
 
