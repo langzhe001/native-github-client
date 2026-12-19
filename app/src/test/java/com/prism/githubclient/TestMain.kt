@@ -5,7 +5,10 @@ import com.prism.githubclient.core.Markdown
 import com.prism.githubclient.core.Json
 import com.prism.githubclient.core.Paths
 import com.prism.githubclient.core.Redact
+import com.prism.githubclient.core.SigningSecrets
 import com.prism.githubclient.core.Whitelist
+import com.prism.githubclient.core.WorkflowForm
+import com.prism.githubclient.core.WorkflowGen
 import com.prism.githubclient.crypto.Blake2b
 import com.prism.githubclient.crypto.SealedBox
 import com.prism.githubclient.api.SecretNames
@@ -354,6 +357,29 @@ fun main() {
         apiT.requestRaw("GET", "https://api.github.com/repos/o/r/vulnerability-alerts")
     }.exceptionOrNull() is CacheMissException && fake.requests == beforeRaw)
     apiT.fetchMode = GithubApi.FetchMode.NORMAL
+
+
+    // ---- 工作流生成器 ----
+    val wfForm = WorkflowForm(targetRepo = "owner/my-app", branch = "master", jdkVersion = "21",
+        gradleVersion = "8.10.2", moduleDir = "android/app", apkDir = "android/app/build/outputs/apk")
+    val wfYaml = WorkflowGen.generate(wfForm)
+    check("wf fields injected", wfYaml.contains("branches: [master]") && wfYaml.contains("java-version: '21'")
+        && wfYaml.contains("gradle-version: '8.10.2'") && wfYaml.contains("android/app/build.gradle")
+        && wfYaml.contains("find android/app/build/outputs/apk") && wfYaml.contains("my-app-v\$VERSION.apk"))
+    check("wf secrets names match signing", SigningSecrets.NAMES.all { wfYaml.contains("secrets.$it") }
+        && SigningSecrets.NAMES.size == 5)
+    check("wf template complete", WorkflowGen.validateYaml(wfYaml).isEmpty()
+        && wfYaml.contains("actions/checkout@") && wfYaml.contains("gh release create"))
+    check("wf no-release omits publish", !WorkflowGen.generate(wfForm.copy(publishRelease = false))
+        .contains("gh release"))
+    check("wf debug fallback derived", wfYaml.contains("assembleDebug"))
+    check("wf form valid", WorkflowGen.validateForm(wfForm).isEmpty())
+    check("wf form empty path blocked", WorkflowGen.validateForm(wfForm.copy(moduleDir = "")).isNotEmpty())
+    check("wf form traversal blocked", WorkflowGen.validateForm(wfForm.copy(apkDir = "../out")).isNotEmpty())
+    check("wf form bad repo blocked", WorkflowGen.validateForm(wfForm.copy(targetRepo = "noslash")).isNotEmpty())
+    check("wf yaml missing secret blocked",
+        WorkflowGen.validateYaml(wfYaml.replace("secrets.KEY_ALIAS", "secrets.OTHER")).isNotEmpty())
+    check("wf yaml tab blocked", WorkflowGen.validateYaml(wfYaml.replace("  push:", "\tpush:")).isNotEmpty())
 
     println("RESULT passed=$passed failed=$failed")
     if (failed > 0) kotlin.system.exitProcess(1)

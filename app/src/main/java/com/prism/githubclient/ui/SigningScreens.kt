@@ -9,7 +9,12 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.prism.githubclient.MainActivity
+import com.prism.githubclient.api.createOrUpdateFile
+import com.prism.githubclient.api.fileSha
 import com.prism.githubclient.api.putSecret
+import com.prism.githubclient.core.SigningSecrets
+import com.prism.githubclient.core.WorkflowForm
+import com.prism.githubclient.core.WorkflowGen
 import com.prism.githubclient.auth.SigningProfile
 import com.prism.githubclient.auth.SigningProfileStore
 import com.prism.githubclient.crypto.Pkcs12Keystore
@@ -30,9 +35,7 @@ import java.util.Locale
  * 信封加密）、不入日志；推送用 CharArray 并在结束后清零。
  */
 
-private val SIGNING_SECRET_NAMES = listOf(
-    "KEYSTORE_BASE64", "KEYSTORE_SHA256", "KEYSTORE_PASSWORD", "KEY_ALIAS", "KEY_PASSWORD",
-)
+private val SIGNING_SECRET_NAMES = SigningSecrets.NAMES
 
 fun MainActivity.signingHomeView(): View {
     window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -89,6 +92,9 @@ private fun MainActivity.signingProfileCard(
     addView(spacer(8))
     addView(primaryButton("推送到仓库") {
         push("推送签名到仓库") { signingPushView(profile) }
+    })
+    addView(ghostButton("工作流生成器") {
+        push("工作流生成器") { signingWorkflowView(profile) }
     })
     val row = LinearLayout(this@signingProfileCard).apply { orientation = LinearLayout.HORIZONTAL }
     row.addView(ghostButton("导出备份") {}.apply {
@@ -403,3 +409,276 @@ private fun charsOf(input: EditText): CharArray =
 
 private fun fmtDate(epochMs: Long): String =
     SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(epochMs))
+
+// ---------- 工作流生成器 ----------
+
+/** 把档案五项 Secrets 写入单个仓库，逐项回调回执（成功 true）。明文用后清零。 */
+private fun MainActivity.pushSigningSecrets(
+    profile: SigningProfile,
+    owner: String,
+    name: String,
+    receipt: (String, Boolean) -> Unit,
+): Boolean {
+    val values: List<Pair<String, CharArray>> = listOf(
+        "KEYSTORE_BASE64" to Base64.getEncoder()
+            .encodeToString(profile.keystoreBytes).toCharArray(),
+        "KEYSTORE_SHA256" to MessageDigest.getInstance("SHA-256")
+            .digest(profile.keystoreBytes)
+            .joinToString("") { "%02x".format(it) }.toCharArray(),
+        "KEYSTORE_PASSWORD" to profile.storePassword.toCharArray(),
+        "KEY_ALIAS" to profile.alias.toCharArray(),
+        "KEY_PASSWORD" to profile.keyPassword.toCharArray(),
+    )
+    var ok = true
+    try {
+        for ((secretName, value) in values) {
+            try {
+                api.putSecret(owner, name, secretName, value)
+                receipt("成功  $owner/$name · $secretName", true)
+            } catch (e: Exception) {
+                ok = false
+                receipt("失败  $owner/$name · $secretName：${e.message}", false)
+            }
+        }
+    } finally {
+        values.forEach { it.second.fill('\u0000') }
+    }
+    return ok
+}
+
+fun MainActivity.signingWorkflowView(profile: SigningProfile): View {
+    window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    val (scroll, col) = scrollColumn(p)
+
+    col.addView(card(p).apply {
+        addView(textView("工作流生成器 · ${profile.label}", 16f, p.text, bold = true))
+        addView(textView(
+            "按表单生成打包工作流，签名五项变量名与本档案推送的 Secrets 固定一致；" +
+                "模块目录与 APK 输出目录按您的项目结构填，避免签名文件与目录不适配。" +
+                "生成后可预览微调，保存到仓库 .github/workflows/build.yml，或与推送变量一键连做。",
+            14f, p.textDim,
+        ))
+    })
+
+    val defaults = WorkflowForm()
+    val repoInput = input(p, "目标仓库 owner/repo", mono = true)
+    val branchInput = input(p, "触发/保存分支", initial = defaults.branch, mono = true)
+    val jdkInput = input(p, "JDK 版本", initial = defaults.jdkVersion, mono = true)
+    val gradleInput = input(p, "Gradle 版本", initial = defaults.gradleVersion, mono = true)
+    val cmdInput = input(p, "构建命令", initial = defaults.buildCommand, mono = true)
+    val moduleInput = input(p, "模块目录", initial = defaults.moduleDir, mono = true)
+    val apkDirInput = input(p, "APK 输出目录", initial = defaults.apkDir, mono = true)
+    val releaseNameInput = input(p, "发布包命名，{repo}/{version} 占位", initial = defaults.releaseName, mono = true)
+    val (publishRow, publishSwitch) = switchRow(p, "发布到 GitHub Release", "按 versionName 打标签上传签名包", true)
+
+    col.addView(card(p).apply {
+        addView(fieldLabel(p, "目标仓库")); addView(repoInput)
+        addView(fieldLabel(p, "触发/保存分支")); addView(branchInput)
+        addView(fieldLabel(p, "JDK 版本")); addView(jdkInput)
+        addView(fieldLabel(p, "Gradle 版本")); addView(gradleInput)
+        addView(fieldLabel(p, "构建命令")); addView(cmdInput)
+        addView(fieldLabel(p, "模块目录（build.gradle 所在目录）")); addView(moduleInput)
+        addView(fieldLabel(p, "APK 输出目录")); addView(apkDirInput)
+        addView(fieldLabel(p, "发布包命名")); addView(releaseNameInput)
+        addView(publishRow)
+    })
+
+    val status = textView("", 14f, p.textDim)
+    val receipts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    val preview = input(p, "点「生成预览」后在此查看/微调工作流内容", mono = true, minLines = 14)
+
+    fun form() = WorkflowForm(
+        targetRepo = repoInput.text.toString().trim(),
+        branch = branchInput.text.toString().trim(),
+        jdkVersion = jdkInput.text.toString().trim(),
+        gradleVersion = gradleInput.text.toString().trim(),
+        buildCommand = cmdInput.text.toString().trim(),
+        moduleDir = moduleInput.text.toString().trim().trim('/'),
+        apkDir = apkDirInput.text.toString().trim().trim('/'),
+        publishRelease = publishSwitch.isChecked,
+        releaseName = releaseNameInput.text.toString().trim(),
+    )
+
+    fun checkedYaml(): String? {
+        val yaml = preview.text.toString()
+        val errors = WorkflowGen.validateYaml(yaml)
+        if (errors.isNotEmpty()) {
+            status.text = "校验未通过：\n" + errors.joinToString("\n")
+            return null
+        }
+        return yaml
+    }
+
+    fun addReceipt(line: String, ok: Boolean) {
+        runOnUiThread {
+            receipts.addView(textView(line, 14f, if (ok) p.success else p.danger, mono = true))
+        }
+    }
+
+    /** 保存工作流到仓库（后台线程调用）；已存在须带 sha 更新。返回回执文案。 */
+    fun saveWorkflow(f: WorkflowForm, yaml: String): String {
+        val owner = f.targetRepo.substringBefore('/')
+        val name = f.targetRepo.substringAfter('/')
+        val sha = api.fileSha(owner, name, ".github/workflows/build.yml", f.branch)
+        api.createOrUpdateFile(
+            owner, name, ".github/workflows/build.yml",
+            yaml.toByteArray(Charsets.UTF_8),
+            if (sha == null) "ci: 添加打包工作流（软件签名生成）" else "ci: 更新打包工作流（软件签名生成）",
+            f.branch, sha,
+        )
+        return if (sha == null) "成功  ${f.targetRepo} · .github/workflows/build.yml 已创建"
+        else "成功  ${f.targetRepo} · .github/workflows/build.yml 已覆盖更新"
+    }
+
+    col.addView(primaryButton("生成预览") {
+        val f = form()
+        val errors = WorkflowGen.validateForm(f)
+        if (errors.isNotEmpty()) {
+            status.text = "表单校验未通过：\n" + errors.joinToString("\n")
+        } else {
+            preview.setText(WorkflowGen.generate(f))
+            status.text = "已生成，可在下方预览微调；保存前会再校验签名变量名一致性。"
+        }
+    })
+    col.addView(fieldLabel(p, "工作流预览（可微调）"))
+    col.addView(preview)
+    col.addView(spacer(10))
+
+    val saveBtn = primaryButton("保存到仓库") {}
+    val comboBtn = primaryButton("一键连做：推送签名变量 + 保存工作流") {}
+    col.addView(saveBtn)
+    col.addView(comboBtn)
+    col.addView(ghostButton("导出 build.yml 文件") {
+        val yaml = checkedYaml() ?: return@ghostButton
+        saveFile("build.yml") { uri ->
+            if (uri == null) return@saveFile
+            Thread {
+                try {
+                    contentResolver.openOutputStream(uri)?.use {
+                        it.write(yaml.toByteArray(Charsets.UTF_8))
+                    } ?: throw IllegalStateException("无法打开目标文件")
+                    runOnUiThread { status.text = "已导出 build.yml" }
+                } catch (e: Exception) {
+                    runOnUiThread { status.text = "导出失败：${e.message}" }
+                }
+            }.start()
+        }
+    })
+    col.addView(status)
+    col.addView(receipts)
+
+    saveBtn.setOnClickListener {
+        val f = form()
+        val formErrors = WorkflowGen.validateForm(f)
+        if (formErrors.isNotEmpty()) {
+            status.text = "表单校验未通过：\n" + formErrors.joinToString("\n")
+            return@setOnClickListener
+        }
+        val yaml = checkedYaml() ?: return@setOnClickListener
+        saveBtn.isEnabled = false
+        status.text = "正在检查仓库现有工作流…"
+        Thread {
+            val owner = f.targetRepo.substringBefore('/')
+            val name = f.targetRepo.substringAfter('/')
+            val existing = try {
+                api.fileSha(owner, name, ".github/workflows/build.yml", f.branch)
+            } catch (e: Exception) {
+                runOnUiThread {
+                    status.text = "检查失败：${e.message}"
+                    saveBtn.isEnabled = true
+                }
+                return@Thread
+            }
+            runOnUiThread {
+                confirm(
+                    if (existing == null) "保存工作流" else "覆盖现有工作流",
+                    if (existing == null) {
+                        "把工作流保存到 ${f.targetRepo} 的 .github/workflows/build.yml（分支 ${f.branch}）？" +
+                            "保存即触发一轮构建。"
+                    } else {
+                        "${f.targetRepo} 已有 .github/workflows/build.yml，保存将覆盖现有文件并触发构建。确认覆盖？"
+                    },
+                    confirmLabel = if (existing == null) "保存" else "覆盖保存",
+                ) {
+                    status.text = "正在保存…"
+                    Thread {
+                        try {
+                            addReceipt(saveWorkflow(f, yaml), true)
+                            runOnUiThread {
+                                status.text = "工作流已保存，构建已触发；若该仓库还没推送签名变量，请先推送或用一键连做。"
+                            }
+                        } catch (e: Exception) {
+                            addReceipt("失败  保存工作流：${e.message}", false)
+                            runOnUiThread { status.text = "保存失败，见回执。" }
+                        } finally {
+                            runOnUiThread { saveBtn.isEnabled = true }
+                        }
+                    }.start()
+                }
+                saveBtn.isEnabled = true
+            }
+        }.start()
+    }
+
+    comboBtn.setOnClickListener {
+        val f = form()
+        val formErrors = WorkflowGen.validateForm(f)
+        if (formErrors.isNotEmpty()) {
+            status.text = "表单校验未通过：\n" + formErrors.joinToString("\n")
+            return@setOnClickListener
+        }
+        val yaml = checkedYaml() ?: return@setOnClickListener
+        comboBtn.isEnabled = false
+        status.text = "正在检查仓库现有工作流…"
+        Thread {
+            val owner = f.targetRepo.substringBefore('/')
+            val name = f.targetRepo.substringAfter('/')
+            val existing = try {
+                api.fileSha(owner, name, ".github/workflows/build.yml", f.branch)
+            } catch (e: Exception) {
+                runOnUiThread {
+                    status.text = "检查失败：${e.message}"
+                    comboBtn.isEnabled = true
+                }
+                return@Thread
+            }
+            runOnUiThread {
+                confirm(
+                    "一键连做",
+                    "把「${profile.label}」五项签名 Secrets 写入 ${f.targetRepo}，" +
+                        (if (existing == null) "并创建" else "并覆盖现有") +
+                        " .github/workflows/build.yml（分支 ${f.branch}），保存即触发签名构建。确认？",
+                    confirmLabel = "连做",
+                ) {
+                    receipts.removeAllViews()
+                    status.text = "正在推送签名变量并保存工作流…"
+                    Thread {
+                        try {
+                            val secretsOk = pushSigningSecrets(profile, owner, name) { line, ok ->
+                                addReceipt(line, ok)
+                            }
+                            var workflowOk = true
+                            try {
+                                addReceipt(saveWorkflow(f, yaml), true)
+                            } catch (e: Exception) {
+                                workflowOk = false
+                                addReceipt("失败  保存工作流：${e.message}", false)
+                            }
+                            runOnUiThread {
+                                status.text = if (secretsOk && workflowOk) {
+                                    "连做完成：签名变量与工作流均已就绪，构建已触发，去仓库 Actions/Release 看签名包。"
+                                } else {
+                                    "连做未全成，失败项见回执，可重试（明文未保存）。"
+                                }
+                            }
+                        } finally {
+                            runOnUiThread { comboBtn.isEnabled = true }
+                        }
+                    }.start()
+                }
+                comboBtn.isEnabled = true
+            }
+        }.start()
+    }
+    return scroll
+}
