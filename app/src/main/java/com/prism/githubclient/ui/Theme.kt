@@ -249,23 +249,9 @@ fun languageColor(lang: String?): Int = when (lang) {
     else -> Color.rgb(163, 160, 142)
 }
 
-/** ISO 时间转相对时间（x 分钟前/昨天/x 天前），解析失败回原样截断。 */
-fun relativeTime(iso: String?): String {
-    if (iso.isNullOrBlank()) return ""
-    return try {
-        val fmt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
-            timeZone = TimeZone.getTimeZone("UTC")
-        }
-        val diff = System.currentTimeMillis() - fmt.parse(iso)!!.time
-        val min = diff / 60_000
-        when {
-            min < 1 -> "刚刚"
-            min < 60 -> "$min 分钟前"
-            min < 60 * 24 -> "${min / 60} 小时前"
-            min < 60 * 24 * 30 -> "${min / (60 * 24)} 天前"
-            else -> iso.take(10)
-        }
-    } catch (_: Exception) {
-        iso.take(10)
-    }
-}
+/**
+ * 全站时间显示（大王规则）：一天内相对时间，超过一天具体日期。
+ * 实现在 core.TimeFmt，此处保留旧名供各屏调用。
+ */
+fun relativeTime(iso: String?, withTime: Boolean = false): String =
+    com.prism.githubclient.core.TimeFmt.formatIso(iso, withTime = withTime)

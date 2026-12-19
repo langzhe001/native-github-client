@@ -138,16 +138,6 @@ fun GithubApi.runJobs(owner: String, name: String, runId: Long): List<Job> =
 
 // ---- 日志（敏感：只回内存，不落盘）----
 
-/**
- * GET /repos/{owner}/{repo}/actions/runs/{run_id}/logs，302 跳 Azure Blob
- * 由网络层下载窄例外处理，返回全部日志 zip 字节，上限 64MB。
- */
-fun GithubApi.runLogs(owner: String, name: String, runId: Long): ByteArray =
-    requestRaw(
-        "GET",
-        "${actionsRepoPath(owner, name)}/actions/runs/$runId/logs",
-        maxBodyBytes = 64 * 1024 * 1024,
-    ).body
 
 /**
  * GET /repos/{owner}/{repo}/actions/jobs/{job_id}/logs，返回纯文本日志。
@@ -175,16 +165,6 @@ fun GithubApi.runArtifacts(owner: String, name: String, runId: Long): List<Artif
         )
     }
 
-/**
- * GET /repos/{owner}/{repo}/actions/artifacts/{artifact_id}/zip，302 落点
- * 由网络层下载窄例外处理，返回 zip 字节，上限 64MB。
- */
-fun GithubApi.downloadArtifact(owner: String, name: String, artifactId: Long): ByteArray =
-    requestRaw(
-        "GET",
-        "${actionsRepoPath(owner, name)}/actions/artifacts/$artifactId/zip",
-        maxBodyBytes = 64 * 1024 * 1024,
-    ).body
 
 /** DELETE /repos/{owner}/{repo}/actions/artifacts/{artifact_id}，不可逆，成功 204。 */
 fun GithubApi.deleteArtifact(owner: String, name: String, artifactId: Long) {

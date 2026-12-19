@@ -56,6 +56,13 @@ import com.prism.githubclient.ui.repoInsightsView
 import com.prism.githubclient.ui.repoSecurityView
 import com.prism.githubclient.ui.repoEventsView
 import com.prism.githubclient.ui.signingHomeView
+import com.prism.githubclient.ui.downloadsView
+import com.prism.githubclient.core.DownloadKind
+import com.prism.githubclient.core.DownloadRecord
+import com.prism.githubclient.download.DownloadManager
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import com.prism.githubclient.ui.confirm
 import com.prism.githubclient.ui.badge
 import com.prism.githubclient.ui.bigTitle
@@ -122,9 +129,14 @@ class MainActivity : Activity() {
         }
     }
 
+    companion object {
+        const val EXTRA_OPEN_DOWNLOADS = "open_downloads"
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         p = palette()
+        DownloadManager.init(this)
         tokenStore = TokenStore(this)
         pageCacheStore = PageCacheStore(this)
         tokenStore.load()?.let { (kind, tok) -> tokenKind = kind; token = tok }
@@ -132,6 +144,30 @@ class MainActivity : Activity() {
         api = GithubApi(http)
         token?.let { api.cache = pageCacheStore.cacheFor(it) }
         if (token == null) showLogin() else showShell()
+        if (token != null && intent?.getBooleanExtra(EXTRA_OPEN_DOWNLOADS, false) == true) {
+            push("下载管理") { downloadsView() }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (token != null && intent.getBooleanExtra(EXTRA_OPEN_DOWNLOADS, false)) {
+            push("下载管理") { downloadsView() }
+        }
+    }
+
+    /** 全站下载统一入口：加入下载中心并打开下载管理看进度。 */
+    internal fun enqueueDownload(draft: DownloadRecord) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            // 拒绝也继续下载，只是没有通知栏进度（降级）
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 4201)
+        }
+        DownloadManager.enqueue(draft)
+        push("下载管理") { downloadsView() }
     }
 
     override fun onDestroy() {
@@ -770,8 +806,8 @@ class MainActivity : Activity() {
                 tab = 1; navStack.clear(); push(tabTitle(tab)) { tabView(tab) }
             })
             quick.addView(quickItem(R.drawable.ic_key, "软件签名") { push("软件签名") { signingHomeView() } })
-            quick.addView(quickItem(R.drawable.ic_note, "Gist") {
-                tab = 3; navStack.clear(); push(tabTitle(tab)) { tabView(tab) }
+            quick.addView(quickItem(R.drawable.ic_download, "下载管理") {
+                push("下载管理") { downloadsView() }
             })
             inner.addView(quick)
             inner.addView(groupLabel(p, "我的仓库"))
@@ -870,6 +906,14 @@ class MainActivity : Activity() {
             inner.addView(groupCard(p, listOf(
                 navRow(p, R.drawable.ic_key, "软件签名", "生成签名并推送到仓库") {
                     push("软件签名") { signingHomeView() }
+                },
+                navRow(
+                    p, R.drawable.ic_download, "下载管理",
+                    DownloadManager.activeCount().let {
+                        if (it > 0) "$it 个任务进行中" else "Release / 产物 / 归档 / 文件下载"
+                    },
+                ) {
+                    push("下载管理") { downloadsView() }
                 },
                 navRow(p, R.drawable.ic_person, "我的资料", "@${me.login}") {
                     push("我的资料") { userProfileView(me.login) }
@@ -1056,6 +1100,14 @@ class MainActivity : Activity() {
     internal fun fileView(repo: Repo, path: String): View {
         val (scroll, col) = scrollColumn(p)
         col.addView(ghostButton("编辑 / 重命名 / 删除") { push("文件操作") { fileActionsView(repo, path) } })
+        col.addView(ghostButton("下载文件") {
+            enqueueDownload(DownloadRecord(
+                id = "", kind = DownloadKind.REPO_FILE,
+                owner = repo.owner, repo = repo.name,
+                aux1 = path, aux2 = repo.defaultBranch,
+                fileName = path.substringAfterLast('/'),
+            ))
+        })
         val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         col.addView(holder)
         async(holder) {
@@ -1134,7 +1186,7 @@ class MainActivity : Activity() {
                 inner.addView(textView("评论 ${comments.size}", 16f, p.text, bold = true))
                 for (c in comments) {
                     inner.addView(card(p).apply {
-                        addView(textView("@${c.author}", 14f, p.text, bold = true))
+                        addView(textView("@${c.author} · ${relativeTime(c.createdAt)}", 14f, p.text, bold = true))
                         if (!c.body.isNullOrBlank()) addView(markdownView(c.body))
                     })
                 }
@@ -1191,7 +1243,7 @@ class MainActivity : Activity() {
                     addView(textView(run.name, 15f, p.text, bold = true))
                     val state = run.conclusion ?: run.status
                     addView(textView(
-                        "$state · ${run.branch ?: ""} · ${run.event ?: ""} · ${run.createdAt ?: ""}",
+                        "$state · ${run.branch ?: ""} · ${run.event ?: ""} · ${relativeTime(run.createdAt)}",
                         13f, if (state == "success") p.success else if (state == "failure") p.danger else p.textDim,
                     ))
                 })
@@ -1213,7 +1265,7 @@ class MainActivity : Activity() {
                 inner.addView(card(p).apply {
                     addView(textView(rel.name?.takeIf { it.isNotBlank() } ?: rel.tag, 16f, p.text, bold = true))
                     addView(textView(
-                        "${rel.tag}${if (rel.prerelease) " · 预发布" else ""}${if (rel.draft) " · 草稿" else ""} · ${rel.publishedAt ?: ""}",
+                        "${rel.tag}${if (rel.prerelease) " · 预发布" else ""}${if (rel.draft) " · 草稿" else ""} · ${relativeTime(rel.publishedAt)}",
                         13f, p.textDim,
                     ))
                     for (asset in rel.assets) {

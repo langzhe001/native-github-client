@@ -408,7 +408,7 @@ private fun charsOf(input: EditText): CharArray =
     CharArray(input.text.length).also { input.text.getChars(0, it.size, it, 0) }
 
 private fun fmtDate(epochMs: Long): String =
-    SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(epochMs))
+    com.prism.githubclient.core.TimeFmt.formatDate(epochMs)
 
 // ---------- 工作流生成器 ----------
 

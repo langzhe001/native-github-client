@@ -1,6 +1,5 @@
 package com.prism.githubclient.ui
 
-import android.net.Uri
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
@@ -17,12 +16,12 @@ import com.prism.githubclient.api.cancelRun
 import com.prism.githubclient.api.deleteArtifact
 import com.prism.githubclient.api.deleteRun
 import com.prism.githubclient.api.dispatchWorkflow
-import com.prism.githubclient.api.downloadArtifact
 import com.prism.githubclient.api.jobLogs
 import com.prism.githubclient.api.rerunRun
 import com.prism.githubclient.api.runArtifacts
 import com.prism.githubclient.api.runJobs
-import com.prism.githubclient.api.runLogs
+import com.prism.githubclient.core.DownloadKind
+import com.prism.githubclient.core.DownloadRecord
 import com.prism.githubclient.api.setActionsEnabled
 import com.prism.githubclient.api.setWorkflowPermissions
 import com.prism.githubclient.api.workflowPermissions
@@ -34,12 +33,11 @@ import com.prism.githubclient.api.workflows
  * （jobs/步骤、取消/重跑/删除、日志与产物下载）、仓库级 Actions 设置。
  *
  * 纪律：日志内容按敏感数据对待，单 job 日志只内存显示、不落盘、不复制；
- * 下载 zip 经 saveFile 由用户选落点，后台写入，不自动打开文件。
+ * 下载 zip 进下载中心（流式落盘、断点续传），不自动打开文件。
  * 仓库级 Secrets/Variables 在 SecretsScreens.kt，此处不重复。
  */
 
 private const val JOB_LOG_MAX_CHARS = 100_000
-private const val DOWNLOAD_MAX_BYTES = 64L * 1024 * 1024
 
 // ---------- Actions 主页 ----------
 
@@ -353,9 +351,11 @@ fun MainActivity.runDetailView(repo: Repo, run: WorkflowRun): View {
             }
         },
         ghostButton("下载全部日志 zip") {
-            downloadToFile(status, "run-${run.id}-logs.zip") {
-                api.runLogs(repo.owner, repo.name, run.id)
-            }
+            enqueueDownload(DownloadRecord(
+                id = "", kind = DownloadKind.RUN_LOGS,
+                owner = repo.owner, repo = repo.name, refId = run.id,
+                fileName = "run-${run.id}-logs.zip",
+            ))
         },
     ))
     col.addView(buttonRow(
@@ -474,14 +474,12 @@ private fun MainActivity.artifactRows(
             } else {
                 addView(buttonRow(
                     ghostButton("下载 zip") {
-                        if (artifact.sizeBytes > DOWNLOAD_MAX_BYTES) {
-                            status.text = "产物 ${fmtSize(artifact.sizeBytes)} 超过应用内 " +
-                                "64MB 下载上限，未下载"
-                        } else {
-                            downloadToFile(status, safeZipName(artifact.name)) {
-                                api.downloadArtifact(repo.owner, repo.name, artifact.id)
-                            }
-                        }
+                        enqueueDownload(DownloadRecord(
+                            id = "", kind = DownloadKind.ARTIFACT,
+                            owner = repo.owner, repo = repo.name, refId = artifact.id,
+                            fileName = safeZipName(artifact.name),
+                            totalBytes = artifact.sizeBytes,
+                        ))
                     },
                     deleteBtn,
                 ))
@@ -528,39 +526,6 @@ private fun MainActivity.jobLogView(repo: Repo, job: Job): View {
     return scroll
 }
 
-// ---------- 下载落盘 ----------
-
-/**
- * saveFile 选落点后，后台下载并写入用户选定的 Uri，不自动打开文件。
- * 下载失败时目标处可能留下一个空文件，状态文案明示。
- */
-private fun MainActivity.downloadToFile(
-    status: TextView, suggestedName: String, fetch: () -> ByteArray,
-) {
-    saveFile(suggestedName) { uri: Uri? ->
-        if (uri == null) {
-            status.text = "已取消保存，未下载"
-            return@saveFile
-        }
-        status.text = "正在下载 $suggestedName…"
-        Thread {
-            try {
-                val bytes = fetch()
-                val out = contentResolver.openOutputStream(uri)
-                    ?: throw IllegalStateException("无法打开目标文件")
-                out.use { it.write(bytes) }
-                runOnUiThread {
-                    status.text = "已保存 $suggestedName（${bytes.size} 字节，${fmtSize(bytes.size.toLong())}）"
-                }
-            } catch (e: Exception) {
-                runOnUiThread {
-                    status.text = "下载失败：${e.message}（目标处可能留有空文件，可删除）"
-                }
-            }
-        }.start()
-    }
-}
-
 // ---------- 小工具 ----------
 
 private fun MainActivity.buttonRow(a: Button, b: Button): View =
@@ -591,12 +556,8 @@ private fun stateText(status: String, conclusion: String?): String =
     else "$status / $conclusion"
 
 /** ISO8601 → "2026-12-19 12:34"；解析不了原样返回。 */
-private fun fmtRunTime(iso: String?): String {
-    if (iso.isNullOrBlank()) return "未知"
-    val date = iso.substringBefore('T')
-    val time = iso.substringAfter('T', "").take(5)
-    return if (time.isEmpty()) date else "$date $time"
-}
+private fun fmtRunTime(iso: String?): String =
+    if (iso.isNullOrBlank()) "未知" else relativeTime(iso, withTime = true)
 
 private fun fmtSize(bytes: Long): String = when {
     bytes < 1024 -> "$bytes B"

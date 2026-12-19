@@ -69,8 +69,8 @@ import com.prism.githubclient.api.userRepos
 
 // ---------------------------------------------------------------- 通用小件
 
-private fun dateShort(s: String?): String =
-    s?.take(16)?.replace('T', ' ') ?: ""
+/** 全站时间规则：一天内相对，超过一天具体日期（core.TimeFmt）。 */
+private fun dateShort(s: String?): String = relativeTime(s)
 
 /** 分段选择行：选中项 accent 填充，未选中 surfaceMuted。 */
 private fun MainActivity.segmentRow(
@@ -389,7 +389,7 @@ fun MainActivity.userProfileView(login: String): View {
                     profile.company?.takeIf { it.isNotBlank() },
                     profile.location?.takeIf { it.isNotBlank() },
                     profile.blog,
-                    profile.createdAt?.take(10)?.let { "加入于 $it" },
+                    profile.createdAt?.let { com.prism.githubclient.core.TimeFmt.parseIso(it) }?.let { "加入于 ${com.prism.githubclient.core.TimeFmt.formatDate(it)}" },
                 )
                 if (meta.isNotEmpty()) {
                     addView(spacer(6))

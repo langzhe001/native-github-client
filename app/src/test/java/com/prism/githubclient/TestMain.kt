@@ -9,6 +9,12 @@ import com.prism.githubclient.core.SigningSecrets
 import com.prism.githubclient.core.Whitelist
 import com.prism.githubclient.core.WorkflowForm
 import com.prism.githubclient.core.WorkflowGen
+import com.prism.githubclient.core.DownloadKind
+import com.prism.githubclient.core.DownloadLogic
+import com.prism.githubclient.core.DownloadRecord
+import com.prism.githubclient.core.DownloadStatus
+import com.prism.githubclient.core.TimeFmt
+import com.prism.githubclient.api.downloadSource
 import com.prism.githubclient.crypto.Blake2b
 import com.prism.githubclient.crypto.SealedBox
 import com.prism.githubclient.api.SecretNames
@@ -380,6 +386,83 @@ fun main() {
     check("wf yaml missing secret blocked",
         WorkflowGen.validateYaml(wfYaml.replace("secrets.KEY_ALIAS", "secrets.OTHER")).isNotEmpty())
     check("wf yaml tab blocked", WorkflowGen.validateYaml(wfYaml.replace("  push:", "\tpush:")).isNotEmpty())
+
+
+    // ---- 下载管理（v0.10.0）----
+    check("dl state pause", DownloadLogic.canPause(DownloadStatus.DOWNLOADING)
+        && DownloadLogic.canPause(DownloadStatus.QUEUED)
+        && !DownloadLogic.canPause(DownloadStatus.DONE))
+    check("dl state resume retry", DownloadLogic.canResume(DownloadStatus.PAUSED)
+        && DownloadLogic.canRetry(DownloadStatus.FAILED)
+        && DownloadLogic.canRetry(DownloadStatus.CANCELED)
+        && !DownloadLogic.canResume(DownloadStatus.DONE))
+    check("dl resume append", DownloadLogic.planResume(100, 206, "bytes 100-999/1000")
+        == DownloadLogic.ResumePlan.APPEND)
+    check("dl resume misalign restart", DownloadLogic.planResume(100, 206, "bytes 0-999/1000")
+        == DownloadLogic.ResumePlan.RESTART)
+    check("dl resume 200 restart", DownloadLogic.planResume(100, 200, null)
+        == DownloadLogic.ResumePlan.RESTART)
+    check("dl resume 416 complete", DownloadLogic.planResume(1000, 416, "bytes */1000")
+        == DownloadLogic.ResumePlan.ALREADY_COMPLETE)
+    check("dl resume 404 fail", DownloadLogic.planResume(100, 404, null)
+        == DownloadLogic.ResumePlan.FAIL)
+    check("dl content-range parse", DownloadLogic.parseContentRange("bytes 10-19/100")
+        == Triple(10L, 19L, 100L)
+        && DownloadLogic.parseContentRange("bytes 10-19/*")?.third == -1L
+        && DownloadLogic.parseContentRange("garbage") == null)
+    val dlRec = DownloadRecord(
+        id = "abc12345", kind = DownloadKind.RELEASE_ASSET, owner = "o", repo = "r",
+        refId = 42, fileName = "app-v1.apk", totalBytes = 1000, doneBytes = 500,
+        status = DownloadStatus.PAUSED, createdAt = 1, updatedAt = 2,
+    )
+    val dlRound = DownloadLogic.decodeRecords(DownloadLogic.encodeRecords(listOf(dlRec)))
+    check("dl record roundtrip", dlRound.size == 1 && dlRound[0] == dlRec)
+    check("dl record no signed url", !DownloadLogic.encodeRecords(listOf(dlRec))
+        .contains("http"))
+    check("dl decode corrupt skip", DownloadLogic.decodeRecords("[{\"bad\":1}]").isEmpty()
+        && DownloadLogic.decodeRecords("not json").isEmpty())
+    check("dl local name safe", dlRec.copy(fileName = "../../evil.apk").localName
+        == "abc12345-evil.apk" && dlRec.isApk && !dlRec.copy(fileName = "x.zip").isApk)
+    check("dl dedupe key", dlRec.dedupeKey == dlRec.copy(id = "zz").dedupeKey
+        && dlRec.dedupeKey != dlRec.copy(refId = 43).dedupeKey)
+    check("dl percent fmt", DownloadLogic.percent(500, 1000) == 50
+        && DownloadLogic.percent(10, -1) == null
+        && DownloadLogic.fmtBytes(1536) == "1.5 KB"
+        && DownloadLogic.fmtSpeed(2048) == "2.0 KB/s"
+        && DownloadLogic.mimeOf("a.apk") == "application/vnd.android.package-archive")
+    val dlApi = GithubApi(GithubHttp(tokenProvider = { null }))
+    check("dl source rebuild asset", dlApi.downloadSource(dlRec).url
+        == "https://api.github.com/repos/o/r/releases/assets/42")
+    check("dl source rebuild file", dlApi.downloadSource(dlRec.copy(
+        kind = DownloadKind.REPO_FILE, aux1 = "dir/a b.txt", aux2 = "main",
+    )).url == "https://api.github.com/repos/o/r/contents/dir/a%20b.txt?ref=main")
+    check("dl source rebuild archive", dlApi.downloadSource(dlRec.copy(
+        kind = DownloadKind.ARCHIVE, aux1 = "zip", aux2 = "v1.0",
+    )).url == "https://api.github.com/repos/o/r/zipball/v1.0")
+
+
+    // ---- 全站时间规则（v0.10.0）：一天内相对，超过一天具体日期 ----
+    val tz8 = java.util.TimeZone.getTimeZone("Asia/Shanghai")
+    val nowMs = TimeFmt.parseIso("2026-12-19T12:00:00Z")!! // 北京时间 20:00
+    check("time just now", TimeFmt.format(nowMs - 30_000, nowMs, zone = tz8) == "刚刚")
+    check("time 59min", TimeFmt.format(nowMs - 59 * 60_000, nowMs, zone = tz8) == "59 分钟前")
+    check("time 1hour", TimeFmt.format(nowMs - 60 * 60_000, nowMs, zone = tz8) == "1 小时前")
+    check("time 23hour", TimeFmt.format(nowMs - 23 * 3600_000, nowMs, zone = tz8) == "23 小时前")
+    check("time 24hour date", TimeFmt.format(nowMs - 24 * 3600_000, nowMs, zone = tz8)
+        == "2026年12月18日")
+    check("time date with time", TimeFmt.format(
+        nowMs - 24 * 3600_000, nowMs, withTime = true, zone = tz8) == "2026年12月18日 20:00")
+    check("time cross year", TimeFmt.formatIso("2025-12-31T16:30:00Z", nowMs, zone = tz8)
+        == "2026年1月1日")
+    check("time prev year", TimeFmt.formatIso("2025-06-01T00:00:00Z", nowMs, zone = tz8)
+        == "2025年6月1日")
+    check("time iso offset parse", TimeFmt.parseIso("2026-12-19T20:00:00+08:00") == nowMs
+        && TimeFmt.parseIso("2026-12-19T12:00:00.500Z") == nowMs + 500
+        && TimeFmt.parseIso("garbage") == null)
+    check("time future due date", TimeFmt.format(nowMs + 3 * 24 * 3600_000L, nowMs, zone = tz8)
+        == "2026年12月22日")
+    check("time iso within day", TimeFmt.formatIso("2026-12-19T11:30:00Z", nowMs, zone = tz8)
+        == "30 分钟前" && TimeFmt.formatIso(null, nowMs, zone = tz8) == "")
 
     println("RESULT passed=$passed failed=$failed")
     if (failed > 0) kotlin.system.exitProcess(1)

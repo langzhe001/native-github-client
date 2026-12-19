@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>原生 GitHub 客户端 · UI 重做对比样图</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  :root{
+    --page-bg:#ececea;--page-text:#171717;--page-muted:#6b6b6b;--page-card:#fff;--page-border:#dddeda;
+  }
+  body.dark{--page-bg:#131312;--page-text:#f0efe9;--page-muted:#a3a29c;--page-card:#1e1e1d;--page-border:#333331}
+  body{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif;background:var(--page-bg);color:var(--page-text);transition:background .25s,color .25s;padding:36px 20px 64px}
+  .wrap{max-width:1220px;margin:0 auto}
+  header.top{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;flex-wrap:wrap;margin-bottom:8px}
+  header.top h1{font-size:26px;font-weight:650;letter-spacing:-.02em}
+  header.top p{color:var(--page-muted);font-size:13.5px;margin-top:6px;line-height:1.6;max-width:680px}
+  .toggle{display:flex;background:var(--page-card);border:1px solid var(--page-border);border-radius:999px;padding:3px;flex:none}
+  .toggle button{border:0;background:transparent;color:var(--page-muted);font:inherit;font-size:13px;font-weight:550;padding:7px 18px;border-radius:999px;cursor:pointer}
+  .toggle button.on{background:var(--page-text);color:var(--page-bg)}
+  .verdict{font-size:13px;color:var(--page-muted);border:1px dashed var(--page-border);border-radius:12px;padding:12px 16px;margin:20px 0 6px;line-height:1.7;background:var(--page-card)}
+  .verdict b{color:var(--page-text)}
+
+  section.set{margin-top:44px}
+  .set-head{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;margin-bottom:18px}
+  .set-head .tag{font-size:12px;font-weight:700;letter-spacing:.08em;padding:4px 10px;border-radius:6px}
+  .set-a .tag{background:#111;color:#fff}
+  body.dark .set-a .tag{background:#f5f5f5;color:#111}
+  .set-b .tag{background:#c96442;color:#fff}
+  .set-head h2{font-size:21px;font-weight:650;letter-spacing:-.01em}
+  .set-b .set-head h2{font-family:Georgia,"Songti SC","STSong",serif;font-weight:600}
+  .set-head span{color:var(--page-muted);font-size:13px}
+
+  .phones{display:flex;gap:22px;overflow-x:auto;padding:6px 2px 18px;scrollbar-width:thin}
+  .phone-col{flex:0 0 360px}
+  .phone-cap{text-align:center;color:var(--page-muted);font-size:12.5px;margin-top:12px;font-weight:550;letter-spacing:.04em}
+
+  /* ============ 手机与主题变量 ============ */
+  .phone{width:360px;height:800px;border-radius:38px;overflow:hidden;display:flex;flex-direction:column;position:relative;
+    background:var(--bg);color:var(--text);border:1px solid var(--frame);box-shadow:0 18px 44px rgba(0,0,0,.16),0 2px 8px rgba(0,0,0,.08);
+    font-size:14px;transition:background .25s,color .25s}
+  .set-a{--bg:#ffffff;--surface:#ffffff;--surface2:#f7f7f8;--border:#e6e6e6;--text:#0d0d0d;--muted:#5d5d5d;--faint:#8a8a8a;
+    --accent:#0d0d0d;--accent-text:#ffffff;--accent-soft:#f0f0f0;--danger:#c0392b;--frame:#d9d9d9;
+    --r:10px;--r-sm:8px;--pad:16px;--row-py:11px;--card-shadow:none;--title-font:inherit}
+  body.dark .set-a{--bg:#171717;--surface:#212121;--surface2:#2a2a2a;--border:#2f2f2f;--text:#ececec;--muted:#b4b4b4;--faint:#8a8a8a;
+    --accent:#f5f5f5;--accent-text:#0d0d0d;--accent-soft:#2f2f2f;--danger:#e5736a;--frame:#333}
+  .set-b{--bg:#faf9f5;--surface:#fffefa;--surface2:#f3efe6;--border:#e7dfd0;--text:#1f1e1d;--muted:#6e675c;--faint:#9a9284;
+    --accent:#c96442;--accent-text:#ffffff;--accent-soft:#f7e8e0;--danger:#b3402e;--frame:#ddd3c0;
+    --r:15px;--r-sm:11px;--pad:18px;--row-py:12px;--card-shadow:0 1px 2px rgba(80,60,30,.05);
+    --title-font:Georgia,"Songti SC","STSong",serif}
+  body.dark .set-b{--bg:#262624;--surface:#30302e;--surface2:#383835;--border:#41413d;--text:#f5f4ed;--muted:#bdbab0;--faint:#918e84;
+    --accent:#d97757;--accent-text:#ffffff;--accent-soft:#43322b;--danger:#e08a76;--frame:#3c3c38;--card-shadow:none}
+
+  .mono{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-variant-numeric:tabular-nums}
+  .statusbar{display:flex;justify-content:space-between;align-items:center;padding:14px 24px 4px;font-size:13px;font-weight:600;flex:none}
+  .statusbar .sicons{display:flex;gap:6px;align-items:center;color:var(--text)}
+  .screen{flex:1;overflow:hidden;display:flex;flex-direction:column}
+  .content{flex:1;overflow:hidden;padding:10px var(--pad) 14px}
+
+  .appbar{display:flex;align-items:center;justify-content:space-between;padding:8px 0 12px}
+  .appbar h3{font-size:19px;font-weight:650;letter-spacing:-.02em;font-family:var(--title-font)}
+  .set-b .appbar h3{font-size:21px;font-weight:600;letter-spacing:0}
+  .icon-btn{width:34px;height:34px;border-radius:50%;border:1px solid var(--border);background:var(--surface);color:var(--text);display:grid;place-items:center;cursor:pointer;flex:none}
+  .set-a .icon-btn{border-radius:var(--r-sm)}
+  .icon-btn svg,.ic{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+  .ic.sm{width:15px;height:15px}.ic.lg{width:21px;height:21px}
+
+  /* 状态总览 */
+  .status-card{border:1px solid var(--border);background:var(--surface);border-radius:var(--r);box-shadow:var(--card-shadow);padding:14px}
+  .acct{display:flex;align-items:center;gap:11px}
+  .avatar{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;font-weight:650;font-size:15px;flex:none}
+  .set-a .avatar{background:var(--accent);color:var(--accent-text)}
+  .set-b .avatar{background:var(--accent-soft);color:var(--accent);border:1px solid var(--border)}
+  .acct .who{flex:1;min-width:0}
+  .acct .who b{font-size:14.5px;display:block}
+  .acct .who span{font-size:12px;color:var(--muted)}
+  .conn{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:600;color:var(--muted);
+    border:1px solid var(--border);border-radius:999px;padding:3px 9px;background:var(--surface2)}
+  .conn i{width:6px;height:6px;border-radius:50%;background:#2e9e5b;display:block}
+  .metrics{display:grid;grid-template-columns:1fr 1fr 1fr;margin-top:14px;border-top:1px solid var(--border);padding-top:12px}
+  .metric{text-align:left}
+  .metric+.metric{border-left:1px solid var(--border);padding-left:14px}
+  .metric b{font-size:19px;font-weight:650;display:block;letter-spacing:-.01em}
+  .metric span{font-size:11.5px;color:var(--muted)}
+
+  /* 快捷入口 */
+  .quick{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:12px}
+  .q{border:1px solid var(--border);background:var(--surface);border-radius:var(--r);box-shadow:var(--card-shadow);
+    padding:11px 4px 9px;display:flex;flex-direction:column;align-items:center;gap:6px;font-size:11.5px;font-weight:550;color:var(--text);cursor:pointer}
+  .q .ic{width:19px;height:19px}
+  .set-b .q .ic{color:var(--accent)}
+
+  .sec-head{display:flex;align-items:baseline;justify-content:space-between;margin:18px 0 9px}
+  .sec-head h4{font-size:13px;font-weight:650;letter-spacing:.02em}
+  .set-b .sec-head h4{font-family:var(--title-font);font-size:15px;font-weight:600}
+  .sec-head a{font-size:12px;color:var(--muted);text-decoration:none}
+  .set-b .sec-head a{color:var(--accent)}
+
+  /* 仓库卡 */
+  .repo{border:1px solid var(--border);background:var(--surface);border-radius:var(--r);box-shadow:var(--card-shadow);padding:12px 13px;margin-bottom:8px}
+  .repo-top{display:flex;align-items:center;gap:7px}
+  .repo-top .ic{color:var(--faint)}
+  .repo-name{font-size:13.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .repo-name .owner{color:var(--muted);font-weight:500}
+  .badge{margin-left:auto;flex:none;font-size:10px;font-weight:600;color:var(--muted);border:1px solid var(--border);
+    background:var(--surface2);border-radius:999px;padding:2px 7px;display:inline-flex;align-items:center;gap:3px}
+  .badge .ic{width:10px;height:10px}
+  .repo-desc{font-size:12px;color:var(--muted);margin:5px 0 0 25px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .repo-meta{display:flex;align-items:center;gap:14px;margin:8px 0 0 25px;font-size:11.5px;color:var(--muted)}
+  .repo-meta .m{display:inline-flex;align-items:center;gap:4px}
+  .repo-meta .ic{width:13px;height:13px;color:var(--faint)}
+  .lang-dot{width:9px;height:9px;border-radius:50%;display:inline-block}
+  .repo-meta .when{margin-left:auto;color:var(--faint)}
+
+  /* 底栏 */
+  .tabbar{flex:none;display:grid;grid-template-columns:repeat(5,1fr)}
+  .set-a .tabbar{border-top:1px solid var(--border);background:var(--bg);padding:7px 6px 20px}
+  .set-b .tabbar{margin:4px 14px 18px;border:1px solid var(--border);border-radius:17px;background:var(--surface);
+    box-shadow:0 4px 16px rgba(60,45,20,.08);padding:6px}
+  body.dark .set-b .tabbar{box-shadow:none}
+  .tab{display:flex;flex-direction:column;align-items:center;gap:3px;padding:5px 0 3px;font-size:10.5px;font-weight:550;color:var(--faint);position:relative;cursor:pointer}
+  .tab .ic{width:20px;height:20px}
+  .set-a .tab.on{color:var(--text);font-weight:650}
+  .set-a .tab.on::after{content:"";width:4px;height:4px;border-radius:50%;background:var(--text);position:absolute;bottom:-1px}
+  .set-b .tab{border-radius:12px}
+  .set-b .tab.on{color:var(--accent);background:var(--accent-soft);font-weight:650}
+  .tab .n{position:absolute;top:1px;right:calc(50% - 19px);min-width:16px;height:16px;padding:0 4px;border-radius:999px;
+    font-size:10px;font-weight:700;display:grid;place-items:center}
+  .set-a .tab .n{background:var(--accent);color:var(--accent-text)}
+  .set-b .tab .n{background:var(--accent);color:#fff}
+
+  /* 详情 / 文件 通用 */
+  .backbar{display:flex;align-items:center;gap:10px;padding:8px 0 12px}
+  .backbar .crumb{font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .backbar .crumb b{color:var(--text);font-weight:600}
+  .repo-hero h3{font-size:20px;font-weight:650;letter-spacing:-.02em;display:flex;align-items:center;gap:8px;font-family:var(--title-font)}
+  .set-b .repo-hero h3{font-size:22px;font-weight:600;letter-spacing:0}
+  .repo-hero p{font-size:12.5px;color:var(--muted);line-height:1.55;margin-top:5px}
+  .stat-row{display:flex;gap:8px;margin-top:12px}
+  .stat{flex:1;border:1px solid var(--border);background:var(--surface);border-radius:var(--r-sm);box-shadow:var(--card-shadow);padding:8px 10px}
+  .stat b{font-size:14.5px;display:flex;align-items:center;gap:5px}
+  .stat b .ic{width:14px;height:14px;color:var(--faint)}
+  .set-b .stat b .ic{color:var(--accent)}
+  .stat span{font-size:10.5px;color:var(--muted)}
+  .branch-line{display:flex;align-items:center;gap:7px;margin-top:11px;font-size:12px;color:var(--muted)}
+  .branch-chip{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--border);background:var(--surface2);
+    border-radius:999px;padding:3px 9px;font-weight:600;color:var(--text);font-size:11.5px}
+  .branch-chip .ic{width:12px;height:12px}
+  .btn-row{display:flex;gap:8px;margin-top:12px}
+  .btn{flex:1;border-radius:var(--r-sm);padding:9px 0;font-size:13px;font-weight:600;text-align:center;cursor:pointer;
+    display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--border);background:var(--surface);color:var(--text)}
+  .btn .ic{width:15px;height:15px}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-text)}
+  .set-b .btn{border-radius:12px}
+
+  .group{margin-top:13px}
+  .group .row{padding:8px 13px}
+  .group>h5{font-size:11px;font-weight:700;letter-spacing:.09em;color:var(--faint);text-transform:uppercase;margin:0 2px 7px}
+  .set-b .group>h5{letter-spacing:.05em;color:var(--muted);font-family:var(--title-font);font-size:12.5px;text-transform:none}
+  .rows{border:1px solid var(--border);background:var(--surface);border-radius:var(--r);box-shadow:var(--card-shadow);overflow:hidden}
+  .row{display:flex;align-items:center;gap:11px;padding:var(--row-py) 13px;cursor:pointer}
+  .row+.row{border-top:1px solid var(--border)}
+  .row .ric{width:30px;height:30px;flex:none;display:grid;place-items:center;border-radius:var(--r-sm);background:var(--surface2);color:var(--muted)}
+  .set-b .row .ric{border-radius:9px;background:var(--accent-soft);color:var(--accent)}
+  .row .ric .ic{width:16px;height:16px}
+  .row .rt{flex:1;min-width:0}
+  .row .rt b{font-size:13.5px;font-weight:600;display:block}
+  .row .rt span{font-size:11.5px;color:var(--muted);display:block;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .row .chev{color:var(--faint);width:15px;height:15px}
+  .row .val{font-size:12px;color:var(--muted)}
+  .danger-zone{margin-top:16px;border:1px solid color-mix(in srgb,var(--danger) 38%,transparent);border-radius:var(--r);overflow:hidden;background:var(--surface)}
+  .danger-zone .row .ric{background:transparent;color:var(--danger)}
+  .danger-zone .rt b{color:var(--danger)}
+
+  .file-row{display:flex;align-items:center;gap:11px;padding:10px 13px;cursor:pointer}
+  .file-row+.file-row{border-top:1px solid var(--border)}
+  .file-row .ic{width:18px;height:18px;color:var(--faint)}
+  .file-row .fic-dir{color:var(--muted)}
+  .set-b .file-row .fic-dir{color:var(--accent)}
+  .file-row .fname{flex:1;font-size:13px;font-weight:550;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .file-row .fsize{font-size:11.5px;color:var(--faint)}
+  .path-line{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);margin-top:2px}
+  .path-line .ic{width:13px;height:13px}
+
+  /* 要点标注 */
+  .notes{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:8px}
+  @media(max-width:820px){.notes{grid-template-columns:1fr}}
+  .note{background:var(--page-card);border:1px solid var(--page-border);border-radius:14px;padding:18px 20px}
+  .note h4{font-size:14px;font-weight:650;margin-bottom:10px}
+  .note ul{list-style:none}
+  .note li{font-size:13px;line-height:1.65;color:var(--page-muted);padding-left:15px;position:relative;margin-bottom:5px}
+  .note li::before{content:"";width:5px;height:5px;border-radius:50%;background:currentColor;opacity:.45;position:absolute;left:2px;top:9px}
+  .note li b{color:var(--page-text);font-weight:600}
+  .diff{width:100%;border-collapse:collapse;font-size:13px}
+  .diff td{padding:6px 0;border-top:1px solid var(--page-border);color:var(--page-muted);line-height:1.55;vertical-align:top}
+  .diff tr:first-child td{border-top:0}
+  .diff td:first-child{width:64px;font-weight:650;color:var(--page-text);white-space:nowrap;padding-right:12px}
+  footer{margin-top:52px;color:var(--page-muted);font-size:12.5px;line-height:1.7;border-top:1px solid var(--page-border);padding-top:18px}
+</style>
+</head>
+<body>
+
+<!-- 内联 SVG 图标库 -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-repo" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></symbol>
+    <symbol id="i-code" viewBox="0 0 24 24"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4.5"/><path d="m11.2 11.8 8.3-8.3M16 7l3 3M13.5 9.5l2.5 2.5"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3 2.7 5.6 6.1.8-4.4 4.3 1 6.1L12 17l-5.4 2.8 1-6.1L3.2 9.4l6.1-.8z"/></symbol>
+    <symbol id="i-fork" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2.5"/><circle cx="18" cy="5" r="2.5"/><circle cx="12" cy="19" r="2.5"/><path d="M6 7.5V11a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3V7.5M12 14v2.5"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-issue" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-pr" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2.5"/><circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M6 7.5v9M18 16.5V13a4 4 0 0 0-4-4h-3M13.5 5.5 11 9l2.5 3.5"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m10 8.5 5 3.5-5 3.5z"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8A2 2 0 0 1 21 9.5V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4M6.5 9.5 12 4l5.5 5.5"/><path d="M4 20h16"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+    <symbol id="i-branch" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2.5"/><circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="7" r="2.5"/><path d="M6 7.5v9M18 9.5c0 4-5 4.5-8.5 5.5"/></symbol>
+    <symbol id="i-commit" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.5"/><path d="M3 12h5.5M15.5 12H21"/></symbol>
+    <symbol id="i-tag" viewBox="0 0 24 24"><path d="M3.5 12.5v-9h9L21 12l-8.5 8.5z"/><circle cx="8" cy="8" r="1.4" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8.5" r="3.5"/><path d="M2.5 20c.6-3.4 3.2-5 6.5-5s5.9 1.6 6.5 5M16 5.4a3.5 3.5 0 0 1 0 6.2M18.5 15.3c1.7.7 2.7 2.2 3 4.7"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l7 2.5V11c0 4.8-3 8.2-7 10-4-1.8-7-5.2-7-10V5.5z"/><path d="m9 11.5 2.2 2.2L15.5 9.5"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13M10 11v6M14 11v6"/></symbol>
+    <symbol id="i-archive" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13.5h4"/></symbol>
+    <symbol id="i-swap" viewBox="0 0 24 24"><path d="M4 7h13M13.5 3.5 17 7l-3.5 3.5M20 17H7M10.5 13.5 7 17l3.5 3.5"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.7 3.8 9S14.5 18.4 12 21c-2.5-2.6-3.8-5.7-3.8-9S9.5 5.6 12 3z"/></symbol>
+    <symbol id="i-signal" viewBox="0 0 24 24"><path d="M4 20v-4M9 20v-8M14 20V8M19 20V4" stroke-width="2.4"/></symbol>
+    <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M3 10a13 13 0 0 1 18 0M6.5 13.5a8.5 8.5 0 0 1 11 0M12 17.8h.01" stroke-width="2.2"/></symbol>
+  </defs>
+</svg>
+
+<div class="wrap">
+  <header class="top">
+    <div>
+      <h1>UI 重做对比样图</h1>
+      <p>原生 GitHub 安卓客户端 · 现版 v0.7.0 否掉后重画。两套同三屏（首页 / 仓库详情 / 文件列表），只出图、不写应用代码。顶部切换深浅色，两套同时切换。</p>
+    </div>
+    <div class="toggle" role="tablist" aria-label="深浅色切换">
+      <button id="btn-light" class="on" onclick="setMode(false)">浅色</button>
+      <button id="btn-dark" onclick="setMode(true)">深色</button>
+    </div>
+  </header>
+
+  <div class="verdict"><b>共同修正（两套都已改掉现版毛病）：</b>胶囊收瘦、卡片圆角收小、间距成体系（4 的倍数）、底栏选中态与图标严格同轴对齐、不再松散堆叠。差别只在气质：A 是工具感黑白灰，B 是暖色人文感。</div>
+
+  <!-- ================= A ================= -->
+  <section class="set set-a">
+    <div class="set-head">
+      <span class="tag">方案 A</span>
+      <h2>ChatGPT / Codex 风</h2>
+      <span>极简黑白灰 · 发丝线边框 · 小圆角 · 高密度 · 近无阴影</span>
+    </div>
+    <div class="phones" id="phones-a"></div>
+    <div class="notes">
+      <div class="note">
+        <h4>A 要点</h4>
+        <ul>
+          <li><b>纯黑白灰：</b>无品牌色，主按钮黑底白字（深色反转为白底黑字），强调只靠字重与对比。</li>
+          <li><b>发丝线分隔：</b>卡片与行组一律 1px 细边框、零阴影，层级靠线条和留白，不靠投影。</li>
+          <li><b>等宽点缀：</b>指标数字、分支名、文件大小走等宽字体，Codex 式工具感。</li>
+          <li><b>底栏扁平：</b>贴底发丝线 + 选中加深加粗 + 小圆点指示，无胶囊、无浮起，绝不错位。</li>
+        </ul>
+      </div>
+      <div class="note">
+        <h4>与现版差异</h4>
+        <table class="diff">
+          <tr><td>圆角</td><td>卡片 10px、按钮 8px（现版大圆角全胶囊）</td></tr>
+          <tr><td>密度</td><td>行高收紧、边距 16px，一屏多看约一行半内容</td></tr>
+          <tr><td>边框</td><td>发丝线 + 零阴影（现版靠底色块和投影分层）</td></tr>
+          <tr><td>色彩</td><td>黑白灰单色系，语言色点是唯一彩色</td></tr>
+          <tr><td>底栏</td><td>扁平贴底、无选中胶囊（现版胖胶囊且错位）</td></tr>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= B ================= -->
+  <section class="set set-b">
+    <div class="set-head">
+      <span class="tag">方案 B</span>
+      <h2>Claude 风</h2>
+      <span>暖色底 · 衬线标题 · 陶土橙强调 · 柔和但克制精致</span>
+    </div>
+    <div class="phones" id="phones-b"></div>
+    <div class="notes">
+      <div class="note">
+        <h4>B 要点</h4>
+        <ul>
+          <li><b>暖底陶土：</b>米白暖底（深色为暖炭灰），强调色只用陶土橙一处——主按钮、选中态、图标。</li>
+          <li><b>衬线标题：</b>页面与分区标题走衬线，正文保持无衬线，人文感但不牺牲可读性。</li>
+          <li><b>柔和克制：</b>圆角 15px、极轻投影、行图标带陶土浅底，精致但不再全胶囊。</li>
+          <li><b>底栏悬浮瘦条：</b>圆角 17px 悬浮条，选中为瘦陶土浅底块，与图标同宽同轴。</li>
+        </ul>
+      </div>
+      <div class="note">
+        <h4>与现版差异</h4>
+        <table class="diff">
+          <tr><td>圆角</td><td>卡片 15px、行图标 9px，徽章才用胶囊且收瘦</td></tr>
+          <tr><td>密度</td><td>行高收紧、边距 18px 成体系，不再松散</td></tr>
+          <tr><td>边框</td><td>暖灰细边框 + 一层极轻投影，不堆阴影</td></tr>
+          <tr><td>色彩</td><td>暖色单强调，替代现版 FlClash+Muse 混搭色</td></tr>
+          <tr><td>底栏</td><td>悬浮瘦条 + 瘦选中块，严格居中对齐</td></tr>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <footer>样图说明：三屏内容两套完全一致（首页状态总览 / 指标 / 快捷入口 / 仓库列表 / 五页签底栏；仓库详情四区分组 + 危险区；文件列表上传新建 + 文件行），仅视觉语言不同。数据为示例。选定一套后，再按该套规范落原生代码。</footer>
+</div>
+
+<script>
+function ic(id,cls){return '<svg class="ic '+(cls||'')+'"><use href="#'+id+'"/></svg>';}
+function statusbar(){
+  return '<div class="statusbar"><span class="mono">9:41</span><span class="sicons">'
+    +'<svg class="ic sm"><use href="#i-signal"/></svg><svg class="ic sm"><use href="#i-wifi"/></svg>'
+    +'<svg width="25" height="12" viewBox="0 0 25 12"><rect x="0.5" y="0.5" width="20" height="11" rx="3.5" fill="none" stroke="currentColor" opacity=".45"/><rect x="2" y="2" width="14" height="8" rx="2" fill="currentColor"/><path d="M23 4v4a2.2 2.2 0 0 0 0-4z" fill="currentColor" opacity=".45"/></svg>'
+    +'</span></div>';
+}
+var repos=[
+  {name:'native-github-client',priv:true,desc:'原生 Kotlin GitHub 客户端 · 零框架',lang:'Kotlin',color:'#A97BFF',star:12,fork:2,when:'2 小时前'},
+  {name:'Prism',priv:true,desc:'棱镜工具箱 · OCS / Folia / 云盘 / 邮箱',lang:'TypeScript',color:'#3178C6',star:8,fork:1,when:'昨天'},
+  {name:'pixez-flutter',priv:false,desc:'Pixiv 小说阅读器 · 本地优先',lang:'Kotlin',color:'#A97BFF',star:34,fork:5,when:'3 天前'},
+  {name:'prism-gamebox',priv:true,desc:'联机游戏盒 · UNO + 飞行棋',lang:'Kotlin',color:'#A97BFF',star:3,fork:0,when:'上周'}
+];
+function repoCard(r){
+  return '<div class="repo"><div class="repo-top">'+ic('i-repo','sm')
+    +'<span class="repo-name"><span class="owner">langzhe001 / </span>'+r.name+'</span>'
+    +(r.priv?'<span class="badge">'+ic('i-lock')+'私有</span>':'<span class="badge">公开</span>')
+    +'</div><p class="repo-desc">'+r.desc+'</p><div class="repo-meta">'
+    +'<span class="m"><span class="lang-dot" style="background:'+r.color+'"></span>'+r.lang+'</span>'
+    +'<span class="m">'+ic('i-star')+'<span class="mono">'+r.star+'</span></span>'
+    +'<span class="m">'+ic('i-fork')+'<span class="mono">'+r.fork+'</span></span>'
+    +'<span class="when">'+r.when+'</span></div></div>';
+}
+function tabbar(){
+  var tabs=[['i-repo','仓库',true,0],['i-search','搜索',false,0],['i-bell','通知',false,7],['i-code','Gist',false,0],['i-user','我的',false,0]];
+  return '<nav class="tabbar">'+tabs.map(function(t){
+    return '<div class="tab'+(t[2]?' on':'')+'">'+ic(t[0])+'<span>'+t[1]+'</span>'+(t[3]?'<span class="n mono">'+t[3]+'</span>':'')+'</div>';
+  }).join('')+'</nav>';
+}
+function home(){
+  return '<div class="phone">'+statusbar()+'<div class="screen"><div class="content">'
+    +'<div class="appbar"><h3>仓库</h3><button class="icon-btn">'+ic('i-bell')+'</button></div>'
+    +'<div class="status-card"><div class="acct"><div class="avatar">L</div>'
+    +'<div class="who"><b>langzhe001</b><span>GitHub 账号 · 设备码登录</span></div>'
+    +'<span class="conn"><i></i>已连接</span></div>'
+    +'<div class="metrics">'
+    +'<div class="metric"><b class="mono">23</b><span>仓库</span></div>'
+    +'<div class="metric"><b class="mono">7</b><span>未读通知</span></div>'
+    +'<div class="metric"><b class="mono">14</b><span>私有仓库</span></div>'
+    +'</div></div>'
+    +'<div class="quick">'
+    +'<div class="q">'+ic('i-plus')+'新建仓库</div>'
+    +'<div class="q">'+ic('i-search')+'搜索</div>'
+    +'<div class="q">'+ic('i-key')+'软件签名</div>'
+    +'<div class="q">'+ic('i-code')+'Gist</div></div>'
+    +'<div class="sec-head"><h4>我的仓库</h4><a href="#">全部 23 个</a></div>'
+    +repos.map(repoCard).join('')
+    +'</div>'+tabbar()+'</div></div>';
+}
+function row(icon,title,sub,val){
+  return '<div class="row"><span class="ric">'+ic(icon)+'</span><span class="rt"><b>'+title+'</b><span>'+sub+'</span></span>'
+    +(val?'<span class="val mono">'+val+'</span>':'')+ic('i-chev','chev')+'</div>';
+}
+function detail(){
+  return '<div class="phone">'+statusbar()+'<div class="screen"><div class="content">'
+    +'<div class="backbar"><button class="icon-btn">'+ic('i-back')+'</button><span class="crumb">langzhe001 / <b>native-github-client</b></span></div>'
+    +'<div class="repo-hero"><h3>native-github-client <span class="badge" style="margin:0">'+ic('i-lock')+'私有</span></h3>'
+    +'<p>原生 Kotlin · 零框架 · 官方域名白名单</p></div>'
+    +'<div class="stat-row">'
+    +'<div class="stat"><b>'+ic('i-star')+'<span class="mono">12</span></b><span>Star</span></div>'
+    +'<div class="stat"><b>'+ic('i-fork')+'<span class="mono">2</span></b><span>Fork</span></div>'
+    +'<div class="stat"><b>'+ic('i-eye')+'<span class="mono">4</span></b><span>Watch</span></div>'
+    +'<div class="stat"><b>'+ic('i-issue')+'<span class="mono">3</span></b><span>Issues</span></div></div>'
+    +'<div class="branch-line"><span class="branch-chip mono">'+ic('i-branch')+'main</span><span>默认分支 · 最近提交 2 小时前</span></div>'
+    +'<div class="group"><h5>代码</h5><div class="rows">'
+    +row('i-folder','文件','浏览代码树 · 上传 / 新建','')
+    +row('i-commit','提交记录','main · 最近 30 条','')
+    +row('i-tag','标签与发布','v0.7.0 · 含 APK 附件','')
+    +'</div></div>'
+    +'<div class="group"><h5>协作</h5><div class="rows">'
+    +row('i-issue','Issues','3 个待处理','3')
+    +row('i-pr','Pull Requests','暂无开放 PR','0')
+    +'</div></div>'
+    +'<div class="group"><h5>运维</h5><div class="rows">'
+    +row('i-play','Actions','最近构建成功 · 4 分 12 秒','')
+    +row('i-shield','Secrets · Variables','签名五项已配置','5')
+    +'</div></div>'
+    +'<div class="group"><h5>设置</h5><div class="rows">'
+    +row('i-gear','仓库设置','描述 / 主题 / 默认分支 / 可见性','私有')
+    +'</div></div>'
+    +'<div class="danger-zone"><div class="row"><span class="ric">'+ic('i-trash')+'</span>'
+    +'<span class="rt"><b>危险区</b><span>转让 · 归档 · 删除仓库</span></span>'+ic('i-chev','chev')+'</div></div>'
+    +'</div></div></div>';
+}
+function files(){
+  var items=[
+    ['dir','.github','—'],['dir','app','—'],['dir','docs','—'],
+    ['file','build.gradle.kts','2.4 KB'],['file','settings.gradle.kts','0.6 KB'],
+    ['file','gradle.properties','0.3 KB'],['file','README.md','5.1 KB'],
+    ['file','LICENSE','11.4 KB']
+  ];
+  return '<div class="phone">'+statusbar()+'<div class="screen"><div class="content">'
+    +'<div class="backbar"><button class="icon-btn">'+ic('i-back')+'</button><span class="crumb"><b>native-github-client</b> / 文件</span></div>'
+    +'<div class="repo-hero"><h3>文件</h3>'
+    +'<div class="path-line">'+ic('i-branch')+'<span class="mono">main</span><span>/</span><span class="mono">根目录</span><span>· 8 项</span></div></div>'
+    +'<div class="btn-row"><button class="btn primary">'+ic('i-upload')+'上传文件</button>'
+    +'<button class="btn">'+ic('i-plus')+'新建</button></div>'
+    +'<div class="group"><div class="rows">'
+    +items.map(function(f){
+      return '<div class="file-row">'+ic(f[0]==='dir'?'i-folder':'i-file',f[0]==='dir'?'fic-dir':'')
+        +'<span class="fname mono">'+f[1]+'</span><span class="fsize mono">'+f[2]+'</span>'+ic('i-chev','chev')+'</div>';
+    }).join('')
+    +'</div></div>'
+    +'<div class="group"><h5>最近提交</h5><div class="rows">'
+    +row('i-commit','v0.7.0 四层提速','ae6da98 · 2 小时前','')
+    +row('i-commit','软件签名档案加密保存','43dee10 · 昨天','')
+    +'</div></div>'
+    +'</div></div></div>';
+}
+var caps=['屏 1 · 首页','屏 2 · 仓库详情','屏 3 · 文件列表'];
+[home,detail,files].forEach(function(fn,i){
+  var html='<div class="phone-col">'+fn()+'<div class="phone-cap">'+caps[i]+'</div></div>';
+  document.getElementById('phones-a').innerHTML+=html;
+  document.getElementById('phones-b').innerHTML+=html;
+});
+function setMode(dark){
+  document.body.classList.toggle('dark',dark);
+  document.getElementById('btn-light').classList.toggle('on',!dark);
+  document.getElementById('btn-dark').classList.toggle('on',dark);
+}
+</script>
+</body>
+</html>

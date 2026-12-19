@@ -3,7 +3,9 @@ package com.prism.githubclient.net
 import com.prism.githubclient.core.HttpPolicy
 import com.prism.githubclient.core.Redact
 import com.prism.githubclient.core.Whitelist
+import java.io.Closeable
 import java.io.IOException
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Semaphore
@@ -35,6 +37,8 @@ open class GithubHttp(
     private val log: (String) -> Unit = {},
 ) {
     private val gate = Semaphore(4)
+    // 下载单独限流：长下载不占 API 并发额度
+    private val downloadGate = Semaphore(2)
 
     open fun request(
         method: String,
@@ -139,6 +143,94 @@ open class GithubHttp(
             } finally {
                 conn.disconnect()
             }
+        }
+    }
+
+    /** 流式下载句柄：调用方必须 close（释放连接与下载并发额度）。 */
+    class DownloadStream(
+        val status: Int,
+        val headers: Map<String, String>,
+        val input: InputStream,
+        private val conn: HttpURLConnection,
+        private val onClose: () -> Unit,
+    ) : Closeable {
+        @Volatile private var closed = false
+        fun header(name: String): String? =
+            headers.entries.firstOrNull { it.key.equals(name, true) }?.value
+
+        override fun close() {
+            if (closed) return
+            closed = true
+            runCatching { input.close() }
+            conn.disconnect()
+            onClose()
+        }
+    }
+
+    /**
+     * 流式下载（下载中心专用）：逐跳重定向与白名单纪律同 request，
+     * Token 只附官方 API 域，跨 host 自动剥离；rangeStart>0 时带 Range 头
+     * （每跳重发，落点服务器决定 206/200/416，判定在 DownloadLogic）。
+     * 不做限流退避重试：失败由下载管理器标记，用户重试/续传。
+     */
+    fun openDownload(url: String, accept: String, rangeStart: Long = 0): DownloadStream {
+        downloadGate.acquire()
+        try {
+            var current = url
+            var ctx = false
+            var hops = 0
+            while (true) {
+                val check = Whitelist.check(current, ctx)
+                if (check.verdict == Whitelist.Verdict.REJECT) {
+                    throw BlockedHostException(check.host, check.reason)
+                }
+                val conn = (URL(current).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    instanceFollowRedirects = false
+                    connectTimeout = 15_000
+                    readTimeout = 60_000
+                    setRequestProperty("Accept", accept)
+                    setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+                    setRequestProperty("User-Agent", "PrismGitHubClient/0.10.0")
+                    if (rangeStart > 0) setRequestProperty("Range", "bytes=$rangeStart-")
+                    if (check.verdict == Whitelist.Verdict.OFFICIAL && Whitelist.mayAttachToken(current)) {
+                        tokenProvider()?.let { setRequestProperty("Authorization", "Bearer $it") }
+                    }
+                }
+                val status = conn.responseCode
+                val headers = mutableMapOf<String, String>()
+                for ((k, v) in conn.headerFields) {
+                    if (k != null && v.isNotEmpty()) headers[k] = v.joinToString(", ")
+                }
+                if (status in 301..308 && status != 304) {
+                    val location = headers.entries
+                        .firstOrNull { it.key.equals("location", true) }?.value
+                    if (location != null) {
+                        if (++hops > 5) { conn.disconnect(); throw IOException("重定向跳数超限") }
+                        val next = URL(URL(current), location).toString()
+                        if (!next.startsWith("https://")) {
+                            conn.disconnect(); throw IOException("重定向降级拒绝")
+                        }
+                        ctx = ctx || Whitelist.check(current).host == "api.github.com"
+                        val nextCheck = Whitelist.check(next, ctx)
+                        if (nextCheck.verdict == Whitelist.Verdict.REJECT) {
+                            conn.disconnect()
+                            throw BlockedHostException(nextCheck.host, "重定向落点不在白名单")
+                        }
+                        log("下载重定向 $status -> ${Redact.url(next)}")
+                        conn.disconnect()
+                        current = next
+                        continue
+                    }
+                }
+                val stream = (if (status >= 400) conn.errorStream else conn.inputStream)
+                    ?: java.io.ByteArrayInputStream(ByteArray(0))
+                log("下载 GET ${Redact.url(current)} -> $status")
+                return DownloadStream(status, headers, stream, conn) { downloadGate.release() }
+            }
+        } catch (e: Exception) {
+            downloadGate.release()
+            throw e
         }
     }
 }

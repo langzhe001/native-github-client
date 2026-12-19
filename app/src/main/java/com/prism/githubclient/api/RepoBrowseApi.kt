@@ -235,21 +235,6 @@ fun GithubApi.licenseInfo(owner: String, name: String): Json.Obj? {
 
 // ---- 归档下载 / 代码搜索 / Git 树 ----
 
-/**
- * GET /repos/{o}/{r}/{zip|tar}ball/{ref}。format 只接受 "zip"/"tar"，
- * 服务端 302 跳 codeload.github.com（白名单内），网络层逐跳校验并剥离 Token。
- * 整包进内存，上限 256MB。
- */
-fun GithubApi.downloadArchive(owner: String, name: String, format: String, ref: String): ByteArray {
-    require(format == "zip" || format == "tar") { "format 只接受 zip/tar" }
-    val url = "${browseRepoPath(owner, name)}/${format}ball/${encPath(ref)}"
-    val resp = requestRaw(
-        "GET", url,
-        accept = "application/octet-stream",
-        maxBodyBytes = 256 * 1024 * 1024,
-    )
-    return resp.body
-}
 
 /**
  * GET /search/code?q={query}+repo:{o}/{r}，返回命中文件 path 列表（去重保序）。

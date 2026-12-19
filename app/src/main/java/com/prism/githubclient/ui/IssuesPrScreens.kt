@@ -100,7 +100,7 @@ fun MainActivity.issuesHomeView(repo: Repo): View {
                     inner.addView(card(p).apply {
                         addView(textView("#${issue.number}  ${issue.title}", 15f, p.text, bold = true))
                         addView(textView(
-                            "@${issue.author} · ${issue.state} · 评论 ${issue.comments}" +
+                            "@${issue.author} · ${issue.state} · 评论 ${issue.comments} · ${relativeTime(issue.createdAt)}" +
                                 if (issue.labels.isEmpty()) "" else " · " + issue.labels.joinToString(" "),
                             13f, p.textDim,
                         ))
@@ -116,7 +116,7 @@ fun MainActivity.issuesHomeView(repo: Repo): View {
                     inner.addView(card(p).apply {
                         addView(textView("#${pr.number}  ${pr.title}", 15f, p.text, bold = true))
                         addView(textView(
-                            "@${pr.author} · ${pr.state}${if (pr.draft) " · 草稿" else ""} · ${pr.headRef} → ${pr.baseRef}",
+                            "@${pr.author} · ${pr.state}${if (pr.draft) " · 草稿" else ""} · ${pr.headRef} → ${pr.baseRef} · ${relativeTime(pr.createdAt)}",
                             13f, p.textDim,
                         ))
                         setOnClickListener { push("#${pr.number}") { pullDetailView(repo, pr) } }
@@ -183,7 +183,7 @@ fun MainActivity.issueDetailPlusView(repo: Repo, issue: Issue): View {
             }
             inner.addView(textView(fresh.title, 20f, p.text, bold = true))
             inner.addView(textView(
-                "@${fresh.author} · ${fresh.state} · #${fresh.number}" +
+                "@${fresh.author} · ${fresh.state} · #${fresh.number} · ${relativeTime(fresh.createdAt, withTime = true)}" +
                     if (meta.locked) " · 已锁定" else "",
                 14f, p.textDim,
             ))
@@ -242,7 +242,7 @@ fun MainActivity.issueDetailPlusView(repo: Repo, issue: Issue): View {
             inner.addView(sectionTitle(p, "评论 ${comments.size}"))
             for (c in comments) {
                 inner.addView(card(p).apply {
-                    addView(textView("@${c.author}", 14f, p.text, bold = true))
+                    addView(textView("@${c.author} · ${relativeTime(c.createdAt)}", 14f, p.text, bold = true))
                     if (!c.body.isNullOrBlank()) addView(markdownView(c.body))
                 })
             }
@@ -451,7 +451,7 @@ private fun MainActivity.milestoneSelectView(repo: Repo, number: Long, current: 
                 ))
                 addView(textView(
                     "#${m.number} · 开放 ${m.openIssues} · 已关闭 ${m.closedIssues}" +
-                        (m.dueOn?.let { " · 截止 $it" } ?: ""),
+                        (m.dueOn?.let { " · 截止 ${relativeTime(it)}" } ?: ""),
                     13f, p.textDim,
                 ))
                 setOnClickListener {
@@ -581,7 +581,7 @@ fun MainActivity.pullDetailView(repo: Repo, pr: PullRequest): View {
 
             inner.addView(textView(fresh.title, 20f, p.text, bold = true))
             inner.addView(textView(
-                "@${fresh.author} · ${fresh.state} · #${fresh.number}" +
+                "@${fresh.author} · ${fresh.state} · #${fresh.number} · ${relativeTime(fresh.createdAt, withTime = true)}" +
                     (if (fresh.draft) " · 草稿" else "") +
                     (if (fresh.merged) " · 已合并" else ""),
                 14f, p.textDim,
@@ -643,7 +643,7 @@ fun MainActivity.pullDetailView(repo: Repo, pr: PullRequest): View {
                     ))
                     addView(textView(
                         "${commit.sha.take(7)} · @${commit.author}" +
-                            (commit.date?.let { " · $it" } ?: ""),
+                            (commit.date?.let { " · ${relativeTime(it)}" } ?: ""),
                         13f, p.textDim, mono = true,
                     ))
                 })
@@ -774,7 +774,7 @@ fun MainActivity.pullDetailView(repo: Repo, pr: PullRequest): View {
             inner.addView(sectionTitle(p, "评论 ${comments.size}"))
             for (c in comments) {
                 inner.addView(card(p).apply {
-                    addView(textView("@${c.author}", 14f, p.text, bold = true))
+                    addView(textView("@${c.author} · ${relativeTime(c.createdAt)}", 14f, p.text, bold = true))
                     if (!c.body.isNullOrBlank()) addView(markdownView(c.body))
                 })
             }
@@ -916,7 +916,7 @@ fun MainActivity.milestonesView(repo: Repo): View {
                     addView(textView(m.title, 16f, p.text, bold = true))
                     addView(textView(
                         "#${m.number} · ${m.state} · 开放 ${m.openIssues} · 已关闭 ${m.closedIssues}" +
-                            (m.dueOn?.let { " · 截止 $it" } ?: ""),
+                            (m.dueOn?.let { " · 截止 ${relativeTime(it)}" } ?: ""),
                         13f, p.textDim,
                     ))
                     if (!m.description.isNullOrBlank()) {

@@ -401,9 +401,5 @@ private fun parseRepoLines(text: String): Pair<List<Pair<String, String>>, Strin
 }
 
 /** ISO8601 → "2026-12-19 12:34"；解析不了原样返回。 */
-private fun fmtTime(iso: String?): String {
-    if (iso.isNullOrBlank()) return "未知"
-    val date = iso.substringBefore('T')
-    val time = iso.substringAfter('T', "").take(5)
-    return if (time.isEmpty()) date else "$date $time"
-}
+private fun fmtTime(iso: String?): String =
+    if (iso.isNullOrBlank()) "未知" else relativeTime(iso, withTime = true)

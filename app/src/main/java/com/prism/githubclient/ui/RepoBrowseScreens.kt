@@ -27,7 +27,8 @@ import com.prism.githubclient.api.createBranch
 import com.prism.githubclient.api.deleteBranch
 import com.prism.githubclient.api.deleteRuleset
 import com.prism.githubclient.api.dependabotAlerts
-import com.prism.githubclient.api.downloadArchive
+import com.prism.githubclient.core.DownloadKind
+import com.prism.githubclient.core.DownloadRecord
 import com.prism.githubclient.api.forks
 import com.prism.githubclient.api.interactionLimit
 import com.prism.githubclient.api.languages
@@ -59,10 +60,8 @@ import com.prism.githubclient.core.Json
 
 private fun shortSha(sha: String): String = sha.take(7)
 
-private fun fmtBrowseDate(iso: String?): String {
-    if (iso.isNullOrBlank() || iso.length < 16) return iso ?: ""
-    return iso.substring(0, 10) + " " + iso.substring(11, 16)
-}
+private fun fmtBrowseDate(iso: String?): String =
+    if (iso.isNullOrBlank()) "未知" else relativeTime(iso, withTime = true)
 
 private fun fmtBrowseSize(bytes: Long): String = when {
     bytes >= 1024 * 1024 -> "%.1f MB".format(bytes / 1024.0 / 1024.0)
@@ -577,28 +576,15 @@ fun MainActivity.repoInsightsView(repo: Repo): View {
     fun download(format: String) {
         val ref = refInput.text.toString().trim().ifEmpty { repo.defaultBranch }
         val ext = if (format == "zip") "zip" else "tar.gz"
-        val suggested = "${repo.name}-${ref.replace('/', '-')}.${ext}"
-        saveFile(suggested) { uri ->
-            if (uri == null) return@saveFile
-            status.text = "正在下载 $suggested…"
-            Thread {
-                try {
-                    val bytes = api.downloadArchive(repo.owner, repo.name, format, ref)
-                    val out = contentResolver.openOutputStream(uri)
-                        ?: throw IllegalStateException("无法打开保存位置")
-                    out.use { it.write(bytes) }
-                    runOnUiThread {
-                        status.text = "已保存 $suggested（${fmtBrowseSize(bytes.size.toLong())}）"
-                    }
-                } catch (e: Exception) {
-                    runOnUiThread { status.text = "下载失败：${e.message}" }
-                }
-            }.start()
-        }
+        enqueueDownload(DownloadRecord(
+            id = "", kind = DownloadKind.ARCHIVE,
+            owner = repo.owner, repo = repo.name, aux1 = format, aux2 = ref,
+            fileName = "${repo.name}-${ref.replace('/', '-')}.${ext}",
+        ))
     }
     dlCard.addView(primaryButton("下载 ZIP") { download("zip") })
     dlCard.addView(ghostButton("下载 TAR.GZ") { download("tar") })
-    dlCard.addView(textView("整包下载到内存后落盘，上限 256MB；大仓库请改用 git clone。", 13f, p.textDim))
+    dlCard.addView(textView("进下载中心流式下载，支持暂停与断点续传。", 13f, p.textDim))
     col.addView(dlCard)
 
     // 仓内代码搜索

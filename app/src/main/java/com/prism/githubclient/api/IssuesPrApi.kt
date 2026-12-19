@@ -34,6 +34,7 @@ data class PullRequest(
     val merged: Boolean, val mergeable: Boolean?, val draft: Boolean,
     val comments: Long, val commits: Long,
     val additions: Long, val deletions: Long, val changedFiles: Long,
+    val createdAt: String? = null,
 )
 
 data class PrFile(
@@ -83,6 +84,7 @@ private fun parsePull(o: Json.Obj) = PullRequest(
     additions = o.long("additions") ?: 0,
     deletions = o.long("deletions") ?: 0,
     changedFiles = o.long("changed_files") ?: 0,
+    createdAt = o.str("created_at"),
 )
 
 private fun GithubApi.repoUrl(owner: String, name: String): String =

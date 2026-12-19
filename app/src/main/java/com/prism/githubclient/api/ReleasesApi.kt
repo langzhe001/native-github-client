@@ -114,18 +114,6 @@ fun GithubApi.deleteReleaseAsset(owner: String, name: String, assetId: Long) {
     deleteJson("https://api.github.com/repos/${enc(owner)}/${enc(name)}/releases/assets/$assetId")
 }
 
-/**
- * 下载附件字节：GET releases/assets/{id} + octet-stream，302 跳 release-assets
- * 由白名单处理。上限 256MB（整包进内存，更大附件请用浏览器下载）。
- */
-fun GithubApi.downloadReleaseAsset(owner: String, name: String, assetId: Long): ByteArray {
-    val url = "https://api.github.com/repos/${enc(owner)}/${enc(name)}/releases/assets/$assetId"
-    return requestRaw(
-        "GET", url,
-        accept = "application/octet-stream",
-        maxBodyBytes = 256 * 1024 * 1024,
-    ).body
-}
 
 /** 标签：名称 + 指向提交的 sha。 */
 data class TagInfo(val name: String, val sha: String)

@@ -14,7 +14,8 @@ import com.prism.githubclient.api.createRelease
 import com.prism.githubclient.api.deleteRelease
 import com.prism.githubclient.api.deleteReleaseAsset
 import com.prism.githubclient.api.deleteTag
-import com.prism.githubclient.api.downloadReleaseAsset
+import com.prism.githubclient.core.DownloadKind
+import com.prism.githubclient.core.DownloadRecord
 import com.prism.githubclient.api.generateReleaseNotes
 import com.prism.githubclient.api.listTags
 import com.prism.githubclient.api.updateRelease
@@ -109,7 +110,7 @@ fun MainActivity.releasesHomeView(repo: Repo): View {
                         if (rel.draft) "草稿" else null,
                         if (rel.prerelease) "预发布" else null,
                         "附件 ${rel.assets.size}",
-                        rel.publishedAt?.take(10),
+                        relativeTime(rel.publishedAt).takeIf { it.isNotBlank() },
                     ).joinToString("  ·  ")
                     addView(textView(marks, 13f, p.textDim))
                     setOnClickListener {
@@ -303,7 +304,7 @@ fun MainActivity.releaseDetailView(repo: Repo, release: Release): View {
         release.tag,
         if (release.draft) "草稿" else null,
         if (release.prerelease) "预发布" else null,
-        release.publishedAt?.take(10),
+        relativeTime(release.publishedAt, withTime = true).takeIf { it.isNotBlank() },
     ).joinToString("  ·  ")
     col.addView(textView(marks, 13f, p.textDim))
     col.addView(spacer(8))
@@ -341,21 +342,11 @@ fun MainActivity.releaseDetailView(repo: Repo, release: Release): View {
                     orientation = LinearLayout.HORIZONTAL
                 }
                 row.addView(ghostButton("下载") {
-                    saveFile(asset.name) { uri ->
-                        if (uri == null) return@saveFile
-                        status.text = "正在下载 ${asset.name}…"
-                        Thread {
-                            try {
-                                val bytes = api.downloadReleaseAsset(repo.owner, repo.name, asset.id)
-                                val out = contentResolver.openOutputStream(uri)
-                                    ?: throw IllegalStateException("无法打开保存位置")
-                                out.use { it.write(bytes) }
-                                runOnUiThread { status.text = "已保存 ${asset.name}（${fmtAssetSize(bytes.size.toLong())}）" }
-                            } catch (e: Exception) {
-                                runOnUiThread { status.text = "下载失败：${e.message}" }
-                            }
-                        }.start()
-                    }
+                    enqueueDownload(DownloadRecord(
+                        id = "", kind = DownloadKind.RELEASE_ASSET,
+                        owner = repo.owner, repo = repo.name, refId = asset.id,
+                        fileName = asset.name, totalBytes = asset.size,
+                    ))
                 }.apply {
                     layoutParams = LinearLayout.LayoutParams(
                         0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f,
