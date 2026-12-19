@@ -702,6 +702,50 @@ fun main() {
     check("user status empty label",
         com.prism.githubclient.api.UserStatusParse.label(null) == "未设置状态")
 
+
+    // ---- 更新雷达 ----
+    check("radar normalize plain", com.prism.githubclient.core.RadarLogic.normalizeRepoInput(" langzhe001/Prism ") == "langzhe001/Prism")
+    check("radar normalize url", com.prism.githubclient.core.RadarLogic.normalizeRepoInput("https://github.com/a/b.git") == "a/b")
+    check("radar normalize bad", com.prism.githubclient.core.RadarLogic.normalizeRepoInput("a/b/c") == null &&
+        com.prism.githubclient.core.RadarLogic.normalizeRepoInput("../etc") == null &&
+        com.prism.githubclient.core.RadarLogic.normalizeRepoInput("noslash") == null)
+    check("radar add dedupe", com.prism.githubclient.core.RadarLogic.addRepo(listOf("a/b"), "A/B") == listOf("a/b"))
+    val radarBase = com.prism.githubclient.core.RepoBaseline(releaseId = 5, releaseTag = "v1", runId = 9, runConclusion = "success")
+    check("radar release first no event", com.prism.githubclient.core.RadarLogic.decideRelease("a/b", null, 6, "v2", 100) == null)
+    check("radar release same no event", com.prism.githubclient.core.RadarLogic.decideRelease("a/b", radarBase, 5, "v1", 100) == null)
+    check("radar release new event", com.prism.githubclient.core.RadarLogic.decideRelease("a/b", radarBase, 6, "v2", 100)?.title?.contains("v2") == true)
+    check("radar release from none event", com.prism.githubclient.core.RadarLogic.decideRelease("a/b", com.prism.githubclient.core.RepoBaseline(), 6, "v1", 100) != null)
+    check("radar run failure event", com.prism.githubclient.core.RadarLogic.decideRun("a/b", radarBase, 10, "failure", "build", 100) != null)
+    check("radar run success no event", com.prism.githubclient.core.RadarLogic.decideRun("a/b", radarBase, 10, "success", "build", 100) == null)
+    check("radar run same no event", com.prism.githubclient.core.RadarLogic.decideRun("a/b", radarBase, 9, "failure", "build", 100) == null)
+    check("radar notif baseline no event", com.prism.githubclient.core.RadarLogic.decideNotifications(
+        com.prism.githubclient.core.RadarState(), listOf(Triple("1", "a/b", "hi")), 100).isEmpty())
+    check("radar notif increment", com.prism.githubclient.core.RadarLogic.decideNotifications(
+        com.prism.githubclient.core.RadarState(notifBaselineDone = true, seenNotifIds = listOf("1")),
+        listOf(Triple("1", "a/b", "old"), Triple("2", "a/b", "new")), 100).size == 1)
+    check("radar backoff", com.prism.githubclient.core.RadarLogic.effectiveIntervalMinutes(60, 0) == 60 &&
+        com.prism.githubclient.core.RadarLogic.effectiveIntervalMinutes(60, 2) == 240 &&
+        com.prism.githubclient.core.RadarLogic.effectiveIntervalMinutes(360, 3) == 720)
+    check("radar delay disabled null", com.prism.githubclient.core.RadarLogic.delayMs(
+        com.prism.githubclient.core.RadarConfig(enabled = false, nextCheckAt = 1000), 500) == null)
+    check("radar requests estimate", com.prism.githubclient.core.RadarLogic.requestsPerPoll(
+        com.prism.githubclient.core.RadarConfig(repos = listOf("a/b", "c/d"))) == 5)
+    val radarCfg = com.prism.githubclient.core.RadarConfig(enabled = true, intervalMinutes = 30,
+        repos = listOf("a/b"), lastCheckAt = 7, nextCheckAt = 8)
+    val radarCfgBack = com.prism.githubclient.core.RadarLogic.decodeConfig(
+        Json.parse(com.prism.githubclient.core.RadarLogic.encodeConfig(radarCfg).render()) as Json.Obj)
+    check("radar config roundtrip", radarCfgBack.enabled && radarCfgBack.intervalMinutes == 30 &&
+        radarCfgBack.repos == listOf("a/b") && radarCfgBack.nextCheckAt == 8L)
+    check("radar config bad interval fallback", com.prism.githubclient.core.RadarLogic.decodeConfig(
+        Json.objOf("intervalMinutes" to 7)).intervalMinutes == 60)
+    val radarStateBack = com.prism.githubclient.core.RadarLogic.decodeState(
+        Json.parse(com.prism.githubclient.core.RadarLogic.encodeState(
+            com.prism.githubclient.core.RadarState(mapOf("a/b" to radarBase), true, listOf("1"))).render()) as Json.Obj)
+    check("radar state roundtrip", radarStateBack.baselines["a/b"]?.releaseId == 5L &&
+        radarStateBack.notifBaselineDone && radarStateBack.seenNotifIds == listOf("1"))
+    check("radar seen merge cap", com.prism.githubclient.core.RadarLogic.mergeSeenNotifIds(
+        (1..250).map { it.toString() }, listOf("999")).size == 200)
+
     println("RESULT passed=$passed failed=$failed")
     if (failed > 0) kotlin.system.exitProcess(1)
 }

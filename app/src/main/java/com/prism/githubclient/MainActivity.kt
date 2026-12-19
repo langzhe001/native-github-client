@@ -59,6 +59,9 @@ import com.prism.githubclient.ui.signingHomeView
 import com.prism.githubclient.ui.downloadsView
 import com.prism.githubclient.ui.opsHomeView
 import com.prism.githubclient.ui.healthBoardView
+import com.prism.githubclient.ui.radarView
+import com.prism.githubclient.radar.RadarPoller
+import com.prism.githubclient.radar.RadarStore
 import com.prism.githubclient.ui.contributionCard
 import com.prism.githubclient.ui.pinnedCard
 import com.prism.githubclient.ui.discussionsView
@@ -140,6 +143,39 @@ class MainActivity : Activity() {
 
     companion object {
         const val EXTRA_OPEN_DOWNLOADS = "open_downloads"
+        const val EXTRA_OPEN_NOTIFICATIONS = "open_notifications"
+        const val EXTRA_OPEN_REPO = "open_repo"
+        const val EXTRA_OPEN_REPO_TAB = "open_repo_tab"
+    }
+
+    /** 雷达通知跳转：通知页 / 仓库 Actions / Releases。 */
+    private fun handleRadarIntent(intent: Intent?) {
+        if (token == null || intent == null) return
+        if (intent.getBooleanExtra(EXTRA_OPEN_NOTIFICATIONS, false)) {
+            tab = 2
+            navStack.clear()
+            push(tabTitle(tab)) { tabView(tab) }
+            return
+        }
+        val full = intent.getStringExtra(EXTRA_OPEN_REPO) ?: return
+        val owner = full.substringBefore('/')
+        val name = full.substringAfter('/')
+        if (owner.isBlank() || name.isBlank() || owner == full) return
+        val dest = intent.getStringExtra(EXTRA_OPEN_REPO_TAB)
+        push(full) {
+            val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            val (scroll, col) = scrollColumn(p)
+            col.addView(holder)
+            async(holder) {
+                val repo = api.repo(owner, name)
+                when (dest) {
+                    "actions" -> actionsHomeView(repo)
+                    "releases" -> releasesHomeView(repo)
+                    else -> repoDetailView(repo)
+                }
+            }
+            scroll
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -156,6 +192,8 @@ class MainActivity : Activity() {
         if (token != null && intent?.getBooleanExtra(EXTRA_OPEN_DOWNLOADS, false) == true) {
             push("下载管理") { downloadsView() }
         }
+        handleRadarIntent(intent)
+        if (token != null) RadarPoller.schedule(this)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -164,6 +202,7 @@ class MainActivity : Activity() {
         if (token != null && intent.getBooleanExtra(EXTRA_OPEN_DOWNLOADS, false)) {
             push("下载管理") { downloadsView() }
         }
+        handleRadarIntent(intent)
     }
 
     /** 全站下载统一入口：加入下载中心并打开下载管理看进度。 */
@@ -928,6 +967,15 @@ class MainActivity : Activity() {
                     push("健康看板") { healthBoardView() }
                 },
                 navRow(
+                    p, R.drawable.ic_radar, "更新雷达",
+                    RadarStore.apply { init(this@MainActivity) }.config.let {
+                        if (it.enabled) "已开启 · 关注 ${it.repos.size} 个仓库 · 每 ${it.intervalMinutes} 分钟"
+                        else "默认关闭 · 新 Release / 构建失败 / 新通知提醒"
+                    },
+                ) {
+                    push("更新雷达") { radarView() }
+                },
+                navRow(
                     p, R.drawable.ic_download, "下载管理",
                     DownloadManager.activeCount().let {
                         if (it > 0) "$it 个任务进行中" else "Release / 产物 / 归档 / 文件下载"
@@ -947,6 +995,7 @@ class MainActivity : Activity() {
             )))
             inner.addView(ghostButton("退出登录") {
                 cancelPrefetch()
+                RadarPoller.cancel(this)
                 token?.let { pageCacheStore.clearAccount(it) }
                 api.cache = null
                 token = null
