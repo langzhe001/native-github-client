@@ -19,9 +19,21 @@ fun GithubApi.downloadSource(record: DownloadRecord): DownloadSource {
         DownloadKind.ARTIFACT -> DownloadSource(
             "$base/actions/artifacts/${record.refId}/zip", "application/vnd.github+json",
         )
-        DownloadKind.RUN_LOGS -> DownloadSource(
-            "$base/actions/runs/${record.refId}/logs", "application/vnd.github+json",
-        )
+        DownloadKind.RUN_LOGS -> {
+            // aux1 为尝试号时下载该尝试日志（attempts/{n}/logs），空 = 整个运行日志
+            val attempt = record.aux1.toLongOrNull()
+            if (attempt != null && attempt >= 1) {
+                DownloadSource(
+                    "$base/actions/runs/${record.refId}/attempts/$attempt/logs",
+                    "application/vnd.github+json",
+                )
+            } else {
+                DownloadSource(
+                    "$base/actions/runs/${record.refId}/logs",
+                    "application/vnd.github+json",
+                )
+            }
+        }
         DownloadKind.ARCHIVE -> {
             val format = if (record.aux1 == "tar") "tar" else "zip"
             DownloadSource("$base/${format}ball/${encPath(record.aux2)}", "application/octet-stream")

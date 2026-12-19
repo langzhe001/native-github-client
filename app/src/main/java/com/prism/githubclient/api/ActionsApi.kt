@@ -23,6 +23,9 @@ data class JobStep(
 data class Job(
     val id: Long, val name: String, val status: String, val conclusion: String?,
     val steps: List<JobStep>,
+    val runId: Long = 0, val runnerName: String? = null,
+    val startedAt: String? = null, val completedAt: String? = null,
+    val labels: List<String> = emptyList(),
 )
 
 data class Artifact(
@@ -30,11 +33,11 @@ data class Artifact(
     val createdAt: String?,
 )
 
-private fun GithubApi.actionsRepoPath(owner: String, name: String): String =
+internal fun GithubApi.actionsRepoPath(owner: String, name: String): String =
     "https://api.github.com/repos/${enc(owner)}/${enc(name)}"
 
 /** total_count 形态的列表接口分页拉全（上限 20 页 × 100，防异常响应无限翻页）。 */
-private fun GithubApi.actionsPaged(
+internal fun GithubApi.actionsPaged(
     owner: String, name: String, subPath: String, key: String,
 ): List<Json.Obj> {
     val out = mutableListOf<Json.Obj>()
@@ -115,26 +118,32 @@ fun GithubApi.deleteRun(owner: String, name: String, runId: Long) {
     deleteJson("${actionsRepoPath(owner, name)}/actions/runs/$runId")
 }
 
+/** job 对象解析（列表/单取/尝试共用）。 */
+internal fun parseJob(o: Json.Obj): Job = Job(
+    id = o.long("id") ?: 0,
+    name = o.str("name") ?: "",
+    status = o.str("status") ?: "",
+    conclusion = o.str("conclusion"),
+    steps = o.arr("steps").mapNotNull { s ->
+        (s as? Json.Obj)?.let {
+            JobStep(
+                name = it.str("name") ?: "",
+                status = it.str("status") ?: "",
+                conclusion = it.str("conclusion"),
+                number = it.long("number") ?: 0,
+            )
+        }
+    },
+    runId = o.long("run_id") ?: 0,
+    runnerName = o.str("runner_name"),
+    startedAt = o.str("started_at"),
+    completedAt = o.str("completed_at"),
+    labels = o.arr("labels").mapNotNull { (it as? Json.Str)?.value },
+)
+
 /** GET /repos/{owner}/{repo}/actions/runs/{run_id}/jobs（含每 job 步骤清单），分页拉全。 */
 fun GithubApi.runJobs(owner: String, name: String, runId: Long): List<Job> =
-    actionsPaged(owner, name, "actions/runs/$runId/jobs", "jobs").map { o ->
-        Job(
-            id = o.long("id") ?: 0,
-            name = o.str("name") ?: "",
-            status = o.str("status") ?: "",
-            conclusion = o.str("conclusion"),
-            steps = o.arr("steps").mapNotNull { s ->
-                (s as? Json.Obj)?.let {
-                    JobStep(
-                        name = it.str("name") ?: "",
-                        status = it.str("status") ?: "",
-                        conclusion = it.str("conclusion"),
-                        number = it.long("number") ?: 0,
-                    )
-                }
-            },
-        )
-    }
+    actionsPaged(owner, name, "actions/runs/$runId/jobs", "jobs").map(::parseJob)
 
 // ---- 日志（敏感：只回内存，不落盘）----
 
