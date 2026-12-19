@@ -78,3 +78,81 @@ fun GithubApi.createOrgRepo(
     )
     return Parse.repo(j as Json.Obj)
 }
+
+// ---------------------------------------------------------------- 成员管理
+
+/** GET /orgs/{org}/members/{username}：204=是成员，404=不是（或无权查看私有成员）。 */
+fun GithubApi.isOrgMember(org: String, username: String): Boolean =
+    check204("${orgBase(org)}/members/${enc(username.trim().removePrefix("@"))}")
+
+/** DELETE /orgs/{org}/members/{username}：移出组织（其组织仓访问随之撤销）。需管理员。 */
+fun GithubApi.removeOrgMember(org: String, username: String) {
+    deleteJson("${orgBase(org)}/members/${enc(username.trim().removePrefix("@"))}")
+}
+
+/**
+ * GET /orgs/{org}/memberships/{username}：成员资格详情（role/state）。
+ * 非成员回 404 映射为 null；无权限同样可能 404，上层须如实标注不确定性。
+ */
+fun GithubApi.orgMembershipOf(org: String, username: String): Json.Obj? = try {
+    val (j, _) = getJson("${orgBase(org)}/memberships/${enc(username.trim().removePrefix("@"))}")
+    j as? Json.Obj
+} catch (e: ApiException) {
+    if (e.status == 404) null else throw e
+}
+
+/** PUT /orgs/{org}/memberships/{username}：设置成员角色 admin/member（也可借此邀请加入）。 */
+fun GithubApi.setOrgMembership(org: String, username: String, role: String): Json.Obj {
+    require(role in listOf("admin", "member")) { "组织角色取值非法：$role" }
+    val j = putJson(
+        "${orgBase(org)}/memberships/${enc(username.trim().removePrefix("@"))}",
+        Json.objOf("role" to role),
+    )
+    return j as? Json.Obj ?: Json.objOf()
+}
+
+// ---------------------------------------------------------------- 封锁
+
+/** GET /orgs/{org}/blocks：组织封锁名单。需管理员。 */
+fun GithubApi.orgBlocks(org: String): List<User> {
+    val (j, _) = getJson("${orgBase(org)}/blocks?per_page=100")
+    return (j as? Json.Arr)?.items?.mapNotNull { (it as? Json.Obj)?.let(Parse::user) }
+        ?: emptyList()
+}
+
+/** GET /orgs/{org}/blocks/{username}：204=已封锁，404=未封锁。 */
+fun GithubApi.isOrgBlocked(org: String, username: String): Boolean =
+    check204("${orgBase(org)}/blocks/${enc(username.trim().removePrefix("@"))}")
+
+/** PUT /orgs/{org}/blocks/{username}：封锁用户（不能评论/开 Issue/PR/Star 等互动）。 */
+fun GithubApi.blockOrgUser(org: String, username: String) {
+    putJson("${orgBase(org)}/blocks/${enc(username.trim().removePrefix("@"))}", null)
+}
+
+/** DELETE /orgs/{org}/blocks/{username}：解除封锁。 */
+fun GithubApi.unblockOrgUser(org: String, username: String) {
+    deleteJson("${orgBase(org)}/blocks/${enc(username.trim().removePrefix("@"))}")
+}
+
+// ---------------------------------------------------------------- 公开成员
+
+/** GET /orgs/{org}/public_members：公开成员列表。 */
+fun GithubApi.orgPublicMembers(org: String): List<User> {
+    val (j, _) = getJson("${orgBase(org)}/public_members?per_page=100")
+    return (j as? Json.Arr)?.items?.mapNotNull { (it as? Json.Obj)?.let(Parse::user) }
+        ?: emptyList()
+}
+
+/** GET /orgs/{org}/public_members/{username}：204=公开成员，404=非公开/非成员。 */
+fun GithubApi.isOrgPublicMember(org: String, username: String): Boolean =
+    check204("${orgBase(org)}/public_members/${enc(username.trim().removePrefix("@"))}")
+
+/** PUT /orgs/{org}/public_members/{username}：公开成员身份（官方限定本人操作）。 */
+fun GithubApi.publicizeOrgMembership(org: String, username: String) {
+    putJson("${orgBase(org)}/public_members/${enc(username.trim().removePrefix("@"))}", null)
+}
+
+/** DELETE /orgs/{org}/public_members/{username}：隐藏成员身份（官方限定本人操作）。 */
+fun GithubApi.concealOrgMembership(org: String, username: String) {
+    deleteJson("${orgBase(org)}/public_members/${enc(username.trim().removePrefix("@"))}")
+}
