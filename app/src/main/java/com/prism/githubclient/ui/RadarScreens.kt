@@ -19,7 +19,7 @@ import com.prism.githubclient.radar.RadarStore
  * 后台用 AlarmManager 非精确闹钟，不保证实时；ETag 条件请求省限额。
  */
 fun MainActivity.radarView(): View {
-    RadarStore.init(this)
+    RadarStore.init(this, currentLogin)
     val (scroll, col) = scrollColumn(p)
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     col.addView(holder)

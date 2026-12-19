@@ -37,6 +37,8 @@ data class DownloadRecord(
     val notice: String? = null,
     val createdAt: Long = 0,
     val updatedAt: Long = 0,
+    /** 所属账号 login（v0.15.0 多账号隔离）；空 = 旧版遗留，对所有账号可见。 */
+    val account: String = "",
 ) {
     /** 本机落盘名：id 前缀防同名覆盖，文件名净化防穿越。 */
     val localName: String get() = "$id-${Paths.safeFileName(fileName)}"
@@ -55,7 +57,7 @@ data class DownloadRecord(
         "refId" to refId, "aux1" to aux1, "aux2" to aux2, "fileName" to fileName,
         "totalBytes" to totalBytes, "doneBytes" to doneBytes, "status" to status.name,
         "error" to error, "notice" to notice,
-        "createdAt" to createdAt, "updatedAt" to updatedAt,
+        "createdAt" to createdAt, "updatedAt" to updatedAt, "account" to account,
     )
 
     companion object {
@@ -76,6 +78,7 @@ data class DownloadRecord(
                 status = status,
                 error = o.str("error"), notice = o.str("notice"),
                 createdAt = o.long("createdAt") ?: 0, updatedAt = o.long("updatedAt") ?: 0,
+                account = o.str("account") ?: "",
             )
         }
     }

@@ -71,7 +71,7 @@ object RadarPoller {
     fun checkNow(context: Context, manual: Boolean = false): List<RadarEvent> {
         if (!checking.compareAndSet(false, true)) return emptyList()
         try {
-            RadarStore.init(context)
+            RadarStore.init(context, TokenStore(context).vault().active?.login)
             val config = RadarStore.config
             if (!config.enabled && !manual) return emptyList()
             val token = TokenStore(context).load()?.second

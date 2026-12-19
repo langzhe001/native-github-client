@@ -9,12 +9,14 @@ import com.prism.githubclient.core.RadarState
 import java.io.File
 
 /**
- * 更新雷达持久化：配置 + 基线 + 最近事件，存 noBackup 目录单文件。
+ * 更新雷达持久化：配置 + 基线 + 最近事件，按账号分文件存 noBackup 目录
+ * （radar-<账号>.json，v0.15.0 多账号隔离；旧 radar.json 由首个账号接管）。
  * 内容只有仓库名与事件标题，无令牌无密钥（令牌仍只在 TokenStore 加密存）。
  */
 object RadarStore {
     private val lock = Any()
     @Volatile private var loaded = false
+    private var loadedAccount: String? = null
     private var file: File? = null
     var config: RadarConfig = RadarConfig()
         private set
@@ -23,10 +25,21 @@ object RadarStore {
     var events: List<RadarEvent> = emptyList()
         private set
 
-    fun init(context: Context) {
+    /** 按当前账号初始化；账号变化时重新加载该账号的雷达文件。 */
+    fun init(context: Context, accountLogin: String? = null) {
         synchronized(lock) {
-            if (loaded) return
-            file = File(context.noBackupFilesDir, "radar.json")
+            val key = accountLogin?.let {
+                com.prism.githubclient.core.AccountLogic.isolationKey(it)
+            }
+            if (loaded && loadedAccount == key) return
+            loaded = false
+            config = RadarConfig(); state = RadarState(); events = emptyList()
+            file = if (key == null) File(context.noBackupFilesDir, "radar.json")
+            else File(context.noBackupFilesDir, "radar-$key.json").also { target ->
+                val legacy = File(context.noBackupFilesDir, "radar.json")
+                if (!target.exists() && legacy.exists()) legacy.renameTo(target)
+            }
+            loadedAccount = key
             runCatching {
                 val f = file!!
                 if (f.exists()) {
@@ -40,6 +53,18 @@ object RadarStore {
                 }
             }
             loaded = true
+        }
+    }
+
+    /** 移除账号时删除其雷达文件。 */
+    fun clearAccount(context: Context, accountLogin: String) {
+        synchronized(lock) {
+            val key = com.prism.githubclient.core.AccountLogic.isolationKey(accountLogin)
+            File(context.noBackupFilesDir, "radar-$key.json").delete()
+            if (loadedAccount == key) {
+                loaded = false; loadedAccount = null; file = null
+                config = RadarConfig(); state = RadarState(); events = emptyList()
+            }
         }
     }
 

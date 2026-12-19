@@ -39,6 +39,8 @@ object DownloadManager {
     private val cancelRequested = mutableSetOf<String>()
     private val deleteRequested = mutableSetOf<String>()
     @Volatile private var activeId: String? = null
+    /** 当前账号 login（v0.15.0）：列表/计数只看本账号，入队自动盖章。 */
+    @Volatile var currentAccount: String? = null
     @Volatile private var activeStream: GithubHttp.DownloadStream? = null
     private var lastNotifyAt = 0L
     private var lastPersistAt = 0L
@@ -88,10 +90,32 @@ object DownloadManager {
 
     // ---- 查询 ----
     fun records(): List<DownloadRecord> = synchronized(lock) {
-        records.sortedByDescending { it.createdAt }
+        records.filter {
+            com.prism.githubclient.core.AccountLogic.belongsTo(it.account, currentAccount)
+        }.sortedByDescending { it.createdAt }
     }
 
-    fun activeCount(): Int = synchronized(lock) { records.count { it.isActive } }
+    fun activeCount(): Int = synchronized(lock) {
+        records.count {
+            it.isActive &&
+                com.prism.githubclient.core.AccountLogic.belongsTo(it.account, currentAccount)
+        }
+    }
+
+    /** 移除账号：删该账号下载记录与文件（进行中的先标记取消）。 */
+    fun clearAccount(login: String) {
+        synchronized(lock) {
+            val mine = records.filter { it.account.equals(login, ignoreCase = true) }
+            mine.forEach {
+                cancelRequested.add(it.id)
+                runCatching { fileFor(it).delete() }
+                runCatching { partFile(it).delete() }
+            }
+            records.removeAll(mine.toSet())
+            persistLocked()
+        }
+        notifyChanged()
+    }
 
     fun speedOf(id: String): Long = synchronized(lock) { speeds[id] ?: 0 }
 
@@ -114,6 +138,7 @@ object DownloadManager {
             if (existing != null) return existing
             val now = System.currentTimeMillis()
             record = draft.copy(
+                account = draft.account.ifEmpty { currentAccount ?: "" },
                 id = UUID.randomUUID().toString().take(8),
                 status = DownloadStatus.QUEUED, doneBytes = 0, error = null, notice = null,
                 createdAt = now, updatedAt = now,

@@ -34,6 +34,7 @@ import com.prism.githubclient.ui.scrollColumn
 import com.prism.githubclient.ui.spacer
 import com.prism.githubclient.ui.textView
 import com.prism.githubclient.ui.uploadView
+import com.prism.githubclient.ui.accountsView
 import com.prism.githubclient.ui.newFileView
 import com.prism.githubclient.ui.fileActionsView
 import com.prism.githubclient.ui.repoSettingsView
@@ -78,6 +79,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import com.prism.githubclient.ui.confirm
+import com.prism.githubclient.ui.toast
 import com.prism.githubclient.ui.badge
 import com.prism.githubclient.ui.bigTitle
 import com.prism.githubclient.ui.emptyState
@@ -96,6 +98,9 @@ import java.util.concurrent.atomic.AtomicInteger
 class MainActivity : Activity() {
     internal lateinit var p: Palette
     private lateinit var tokenStore: TokenStore
+    internal val tokenStoreRef: TokenStore get() = tokenStore
+    /** 当前账号 login（多账号 v0.15.0），全站隔离与标识以此为准。 */
+    internal var currentLogin: String? = null
     private lateinit var pageCacheStore: PageCacheStore
     internal var token: String? = null
     private var tokenKind: String = "pat"
@@ -187,6 +192,8 @@ class MainActivity : Activity() {
         tokenStore = TokenStore(this)
         pageCacheStore = PageCacheStore(this)
         tokenStore.load()?.let { (kind, tok) -> tokenKind = kind; token = tok }
+        currentLogin = tokenStore.vault().active?.login
+        DownloadManager.currentAccount = currentLogin
         http = GithubHttp(tokenProvider = { token })
         api = GithubApi(http)
         token?.let { api.cache = pageCacheStore.cacheFor(it) }
@@ -639,11 +646,18 @@ class MainActivity : Activity() {
     }
 
     // ---------- 登录 ----------
-    private fun showLogin() {
+    internal fun showLogin(addAccount: Boolean = false) {
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         val (scroll, col) = scrollColumn(p)
         col.addView(spacer(28))
-        col.addView(bigTitle(p, "GitHub 客户端"))
+        col.addView(bigTitle(p, if (addAccount) "添加账号" else "GitHub 客户端"))
+        if (addAccount) {
+            col.addView(textView(
+                "当前账号 ${currentLogin?.let { "@$it" } ?: "无"} 保留，登录新账号后自动切换。",
+                14f, p.textDim,
+            ))
+            col.addView(ghostButton("返回（不添加）") { showShell() })
+        }
         col.addView(textView("原生客户端 · 只连 GitHub 官方域名 · 无遥测无代理", 14f, p.textDim))
         col.addView(spacer(16))
 
@@ -740,17 +754,69 @@ class MainActivity : Activity() {
             try {
                 api.cache = pageCacheStore.cacheFor(tok)
                 val me = api.me()
-                tokenStore.save(tok, kind)
+                tokenStore.saveAccount(me.login, kind, tok)
                 tokenKind = kind
+                currentLogin = me.login
+                DownloadManager.currentAccount = me.login
+                com.prism.githubclient.radar.RadarStore.init(this, me.login)
                 runOnUiThread {
                     status.text = "已登录 @${me.login}"
                     showShell()
                 }
             } catch (e: Exception) {
                 token = old
+                old?.let { api.cache = pageCacheStore.cacheFor(it) }
                 runOnUiThread { status.text = "验证失败：${e.message}" }
             }
         }.start()
+    }
+
+
+    /** 切换当前账号：取消预取、换令牌与缓存、雷达/下载隔离跟随、回首页。 */
+    internal fun switchAccount(login: String) {
+        val (kind, tok) = tokenStore.switchAccount(login) ?: run {
+            toast("账号不存在或令牌已失效，请重新添加")
+            return
+        }
+        cancelPrefetch()
+        token = tok
+        tokenKind = kind
+        currentLogin = login
+        DownloadManager.currentAccount = login
+        api.cache = pageCacheStore.cacheFor(tok)
+        com.prism.githubclient.radar.RadarStore.init(this, login)
+        unreadCount = 0
+        tab = 0
+        toast("已切换到 @$login")
+        showShell()
+    }
+
+    /** 移除账号：清令牌/缓存/雷达/下载；移除当前账号时切剩余账号或回登录页。 */
+    internal fun removeAccountFlow(login: String) {
+        val wasActive = login.equals(currentLogin, ignoreCase = true)
+        val removedToken = tokenStore.vault().tokenOf(login)
+        val vault = tokenStore.removeAccount(login)
+        removedToken?.let { pageCacheStore.clearAccount(it) }
+        com.prism.githubclient.radar.RadarStore.clearAccount(this, login)
+        DownloadManager.clearAccount(login)
+        if (!wasActive) {
+            toast("已移除 @$login")
+            renderTop()
+            return
+        }
+        cancelPrefetch()
+        val next = vault.active
+        if (next == null) {
+            com.prism.githubclient.radar.RadarPoller.cancel(this)
+            api.cache = null
+            token = null
+            currentLogin = null
+            DownloadManager.currentAccount = null
+            navStack.clear()
+            showLogin()
+        } else {
+            switchAccount(next.login)
+        }
     }
 
     // ---------- 仓库列表 / 搜索 / 我的 ----------
@@ -997,6 +1063,14 @@ class MainActivity : Activity() {
                 navRow(p, R.drawable.ic_book, "我的 Projects", "项目看板") {
                     push("我的 Projects") { myProjectsView() }
                 },
+                navRow(
+                    p, R.drawable.ic_person, "账号管理",
+                    tokenStore.vault().accounts.size.let {
+                        if (it > 1) "$it 个账号 · 当前 @${me.login}" else "多账号切换 · 当前 @${me.login}"
+                    },
+                ) {
+                    push("账号管理") { accountsView() }
+                },
                 navRow(p, R.drawable.ic_person, "我的资料", "@${me.login}") {
                     push("我的资料") { userProfileView(me.login) }
                 },
@@ -1004,15 +1078,13 @@ class MainActivity : Activity() {
                     push("我的组织") { orgsView() }
                 },
             )))
-            inner.addView(ghostButton("退出登录") {
-                cancelPrefetch()
-                RadarPoller.cancel(this)
-                token?.let { pageCacheStore.clearAccount(it) }
-                api.cache = null
-                token = null
-                tokenStore.clear()
-                navStack.clear()
-                showLogin()
+            inner.addView(ghostButton("退出当前账号 @${me.login}") {
+                confirm(
+                    "退出当前账号",
+                    "移除 @${me.login} 并删除本机其令牌、缓存、雷达与下载记录？" +
+                        "其他已保存账号不受影响。",
+                    "退出",
+                ) { removeAccountFlow(me.login) }
             })
             inner.addView(textView(
                 "退出只删本机令牌；彻底撤销请到 github.com 设置里撤销授权/PAT（应用内无法撤销）。",
