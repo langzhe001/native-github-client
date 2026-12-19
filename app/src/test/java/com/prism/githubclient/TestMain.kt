@@ -808,6 +808,58 @@ fun main() {
         !com.prism.githubclient.core.AccountLogic.belongsTo("bob", "alice"))
 
 
+    // ---- 代码阅读增强 ----
+    check("codeview language", com.prism.githubclient.core.CodeView.languageOf("a/b/Main.kt") == "kotlin" &&
+        com.prism.githubclient.core.CodeView.languageOf("x.yml") == "yaml" &&
+        com.prism.githubclient.core.CodeView.languageOf("x.unknownext") == "text")
+    check("codeview image", com.prism.githubclient.core.CodeView.isImageFile("a.PNG") &&
+        !com.prism.githubclient.core.CodeView.isImageFile("a.kt"))
+    val ktSrc = "fun main() { val s = \"hi // not comment\" // real\n println(42) }"
+    val ktSpans = com.prism.githubclient.core.CodeView.highlight(ktSrc, "kotlin")
+    check("highlight keyword", ktSpans.any {
+        it.type == com.prism.githubclient.core.SpanType.KEYWORD &&
+            ktSrc.substring(it.start, it.end) == "fun" })
+    check("highlight string shields comment", ktSpans.any {
+        it.type == com.prism.githubclient.core.SpanType.STRING &&
+            ktSrc.substring(it.start, it.end).contains("not comment") } &&
+        ktSpans.count { it.type == com.prism.githubclient.core.SpanType.COMMENT } == 1)
+    check("highlight number+function", ktSpans.any {
+        it.type == com.prism.githubclient.core.SpanType.NUMBER } &&
+        ktSpans.any { it.type == com.prism.githubclient.core.SpanType.FUNCTION &&
+            ktSrc.substring(it.start, it.end) == "println" })
+    val pySpans = com.prism.githubclient.core.CodeView.highlight(
+        "def f(x):\n    return x + 1  # 加一", "python")
+    check("highlight python", pySpans.any {
+        it.type == com.prism.githubclient.core.SpanType.KEYWORD } &&
+        pySpans.any { it.type == com.prism.githubclient.core.SpanType.COMMENT })
+    val jsonSpans = com.prism.githubclient.core.CodeView.highlight(
+        "{\"name\": \"x\", \"n\": 3}", "json")
+    check("highlight json key", jsonSpans.any {
+        it.type == com.prism.githubclient.core.SpanType.PROPERTY } &&
+        jsonSpans.any { it.type == com.prism.githubclient.core.SpanType.STRING })
+    val yamlSpans = com.prism.githubclient.core.CodeView.highlight("name: test\n# 注释", "yaml")
+    check("highlight yaml", yamlSpans.any {
+        it.type == com.prism.githubclient.core.SpanType.PROPERTY } &&
+        yamlSpans.any { it.type == com.prism.githubclient.core.SpanType.COMMENT })
+    val blockSpans = com.prism.githubclient.core.CodeView.highlight(
+        "/* block\ncomment */ int x;", "java")
+    check("highlight block comment", blockSpans.first().type ==
+        com.prism.githubclient.core.SpanType.COMMENT && blockSpans.any {
+        it.type == com.prism.githubclient.core.SpanType.KEYWORD })
+    val outlineMd = com.prism.githubclient.core.CodeView.outline(
+        "# 标题\n正文\n## 二级\n```\n# 不是标题\n```", "markdown")
+    check("outline markdown", outlineMd.size == 2 && outlineMd[0].level == 1 &&
+        outlineMd[1].line == 2)
+    val outlineKt = com.prism.githubclient.core.CodeView.outline(
+        "class Foo {\n  fun bar() {}\n}\nobject Baz", "kotlin")
+    check("outline code", outlineKt.map { it.title } == listOf("class Foo", "fun bar", "object Baz") &&
+        outlineKt[1].level == 2)
+    check("find all", com.prism.githubclient.core.CodeView.findAll("Ab ab AB", "ab") ==
+        listOf(0, 3, 6) &&
+        com.prism.githubclient.core.CodeView.findAll("abc", "").isEmpty())
+    check("line of", com.prism.githubclient.core.CodeView.lineOf("a\nb\nc", 4) == 2)
+
+
     println("RESULT passed=$passed failed=$failed")
     if (failed > 0) kotlin.system.exitProcess(1)
 }
