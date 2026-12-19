@@ -676,6 +676,14 @@ fun main() {
     check("projects list parse", projectsParsed.size == 1 &&
         projectsParsed[0].itemCount == 9L)
 
+    // ---- Blame ----
+    val blameRanges = com.prism.githubclient.api.BlameParse.ranges(
+        Json.parse("""{"repository":{"object":{"blame":{"ranges":[{"startingLine":1,"endingLine":5,"commit":{"oid":"abcdef1234","messageHeadline":"init","committedDate":"2026-12-19T00:00:00Z","author":{"name":"lz","user":{"login":"langzhe001"}}}},{"startingLine":6,"endingLine":6,"commit":{"oid":"1234567","messageHeadline":"fix","author":{"name":"bot"}}}]}}}}""") as Json.Obj)
+    check("blame parse", blameRanges.size == 2 && blameRanges[0].author == "langzhe001" &&
+        blameRanges[1].author == "bot")
+    check("blame line label", com.prism.githubclient.api.BlameParse.lineLabel(blameRanges[0]) == "L1–L5" &&
+        com.prism.githubclient.api.BlameParse.lineLabel(blameRanges[1]) == "L6")
+
     println("RESULT passed=$passed failed=$failed")
     if (failed > 0) kotlin.system.exitProcess(1)
 }

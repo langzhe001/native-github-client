@@ -26,6 +26,7 @@ import com.prism.githubclient.api.repoProjects
 import com.prism.githubclient.api.projectBoard
 import com.prism.githubclient.api.updateProjectItemStatus
 import com.prism.githubclient.api.addProjectDraft
+import com.prism.githubclient.api.blame
 
 /**
  * GraphQL 面 UI：贡献日历热力图 / 置顶 / Discussions / ProjectsV2 / Blame。
@@ -407,5 +408,37 @@ fun MainActivity.projectBoardView(projectId: String): View {
         }
     }
     load()
+    return scroll
+}
+
+// ---- Blame ----
+
+fun MainActivity.blameView(repo: com.prism.githubclient.api.Repo, path: String): View {
+    val (scroll, col) = scrollColumn(p)
+    col.addView(textView(path, 14f, p.textDim, mono = true))
+    val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    col.addView(holder)
+    async(holder) {
+        val ranges = api.blame(repo.owner, repo.name, repo.defaultBranch, path)
+        val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        if (ranges.isEmpty()) inner.addView(emptyState(p, "无 Blame 数据"))
+        for (r in ranges) {
+            inner.addView(card(p).apply {
+                addView(textView(
+                    "${com.prism.githubclient.api.BlameParse.lineLabel(r)}  ${r.headline}",
+                    14f, p.text, bold = true,
+                ))
+                addView(textView(
+                    listOfNotNull(
+                        "@${r.author}".takeIf { r.author.isNotBlank() },
+                        r.oid.take(7).takeIf { it.isNotBlank() },
+                        relativeTime(r.committedAt).takeIf { it.isNotBlank() },
+                    ).joinToString("  ·  "),
+                    12.5f, p.textDim, mono = true,
+                ))
+            })
+        }
+        inner
+    }
     return scroll
 }

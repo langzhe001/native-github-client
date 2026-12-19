@@ -478,3 +478,60 @@ fun GithubApi.addProjectDraft(projectId: String, title: String, body: String) {
         )),
     )
 }
+
+// ---- Blame 逐行归属 ----
+
+data class BlameRange(
+    val startLine: Long, val endLine: Long, val oid: String,
+    val headline: String, val author: String, val committedAt: String?,
+)
+
+object BlameParse {
+    fun ranges(data: Json.Obj): List<BlameRange> =
+        data.obj("repository")?.obj("object")?.obj("blame")?.arr("ranges")
+            ?.mapNotNull { n ->
+                val o = n as? Json.Obj ?: return@mapNotNull null
+                val commit = o.obj("commit")
+                BlameRange(
+                    startLine = o.long("startingLine") ?: 0,
+                    endLine = o.long("endingLine") ?: 0,
+                    oid = commit?.str("oid") ?: "",
+                    headline = commit?.str("messageHeadline") ?: "",
+                    author = commit?.obj("author")?.obj("user")?.str("login")
+                        ?: commit?.obj("author")?.str("name") ?: "",
+                    committedAt = commit?.str("committedDate"),
+                )
+            } ?: emptyList()
+
+    /** 行号区间文案：单行只显一行。 */
+    fun lineLabel(r: BlameRange): String =
+        if (r.startLine == r.endLine) "L${r.startLine}"
+        else "L${r.startLine}–L${r.endLine}"
+}
+
+fun GithubApi.blame(owner: String, name: String, ref: String, path: String): List<BlameRange> {
+    val data = graphql(
+        """
+        query(${'$'}owner: String!, ${'$'}name: String!, ${'$'}expr: String!) {
+          repository(owner: ${'$'}owner, name: ${'$'}name) {
+            object(expression: ${'$'}expr) {
+              ... on Blob {
+                blame {
+                  ranges {
+                    startingLine endingLine
+                    commit {
+                      oid messageHeadline committedDate
+                      author { name user { login } }
+                    }
+                  }
+                }
+              }
+            }
+          }
+          ${GraphQL.RATE_LIMIT_FRAGMENT}
+        }
+        """.trimIndent(),
+        Json.objOf("owner" to owner, "name" to name, "expr" to "$ref:$path"),
+    )
+    return BlameParse.ranges(data)
+}

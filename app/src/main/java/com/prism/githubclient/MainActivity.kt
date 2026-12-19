@@ -64,6 +64,7 @@ import com.prism.githubclient.ui.pinnedCard
 import com.prism.githubclient.ui.discussionsView
 import com.prism.githubclient.ui.myProjectsView
 import com.prism.githubclient.ui.repoProjectsView
+import com.prism.githubclient.ui.blameView
 import com.prism.githubclient.core.DownloadKind
 import com.prism.githubclient.core.DownloadRecord
 import com.prism.githubclient.download.DownloadManager
@@ -1126,6 +1127,7 @@ class MainActivity : Activity() {
     internal fun fileView(repo: Repo, path: String): View {
         val (scroll, col) = scrollColumn(p)
         col.addView(ghostButton("编辑 / 重命名 / 删除") { push("文件操作") { fileActionsView(repo, path) } })
+        col.addView(ghostButton("Blame 逐行归属") { push("Blame") { blameView(repo, path) } })
         col.addView(ghostButton("下载文件") {
             enqueueDownload(DownloadRecord(
                 id = "", kind = DownloadKind.REPO_FILE,
