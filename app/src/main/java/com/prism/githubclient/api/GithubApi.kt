@@ -1,6 +1,8 @@
 package com.prism.githubclient.api
 
 import com.prism.githubclient.core.CacheEntry
+import com.prism.githubclient.core.GqlRateLimit
+import com.prism.githubclient.core.GraphQL
 import com.prism.githubclient.core.HttpPolicy
 import com.prism.githubclient.core.Json
 import com.prism.githubclient.core.PageCache
@@ -289,5 +291,61 @@ class GithubApi(internal val http: GithubHttp) {
         ensureOk(resp.status, resp.bodyText(), resp.headers)
         if (method.uppercase() != "GET" && method.uppercase() != "HEAD") invalidateAfterWrite(url)
         return resp
+    }
+
+    // ---- GraphQL（公开 schema，POST /graphql）----
+    /** 最近一次 GraphQL 点数信息（查询带 rateLimit 时更新）。 */
+    @Volatile var lastGqlRateLimit: GqlRateLimit? = null
+        private set
+
+    /**
+     * GraphQL 查询/mutation 统一入口，返回 data 对象。
+     * 查询走页面缓存（键为查询+变量哈希，SWR 双遍与 REST 一致）；
+     * mutation 缓存遍禁止执行，成功后失效全部 GraphQL 查询缓存。
+     * 外连只 api.github.com，Token 附着与白名单由 GithubHttp 执行。
+     */
+    internal fun graphql(query: String, variables: Json.Obj? = null): Json.Obj {
+        if (GraphQL.isMutation(query)) {
+            guardWrite(GraphQL.ENDPOINT)
+            val resp = http.request(
+                "POST", GraphQL.ENDPOINT,
+                body = GraphQL.payload(query, variables).render().toByteArray(Charsets.UTF_8),
+                contentType = "application/json",
+            )
+            ensureOk(resp.status, resp.bodyText(), resp.headers)
+            val data = GraphQL.parseData(resp.bodyText())
+            GraphQL.rateLimitOf(data)?.let { lastGqlRateLimit = it }
+            cache?.invalidatePrefixes(listOf("gql://"))
+            return data
+        }
+        val key = GraphQL.cacheKey(query, variables)
+        val c = cache
+        if (c != null && fetchMode == FetchMode.CACHE_ONLY) {
+            val e = c.get(key) ?: throw CacheMissException(key)
+            noteStamp(e.storedAtMs)
+            return GraphQL.parseData(e.body)
+        }
+        if (c != null && fetchMode == FetchMode.NORMAL) {
+            // 刚被并发/预取刷新过（2 秒内）直接用缓存，避免重复扣点数
+            c.get(key)?.takeIf { System.currentTimeMillis() - it.storedAtMs < 2_000 }?.let {
+                noteStamp(it.storedAtMs)
+                return GraphQL.parseData(it.body)
+            }
+        }
+        val resp = http.request(
+            "POST", GraphQL.ENDPOINT,
+            body = GraphQL.payload(query, variables).render().toByteArray(Charsets.UTF_8),
+            contentType = "application/json",
+        )
+        ensureOk(resp.status, resp.bodyText(), resp.headers)
+        val body = resp.bodyText()
+        val data = GraphQL.parseData(body)
+        GraphQL.rateLimitOf(data)?.let { lastGqlRateLimit = it }
+        if (c != null) {
+            val cached = c.get(key)
+            if (cached == null || cached.body != body) changedLocal.set(true)
+            c.put(CacheEntry(key, null, null, body, System.currentTimeMillis()))
+        }
+        return data
     }
 }

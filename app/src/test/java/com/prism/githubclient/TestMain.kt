@@ -591,6 +591,41 @@ fun main() {
     check("health batch sizes", HealthJudge.batchSizes(12, 5) == listOf(5, 5, 2) &&
         HealthJudge.batchSizes(0, 5).isEmpty() && HealthJudge.batchSizes(5, 5) == listOf(5))
 
+    // ---- GraphQL 层 ----
+    val gqlPayload = com.prism.githubclient.core.GraphQL.payload(
+        "query(\$login:String!){user(login:\$login){login}}",
+        Json.objOf("login" to "langzhe001"),
+    ).render()
+    check("gql payload vars", gqlPayload.contains("\"variables\"") && gqlPayload.contains("langzhe001"))
+    check("gql payload no vars omitted",
+        !com.prism.githubclient.core.GraphQL.payload("{viewer{login}}").render().contains("variables"))
+    val gqlKey1 = com.prism.githubclient.core.GraphQL.cacheKey("{viewer{login}}")
+    check("gql cache key stable", gqlKey1 == com.prism.githubclient.core.GraphQL.cacheKey("{viewer{login}}") &&
+        gqlKey1.startsWith("gql://"))
+    check("gql cache key vars differ", gqlKey1 != com.prism.githubclient.core.GraphQL.cacheKey(
+        "{viewer{login}}", Json.objOf("x" to 1)))
+    check("gql mutation detect", com.prism.githubclient.core.GraphQL.isMutation("mutation { addStar(input:{}) { starrable { id } } }") &&
+        com.prism.githubclient.core.GraphQL.isMutation("# comment\n mutation Foo { x }") &&
+        !com.prism.githubclient.core.GraphQL.isMutation("query { viewer { login } }") &&
+        !com.prism.githubclient.core.GraphQL.isMutation("{ mutationCount }"))
+    val gqlData = com.prism.githubclient.core.GraphQL.parseData(
+        """{"data":{"viewer":{"login":"lz"},"rateLimit":{"cost":1,"remaining":4999,"resetAt":"2026-12-20T00:00:00Z"}}}""")
+    check("gql parse data", gqlData.obj("viewer")?.str("login") == "lz")
+    val gqlRl = com.prism.githubclient.core.GraphQL.rateLimitOf(gqlData)
+    check("gql rate limit parse", gqlRl?.cost == 1L && gqlRl.remaining == 4999L &&
+        !com.prism.githubclient.core.GraphQL.isLowPoints(gqlRl))
+    check("gql low points", com.prism.githubclient.core.GraphQL.isLowPoints(
+        com.prism.githubclient.core.GqlRateLimit(1, 50, null)))
+    val gqlErr = runCatching {
+        com.prism.githubclient.core.GraphQL.parseData(
+            """{"data":null,"errors":[{"message":"API rate limit exceeded","type":"RATE_LIMITED"}]}""")
+    }.exceptionOrNull()
+    check("gql errors throw typed", gqlErr is com.prism.githubclient.core.GraphQLException &&
+        gqlErr.type == "RATE_LIMITED")
+    val gqlPartial = com.prism.githubclient.core.GraphQL.parseData(
+        """{"data":{"viewer":{"login":"lz"}},"errors":[{"message":"partial"}]}""")
+    check("gql partial data kept", gqlPartial.obj("viewer")?.str("login") == "lz")
+
     println("RESULT passed=$passed failed=$failed")
     if (failed > 0) kotlin.system.exitProcess(1)
 }
