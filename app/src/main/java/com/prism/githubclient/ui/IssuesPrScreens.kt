@@ -250,6 +250,9 @@ fun MainActivity.issueDetailPlusView(repo: Repo, issue: Issue): View {
             }
 
             inner.addView(sectionTitle(p, "操作"))
+            inner.addView(ghostButton("高级操作（转移/置顶/类型/关联分支/依赖/删除）") {
+                push("Issue 高级操作") { issueAdvancedView(repo, fresh) }
+            })
             inner.addView(ghostButton("时间线 / 事件") {
                 push("时间线") { issueTimelineView(repo, fresh.number) }
             })
@@ -795,6 +798,9 @@ fun MainActivity.pullDetailView(repo: Repo, pr: PullRequest): View {
             }
 
             inner.addView(sectionTitle(p, "操作"))
+            inner.addView(ghostButton("高级操作（评审线程/草稿/自动合并/文件已看/合并队列）") {
+                push("PR 高级操作") { pullAdvancedView(repo, fresh) }
+            })
             if (!fresh.merged) {
                 inner.addView(ghostButton(if (fresh.state == "open") "关闭 PR" else "重新打开 PR") {
                     runBg(status, "处理中…", {

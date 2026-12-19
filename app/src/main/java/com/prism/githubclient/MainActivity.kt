@@ -58,6 +58,10 @@ import com.prism.githubclient.ui.repoSocialView
 import com.prism.githubclient.ui.repoInsightsView
 import com.prism.githubclient.ui.repoSecurityView
 import com.prism.githubclient.ui.repoTailHubView
+import com.prism.githubclient.ui.codespacesHubView
+import com.prism.githubclient.ui.platformToolsView
+import com.prism.githubclient.ui.repoCodespacesView
+import com.prism.githubclient.ui.repoDependabotSecretsView
 import com.prism.githubclient.ui.repoEventsView
 import com.prism.githubclient.ui.signingHomeView
 import com.prism.githubclient.ui.downloadsView
@@ -1080,6 +1084,12 @@ class MainActivity : Activity() {
                 navRow(p, R.drawable.ic_book, "我的组织", "组织与团队") {
                     push("我的组织") { orgsView() }
                 },
+                navRow(p, R.drawable.ic_play, "Codespaces", "实例启停 · Codespaces Secrets") {
+                    push("Codespaces") { codespacesHubView() }
+                },
+                navRow(p, R.drawable.ic_search, "平台工具", "限流 · Meta · 模板 · 企业只读") {
+                    push("平台工具") { platformToolsView() }
+                },
                 navRow(
                     p, R.drawable.ic_person, "用户与社交",
                     "封锁 · 邮箱 · 密钥 · 邀请 · Packages · 账单 · Lists · 趋势",
@@ -1199,6 +1209,12 @@ class MainActivity : Activity() {
             },
             navRow(p, R.drawable.ic_search, "仓库长尾", "流量统计、Check/部署、公告、Autolinks 等") {
                 push("仓库长尾") { repoTailHubView(repo) }
+            },
+            navRow(p, R.drawable.ic_play, "Codespaces", "本仓库实例列表与创建") {
+                push("Codespaces") { repoCodespacesView(repo) }
+            },
+            navRow(p, R.drawable.ic_key, "Dependabot Secrets", "Dependabot 专用密钥") {
+                push("Dependabot Secrets") { repoDependabotSecretsView(repo) }
             },
         )))
         col.addView(groupLabel(p, "设置"))

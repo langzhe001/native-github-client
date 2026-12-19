@@ -19,6 +19,7 @@ import com.prism.githubclient.api.addGistComment
 import com.prism.githubclient.api.addTeamMember
 import com.prism.githubclient.api.createGist
 import com.prism.githubclient.api.deleteGist
+import com.prism.githubclient.api.deleteOrganization
 import com.prism.githubclient.api.followUser
 import com.prism.githubclient.api.followers
 import com.prism.githubclient.api.following
@@ -948,6 +949,32 @@ fun MainActivity.orgDetailView(org: String): View {
             })
             inner.addView(ghostButton("互动限制") {
                 push("互动限制") { orgInteractionLimitView(org) }
+            })
+            inner.addView(ghostButton("组织 Codespaces") {
+                push("组织 Codespaces") { orgCodespacesView(org) }
+            })
+            inner.addView(ghostButton("组织 Codespaces Secrets") {
+                push("组织 Codespaces Secrets") { orgCodespaceSecretsView(org) }
+            })
+            inner.addView(ghostButton("组织 Dependabot Secrets") {
+                push("组织 Dependabot Secrets") { orgDependabotSecretsView(org) }
+            })
+            inner.addView(ghostButton("组织邀请（待接受）") {
+                push("组织邀请") { orgInvitationsView(org) }
+            })
+            inner.addView(ghostButton("经典 Projects（已下线）") {
+                push("经典 Projects") { orgClassicProjectsView(org) }
+            })
+            inner.addView(dangerButton(p, "删除组织") {
+                confirmTyped(
+                    "删除组织",
+                    "删除组织 @$org 后全部仓库与团队消失，不可恢复。需要组织管理员权限。",
+                    org, "删除组织",
+                ) {
+                    runBg(status, "删除中…", {
+                        api.deleteOrganization(org); "已删除组织 @$org"
+                    }) { onBackPressed() }
+                }
             })
             inner.addView(sectionTitle(p, "邀请成员"))
             inner.addView(textView("需要组织管理员权限；按邮箱邀请，角色选一。", 13f, p.textDim))

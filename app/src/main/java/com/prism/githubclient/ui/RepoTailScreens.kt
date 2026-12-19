@@ -137,6 +137,21 @@ fun MainActivity.repoTailHubView(repo: Repo): View {
         Triple("Git 对象工具", "blob 按 sha 直读、matching-refs 前缀查询", {
             push("Git 对象工具") { gitToolsView(repo) }
         }),
+        Triple("仓库活动 / CODEOWNERS", "活动记录、CODEOWNERS 错误、协作者权限查询", {
+            push("仓库活动") { repoActivityView(repo) }
+        }),
+        Triple("本仓可用组织 Secrets/Variables", "组织级只读（改到组织页）", {
+            push("组织 Secrets 只读") { repoOrgSecretsReadView(repo) }
+        }),
+        Triple("环境 Variable 详情 / 发行说明 GET", "单个环境变量查询、generate-notes 预览", {
+            push("环境变量详情") { envVariableDetailView(repo) }
+        }),
+        Triple("通用 Ref 工具", "PATCH/DELETE git/refs（危险，二次确认）", {
+            push("Ref 工具") { gitRefToolsView(repo) }
+        }),
+        Triple("新建安全公告", "草稿公告表单（发布到网页）", {
+            push("新建安全公告") { createAdvisoryView(repo) }
+        }),
     )
     for ((title, desc, action) in entries) {
         col.addView(card(p).apply {

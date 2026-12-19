@@ -46,6 +46,13 @@ fun MainActivity.secretsView(repo: Repo): View {
         ))
     })
 
+    col.addView(ghostButton("本仓可用组织 Secrets/Variables（只读）") {
+        push("组织 Secrets 只读") { repoOrgSecretsReadView(repo) }
+    })
+    col.addView(ghostButton("Dependabot Secrets") {
+        push("Dependabot Secrets") { repoDependabotSecretsView(repo) }
+    })
+
     // ---------- Secrets ----------
     col.addView(sectionTitle(p, "Secrets（${repo.fullName}）"))
     val secretsHolder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
