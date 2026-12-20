@@ -81,6 +81,7 @@ private fun buildHighlighted(
 /** 增强文件页：图片预览 / Markdown 渲染 / 代码高亮三路。 */
 fun MainActivity.enhancedFileView(repo: Repo, path: String): View {
     val (scroll, col) = scrollColumn(p)
+    col.addView(ghostButton("在编辑器打开") { openRepoFileInEditor(repo, path) })
     col.addView(ghostButton("编辑 / 重命名 / 删除") {
         push("文件操作") { fileActionsView(repo, path) }
     })

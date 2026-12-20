@@ -81,6 +81,7 @@ import com.prism.githubclient.ui.repoDependabotSecretsView
 import com.prism.githubclient.ui.repoEventsView
 import com.prism.githubclient.ui.signingHomeView
 import com.prism.githubclient.ui.downloadsView
+import com.prism.githubclient.ui.editorView
 import com.prism.githubclient.ui.opsHomeView
 import com.prism.githubclient.ui.healthBoardView
 import com.prism.githubclient.ui.radarView
@@ -1357,6 +1358,9 @@ class MainActivity : Activity() {
                     },
                 ) {
                     push("下载管理") { downloadsView() }
+                },
+                navRow(p, R.drawable.ic_code, "代码编辑器", "多标签 · 本地/仓库文件 · 高亮补全") {
+                    push("编辑器") { editorView() }
                 },
                 navRow(p, R.drawable.ic_book, "我的 Projects", "项目看板") {
                     push("我的 Projects") { myProjectsView() }
