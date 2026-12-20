@@ -2920,6 +2920,56 @@ fun main() {
         check("access case insensitive owner", A.showAdmin(A.resolve("Me", "me", null)))
     }
 
+
+    // 主题设置与令牌（v0.23.0）
+    run {
+        val T = com.prism.githubclient.core.ThemeSettingsLogic
+        check("theme default auto vivid", T.DEFAULT.mode == com.prism.githubclient.core.ThemeSettingsLogic.Mode.AUTO && T.DEFAULT.color == com.prism.githubclient.core.ThemeSettingsLogic.ColorStyle.VIVID)
+        check("theme resolve auto dark", T.resolveDark(T.DEFAULT, true) && !T.resolveDark(T.DEFAULT, false))
+        check("theme resolve manual light", !T.resolveDark(T.DEFAULT.copy(mode = com.prism.githubclient.core.ThemeSettingsLogic.Mode.LIGHT), true))
+        check("theme resolve manual dark", T.resolveDark(T.DEFAULT.copy(mode = com.prism.githubclient.core.ThemeSettingsLogic.Mode.DARK), false))
+        check("theme pure only dark", T.isPureBlack(T.DEFAULT.copy(mode = com.prism.githubclient.core.ThemeSettingsLogic.Mode.DARK, black = com.prism.githubclient.core.ThemeSettingsLogic.BlackMode.PURE), false)
+            && !T.isPureBlack(T.DEFAULT.copy(mode = com.prism.githubclient.core.ThemeSettingsLogic.Mode.LIGHT, black = com.prism.githubclient.core.ThemeSettingsLogic.BlackMode.PURE), true))
+        val light = T.tokens(T.DEFAULT.copy(mode = com.prism.githubclient.core.ThemeSettingsLogic.Mode.LIGHT), true)
+        check("theme light bg f2f2f7", light.bg == 0xFFF2F2F7.toInt() && !light.dark)
+        check("theme light surface white", (light.surface and 0x00FFFFFF) == 0x00FFFFFF)
+        check("theme light accent vivid blue", light.accent == 0xFF007AFF.toInt())
+        val pure = T.tokens(T.DEFAULT.copy(mode = com.prism.githubclient.core.ThemeSettingsLogic.Mode.DARK, black = com.prism.githubclient.core.ThemeSettingsLogic.BlackMode.PURE), false)
+        check("theme pure bg black", pure.bg == 0xFF000000.toInt() && pure.pureBlack)
+        check("theme pure surface visible", pure.surface != pure.bg)
+        val darkStd = T.tokens(T.DEFAULT.copy(mode = com.prism.githubclient.core.ThemeSettingsLogic.Mode.DARK), false)
+        check("theme dark std not black", darkStd.bg != 0xFF000000.toInt() && darkStd.dark)
+        val gNone = T.tokens(T.DEFAULT.copy(glass = com.prism.githubclient.core.ThemeSettingsLogic.Glass.NONE), false)
+        val gStd = T.tokens(T.DEFAULT.copy(glass = com.prism.githubclient.core.ThemeSettingsLogic.Glass.STANDARD), false)
+        val gExt = T.tokens(T.DEFAULT.copy(glass = com.prism.githubclient.core.ThemeSettingsLogic.Glass.EXTREME), false)
+        check("theme glass alpha order", T.alphaOf(gNone.surface) == 255
+            && T.alphaOf(gStd.surface) in 1..254 && T.alphaOf(gExt.surface) < T.alphaOf(gStd.surface))
+        check("theme glass bar alpha order", T.alphaOf(gNone.barBg) == 255
+            && T.alphaOf(gExt.barBg) < T.alphaOf(gStd.barBg))
+        check("theme glass stroke order", T.alphaOf(gNone.glassStroke) == 0
+            && T.alphaOf(gExt.glassStroke) > T.alphaOf(gStd.glassStroke))
+        check("theme glass none flat bg", gNone.bgTop == gNone.bg && gNone.bgBottom == gNone.bg)
+        val soft = T.tokens(T.DEFAULT.copy(color = com.prism.githubclient.core.ThemeSettingsLogic.ColorStyle.SOFT), false)
+        val mono = T.tokens(T.DEFAULT.copy(color = com.prism.githubclient.core.ThemeSettingsLogic.ColorStyle.MONO), false)
+        check("theme color styles differ", soft.accent != light.accent && mono.accent != light.accent)
+        check("theme mono accent gray", ((mono.accent shr 16) and 0xFF) == ((mono.accent shr 8) and 0xFF)
+            && ((mono.accent shr 8) and 0xFF) == (mono.accent and 0xFF))
+        val monoDark = T.tokens(T.DEFAULT.copy(mode = com.prism.githubclient.core.ThemeSettingsLogic.Mode.DARK, color = com.prism.githubclient.core.ThemeSettingsLogic.ColorStyle.MONO), false)
+        check("theme mono dark onaccent black", monoDark.onAccent == 0xFF000000.toInt())
+        val custom = com.prism.githubclient.core.ThemeSettingsLogic.Settings(com.prism.githubclient.core.ThemeSettingsLogic.Mode.DARK, com.prism.githubclient.core.ThemeSettingsLogic.BlackMode.PURE, com.prism.githubclient.core.ThemeSettingsLogic.BarStyle.FIXED,
+            com.prism.githubclient.core.ThemeSettingsLogic.Glass.EXTREME, com.prism.githubclient.core.ThemeSettingsLogic.Font.SERIF, 1.125f, com.prism.githubclient.core.ThemeSettingsLogic.ColorStyle.SOFT)
+        check("theme persist roundtrip", T.fromMap(T.toMap(custom)) == custom)
+        check("theme persist invalid fallback", T.fromMap(mapOf("mode" to "XX", "textScale" to "abc")) == T.DEFAULT)
+        check("theme persist empty fallback", T.fromMap(emptyMap()) == T.DEFAULT)
+        check("theme scale clamp snap", T.clampScale(9f) == 1.25f && T.clampScale(0.1f) == 0.85f
+            && T.clampScale(1.06f) == 1.0f)
+        check("theme scale label", T.scaleLabel(1.25f) == "大" && T.scaleLabel(1.0f) == "标准")
+        check("theme summary", T.summary(T.DEFAULT).contains("自动") && T.summary(T.DEFAULT).contains("鲜明"))
+        check("theme bar selected light gray", light.barSelected == 0xFFE9E9EE.toInt())
+        check("theme divider hairline light", light.divider == 0xFFE5E5EA.toInt())
+        check("theme withAlpha", T.alphaOf(T.withAlpha(0xFF007AFF.toInt(), 128)) == 128)
+    }
+
     println("RESULT passed=$passed failed=$failed")
     if (failed > 0) kotlin.system.exitProcess(1)
 }
