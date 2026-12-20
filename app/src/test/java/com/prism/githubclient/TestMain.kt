@@ -3035,8 +3035,8 @@ fun main() {
         val gNone = T.tokens(T.DEFAULT.copy(glass = com.prism.githubclient.core.ThemeSettingsLogic.Glass.NONE), false)
         val gStd = T.tokens(T.DEFAULT.copy(glass = com.prism.githubclient.core.ThemeSettingsLogic.Glass.STANDARD), false)
         val gExt = T.tokens(T.DEFAULT.copy(glass = com.prism.githubclient.core.ThemeSettingsLogic.Glass.EXTREME), false)
-        check("theme glass alpha order", T.alphaOf(gNone.surface) == 255
-            && T.alphaOf(gStd.surface) in 1..254 && T.alphaOf(gExt.surface) < T.alphaOf(gStd.surface))
+        check("theme content surface solid all glass tiers", T.alphaOf(gNone.surface) == 255
+            && T.alphaOf(gStd.surface) == 255 && T.alphaOf(gExt.surface) == 255)
         check("theme glass bar alpha order", T.alphaOf(gNone.barBg) == 255
             && T.alphaOf(gExt.barBg) < T.alphaOf(gStd.barBg))
         check("theme glass stroke order", T.alphaOf(gNone.glassStroke) == 0

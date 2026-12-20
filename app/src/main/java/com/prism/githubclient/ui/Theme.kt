@@ -129,29 +129,11 @@ fun Context.rounded(color: Int, radiusDp: Int = Palette.R_ROW, stroke: Int? = nu
     }
 
 /**
- * 卡面：无玻璃=纯色白卡；标准/极致=纵向高光渐变+高光描边模拟液态玻璃
- * （原生无真模糊，靠透明度与描边出质感，档位越高越透、边越亮）。
+ * 内容卡面：实底冷静配色（玻璃只用悬浮层，内容区保可读性，大王纠正）。
+ * 玻璃档位不改变内容卡，只影响底栏/顶栏/弹窗等悬浮层。
  */
-fun Context.glass(p: Palette, radiusDp: Int = Palette.R_CARD): GradientDrawable {
-    if (p.settings.glass == ThemeSettingsLogic.Glass.NONE) {
-        return rounded(p.surface, radiusDp)
-    }
-    // 三段高光渐变模拟折射：顶部亮边 -> 中段透光 -> 底部冷色收光
-    return GradientDrawable(
-        GradientDrawable.Orientation.TOP_BOTTOM,
-        intArrayOf(p.glassCardTop, p.surface, p.glassCardBottom),
-    ).apply {
-        setColors(
-            intArrayOf(p.glassCardTop, p.surface, p.glassCardBottom),
-            floatArrayOf(0f, 0.38f, 1f),
-        )
-        cornerRadius = dp(radiusDp).toFloat()
-        val strokeW = if (p.settings.glass == ThemeSettingsLogic.Glass.EXTREME) {
-            maxOf(1, (resources.displayMetrics.density * 1.1f).toInt())
-        } else hairlinePx()
-        setStroke(strokeW, p.glassStroke)
-    }
-}
+fun Context.glass(p: Palette, radiusDp: Int = Palette.R_CARD): GradientDrawable =
+    rounded(p.surface, radiusDp, p.divider)
 
 /** 页面底：无玻璃=纯色浅灰，玻璃档带极轻纵向渐变给卡面透光层次。 */
 fun Context.bgGradient(p: Palette): GradientDrawable = GradientDrawable(

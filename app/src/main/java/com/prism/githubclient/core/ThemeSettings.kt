@@ -116,9 +116,9 @@ object ThemeSettingsLogic {
     fun tokens(s: Settings, systemDark: Boolean): Tokens {
         val dark = resolveDark(s, systemDark)
         val pure = dark && s.black == BlackMode.PURE
-        // 液态玻璃为核心质感（大王强调）：默认标准档就要明显半透明+高光边，
-        // 底色带冷静蓝灰渐变让玻璃透光；无=纯色扁平，极致=最透最亮边。
-        val cardAlpha = when (s.glass) { Glass.NONE -> 255; Glass.STANDARD -> 208; Glass.EXTREME -> 158 }
+        // 液态玻璃收敛（大王纠正）：玻璃只用悬浮层（底栏/顶栏/弹窗/悬浮按钮），
+        // 内容区卡片/列表实底冷静配色保可读性；玻璃档位只调悬浮层透明度与高光边。
+        val cardAlpha = 255
         val barAlpha = when (s.glass) { Glass.NONE -> 255; Glass.STANDARD -> 202; Glass.EXTREME -> 152 }
         val strokeAlpha = when (s.glass) { Glass.NONE -> 0; Glass.STANDARD -> 170; Glass.EXTREME -> 235 }
 
