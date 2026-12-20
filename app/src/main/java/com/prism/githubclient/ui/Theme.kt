@@ -17,39 +17,43 @@ import java.util.Locale
 import java.util.TimeZone
 
 /**
- * 设计令牌（v0.9.0）：大王选定混合规格。
- * 配色 ChatGPT/Codex 风（黑白灰中性色、发丝线、克制，无陶土橙主导）；
- * 布局结构与样式参照 Claude 风 B 套（分组行、层级间距收紧、衬线标题）；
- * 底栏苹果液态玻璃悬浮栏（半透明底+高光描边+轻阴影模拟毛玻璃）。
+ * 设计令牌（v0.21.0）：苹果液态玻璃 + 冷静界面（大王指定），
+ * 骨架保留 Codex+Claude 混合规格的布局结构与信息密度，只换材质与配色：
+ * 冷灰蓝渐变底、半透明玻璃卡（纵向高光渐变+亮描边+轻阴影模拟毛玻璃，
+ * 原生无真模糊）、克制冷静的系统蓝主行动、状态色降饱和。
  * 全站颜色/圆角/间距只在此定义，功能屏只引用令牌。
  */
 class Palette(val dark: Boolean) {
-    val bg = if (dark) Color.rgb(20, 20, 20) else Color.rgb(247, 247, 248)           // #141414 / #F7F7F8
-    val surface = if (dark) Color.rgb(33, 33, 33) else Color.WHITE                    // #212121
-    val surfaceMuted = if (dark) Color.rgb(47, 47, 47) else Color.rgb(240, 240, 240)  // #2F2F2F / #F0F0F0
-    val text = if (dark) Color.rgb(245, 245, 245) else Color.rgb(13, 13, 13)          // #F5F5F5 / #0D0D0D
-    val textDim = if (dark) Color.rgb(180, 180, 180) else Color.rgb(93, 93, 93)       // #B4B4B4 / #5D5D5D
-    val textFaint = if (dark) Color.rgb(138, 138, 138) else Color.rgb(138, 138, 138)  // #8A8A8A
-    val accent = if (dark) Color.rgb(245, 245, 245) else Color.rgb(13, 13, 13)        // 主行动：白/黑
-    val accentSoft = if (dark) Color.rgb(47, 47, 47) else Color.rgb(236, 236, 236)    // #2F2F2F / #ECECEC
-    val onAccent = if (dark) Color.rgb(13, 13, 13) else Color.WHITE
-    val danger = if (dark) Color.rgb(229, 115, 106) else Color.rgb(192, 57, 43)       // #E5736A / #C0392B
-    val dangerSoft = if (dark) Color.rgb(61, 38, 36) else Color.rgb(251, 234, 234)
-    val border = if (dark) Color.rgb(51, 51, 51) else Color.rgb(230, 230, 230)        // 发丝线 #333 / #E6E6E6
-    val success = if (dark) Color.rgb(134, 184, 138) else Color.rgb(74, 124, 78)
-    val successSoft = if (dark) Color.rgb(36, 50, 38) else Color.rgb(234, 243, 234)
-    val amber = if (dark) Color.rgb(204, 170, 102) else Color.rgb(154, 116, 40)
-    val amberSoft = if (dark) Color.rgb(56, 48, 30) else Color.rgb(246, 240, 222)
-    // 液态玻璃底栏：半透明底 + 高光描边（原生模拟毛玻璃，无真模糊）
-    val glass = if (dark) Color.argb(199, 38, 38, 38) else Color.argb(209, 255, 255, 255)
-    val glassStroke = if (dark) Color.argb(71, 255, 255, 255) else Color.argb(140, 255, 255, 255)
-    val glassSelected = if (dark) Color.argb(46, 255, 255, 255) else Color.argb(20, 13, 13, 13)
+    val bg = if (dark) Color.rgb(16, 20, 24) else Color.rgb(233, 238, 243)           // 冷静底 #101418 / #E9EEF3
+    val bgTop = if (dark) Color.rgb(24, 31, 40) else Color.rgb(244, 248, 251)        // 渐变顶
+    val bgBottom = if (dark) Color.rgb(11, 14, 18) else Color.rgb(222, 231, 239)     // 渐变底
+    val surface = if (dark) Color.argb(214, 36, 44, 54) else Color.argb(222, 255, 255, 255)
+    val surfaceMuted = if (dark) Color.argb(190, 52, 62, 74) else Color.argb(200, 238, 243, 247)
+    val text = if (dark) Color.rgb(240, 244, 248) else Color.rgb(20, 28, 38)
+    val textDim = if (dark) Color.rgb(176, 188, 200) else Color.rgb(90, 104, 118)
+    val textFaint = if (dark) Color.rgb(138, 152, 166) else Color.rgb(130, 144, 158)
+    val accent = if (dark) Color.rgb(10, 132, 255) else Color.rgb(0, 110, 230)       // 冷静系统蓝
+    val accentSoft = if (dark) Color.argb(64, 10, 132, 255) else Color.argb(36, 0, 122, 255)
+    val onAccent = Color.WHITE
+    val danger = if (dark) Color.rgb(255, 120, 110) else Color.rgb(200, 60, 50)
+    val dangerSoft = if (dark) Color.argb(200, 66, 38, 38) else Color.argb(222, 252, 236, 236)
+    val border = if (dark) Color.argb(56, 255, 255, 255) else Color.argb(150, 255, 255, 255)
+    val success = if (dark) Color.rgb(120, 200, 150) else Color.rgb(52, 140, 92)
+    val successSoft = if (dark) Color.argb(190, 34, 56, 44) else Color.argb(222, 232, 245, 238)
+    val amber = if (dark) Color.rgb(220, 184, 110) else Color.rgb(160, 120, 44)
+    val amberSoft = if (dark) Color.argb(190, 60, 50, 30) else Color.argb(222, 248, 241, 224)
+    // 液态玻璃：半透明底 + 高光描边 + 纵向渐变（原生模拟毛玻璃，无真模糊）
+    val glass = if (dark) Color.argb(178, 34, 42, 52) else Color.argb(190, 255, 255, 255)
+    val glassStroke = if (dark) Color.argb(92, 255, 255, 255) else Color.argb(200, 255, 255, 255)
+    val glassSelected = if (dark) Color.argb(72, 120, 180, 255) else Color.argb(52, 0, 122, 255)
+    val glassCardTop = if (dark) Color.argb(226, 48, 58, 70) else Color.argb(238, 255, 255, 255)
+    val glassCardBottom = if (dark) Color.argb(206, 30, 38, 48) else Color.argb(214, 246, 250, 253)
 
     companion object {
-        const val R_CARD = 14
-        const val R_ROW = 12
-        const val R_INPUT = 10
-        const val R_BUTTON = 12
+        const val R_CARD = 18
+        const val R_ROW = 14
+        const val R_INPUT = 12
+        const val R_BUTTON = 999 // 液态玻璃胶囊按钮
         const val R_PILL = 999
         const val PAD_PAGE = 16
         const val GAP_CARD = 8
@@ -70,6 +74,22 @@ fun Context.rounded(color: Int, radiusDp: Int = Palette.R_ROW, stroke: Int? = nu
         cornerRadius = dp(radiusDp).toFloat()
         if (stroke != null) setStroke(maxOf(1, (resources.displayMetrics.density * 0.75f).toInt()), stroke)
     }
+
+/** 液态玻璃面：纵向高光渐变 + 亮描边，模拟毛玻璃折射（无真模糊）。 */
+fun Context.glass(p: Palette, radiusDp: Int = Palette.R_CARD): GradientDrawable =
+    GradientDrawable(
+        GradientDrawable.Orientation.TOP_BOTTOM,
+        intArrayOf(p.glassCardTop, p.glassCardBottom),
+    ).apply {
+        cornerRadius = dp(radiusDp).toFloat()
+        setStroke(maxOf(1, (resources.displayMetrics.density * 0.75f).toInt()), p.glassStroke)
+    }
+
+/** 冷静渐变底：页面背景纵向微渐变，给玻璃卡透光层次。 */
+fun Context.bgGradient(p: Palette): GradientDrawable = GradientDrawable(
+    GradientDrawable.Orientation.TOP_BOTTOM,
+    intArrayOf(p.bgTop, p.bgBottom),
+)
 
 fun Context.textView(
     text: String, sizeSp: Float = 15f, color: Int, bold: Boolean = false,
@@ -94,8 +114,8 @@ fun Context.bigTitle(p: Palette, text: String): TextView =
 
 fun Context.card(p: Palette): LinearLayout = LinearLayout(this).apply {
     orientation = LinearLayout.VERTICAL
-    background = rounded(p.surface, Palette.R_CARD, p.border)
-    elevation = 0f
+    background = glass(p, Palette.R_CARD)
+    elevation = dp(3).toFloat()
     setPadding(dp(14), dp(12), dp(14), dp(11))
     layoutParams = LinearLayout.LayoutParams(
         LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
@@ -108,7 +128,7 @@ fun Context.scrollColumn(p: Palette): Pair<ScrollView, LinearLayout> {
         setPadding(dp(Palette.PAD_PAGE), dp(10), dp(Palette.PAD_PAGE), dp(28))
     }
     val scroll = ScrollView(this).apply {
-        setBackgroundColor(p.bg)
+        background = bgGradient(p)
         isFillViewport = true
         addView(col)
     }
@@ -141,7 +161,7 @@ fun Context.navRow(
     if (iconRes != null) {
         row.addView(LinearLayout(this).apply {
             gravity = Gravity.CENTER
-            background = rounded(if (danger) p.dangerSoft else p.surfaceMuted, 9)
+            background = if (danger) rounded(p.dangerSoft, 9) else glass(p, 9)
             layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)).apply { rightMargin = dp(12) }
             addView(ImageView(this@navRow).apply {
                 setImageResource(iconRes)
@@ -167,8 +187,8 @@ fun Context.navRow(
 fun Context.groupCard(p: Palette, rows: List<View>): LinearLayout {
     val box = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        background = rounded(p.surface, Palette.R_CARD, p.border)
-        elevation = 0f
+        background = glass(p, Palette.R_CARD)
+        elevation = dp(3).toFloat()
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { bottomMargin = dp(Palette.GAP_CARD) }
@@ -205,7 +225,8 @@ fun Context.skeleton(p: Palette): View = LinearLayout(this).apply {
     repeat(3) {
         addView(LinearLayout(this@skeleton).apply {
             orientation = LinearLayout.VERTICAL
-            background = rounded(p.surface, Palette.R_CARD, p.border)
+            background = glass(p, Palette.R_CARD)
+            elevation = dp(3).toFloat()
             setPadding(dp(14), dp(13), dp(14), dp(13))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT

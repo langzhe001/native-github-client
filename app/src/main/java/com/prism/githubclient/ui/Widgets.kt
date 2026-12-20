@@ -31,7 +31,7 @@ fun Context.input(
     setText(initial)
     setTextColor(p.text)
     setHintTextColor(p.textFaint)
-    background = rounded(p.surface, Palette.R_INPUT, p.border)
+    background = glass(p, Palette.R_INPUT)
     setPadding(dp(12), dp(10), dp(12), dp(10))
     textSize = 15f
     this.minLines = minLines

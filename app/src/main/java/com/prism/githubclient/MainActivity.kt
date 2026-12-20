@@ -29,7 +29,9 @@ import com.prism.githubclient.net.ApiException
 import com.prism.githubclient.net.GithubHttp
 import com.prism.githubclient.ui.Palette
 import com.prism.githubclient.ui.card
+import com.prism.githubclient.ui.bgGradient
 import com.prism.githubclient.ui.dp
+import com.prism.githubclient.ui.glass
 import com.prism.githubclient.ui.palette
 import com.prism.githubclient.ui.rounded
 import com.prism.githubclient.ui.scrollColumn
@@ -273,7 +275,7 @@ class MainActivity : Activity() {
         val (title, builder) = navStack.last()
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(p.bg)
+            background = bgGradient(p)
         }
         // 顶栏
         val bar = LinearLayout(this).apply {
@@ -284,7 +286,7 @@ class MainActivity : Activity() {
         if (navStack.size > 1) {
             val back = LinearLayout(this).apply {
                 gravity = Gravity.CENTER
-                background = rounded(p.surface, Palette.R_PILL, p.border)
+                background = glass(p, Palette.R_PILL)
                 elevation = 0f
                 layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply { rightMargin = dp(12) }
                 setOnClickListener { onBackPressed() }
@@ -305,7 +307,7 @@ class MainActivity : Activity() {
         column.addView(content, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
         ))
-        val root = android.widget.FrameLayout(this).apply { setBackgroundColor(p.bg) }
+        val root = android.widget.FrameLayout(this).apply { background = bgGradient(p) }
         root.addView(column, android.widget.FrameLayout.LayoutParams(
             android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
             android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
@@ -338,8 +340,8 @@ class MainActivity : Activity() {
         }
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            background = rounded(p.glass, 32, p.glassStroke)
-            elevation = dp(10).toFloat()
+            background = glass(p, 32)
+            elevation = dp(14).toFloat()
             setPadding(dp(6), dp(6), dp(6), dp(6))
         }
         val items = listOf(
@@ -635,7 +637,7 @@ class MainActivity : Activity() {
     internal fun ghostButton(label: String, onClick: () -> Unit): Button = Button(this).apply {
         text = label
         setTextColor(p.text)
-        background = rounded(p.surface, Palette.R_BUTTON, p.border)
+        background = glass(p, Palette.R_BUTTON)
         setPadding(dp(16), dp(10), dp(16), dp(10))
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
@@ -720,7 +722,7 @@ class MainActivity : Activity() {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             setTextColor(p.text)
             setHintTextColor(p.textDim)
-            background = rounded(p.surface, Palette.R_INPUT, p.border)
+            background = glass(p, Palette.R_INPUT)
             setPadding(dp(12), dp(10), dp(12), dp(10))
         }
         col.addView(card(p).apply {
@@ -886,7 +888,7 @@ class MainActivity : Activity() {
             val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             // 状态总览卡
             inner.addView(card(p).apply {
-                background = rounded(p.surface, Palette.R_CARD, p.border)
+                background = glass(p, Palette.R_CARD)
                 elevation = 0f
                 setPadding(dp(16), dp(14), dp(16), dp(14))
                 val top = LinearLayout(this@MainActivity).apply {
@@ -942,7 +944,7 @@ class MainActivity : Activity() {
                     setPadding(0, dp(4), 0, dp(4))
                     addView(LinearLayout(this@MainActivity).apply {
                         gravity = Gravity.CENTER
-                        background = rounded(p.surface, 14, p.border)
+                        background = glass(p, 14)
                         elevation = 0f
                         layoutParams = LinearLayout.LayoutParams(dp(50), dp(50)).apply {
                             gravity = Gravity.CENTER_HORIZONTAL
@@ -1010,7 +1012,7 @@ class MainActivity : Activity() {
         val input = EditText(this).apply {
             hint = "搜索公开仓库，如 kotlin android"
             setTextColor(p.text); setHintTextColor(p.textDim)
-            background = rounded(p.surface, Palette.R_INPUT, p.border)
+            background = glass(p, Palette.R_INPUT)
             setPadding(dp(12), dp(10), dp(12), dp(10))
         }
         col.addView(input)
@@ -1403,7 +1405,7 @@ class MainActivity : Activity() {
         val input = EditText(this).apply {
             hint = "写评论…"
             setTextColor(p.text); setHintTextColor(p.textDim)
-            background = rounded(p.surface, Palette.R_INPUT, p.border)
+            background = glass(p, Palette.R_INPUT)
             setPadding(dp(12), dp(10), dp(12), dp(10))
             minLines = 2
         }

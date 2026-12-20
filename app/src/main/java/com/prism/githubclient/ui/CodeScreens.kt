@@ -185,7 +185,7 @@ private fun MainActivity.codeReaderView(raw: String, path: String, scroll: Scrol
     val findInput = EditText(this).apply {
         hint = "在文件中查找"
         setTextColor(p.text); setHintTextColor(p.textFaint)
-        background = rounded(p.surface, Palette.R_INPUT, p.border)
+        background = glass(p, Palette.R_INPUT)
         setPadding(dp(12), dp(8), dp(12), dp(8))
         textSize = 14f
         layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -265,7 +265,7 @@ private fun MainActivity.codeReaderView(raw: String, path: String, scroll: Scrol
     render()
     val codeRow = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
-        background = rounded(p.surface, Palette.R_CARD, p.border)
+        background = glass(p, Palette.R_CARD)
     }
     codeRow.addView(lineNumbers)
     codeRow.addView(HorizontalScrollView(this).apply {
