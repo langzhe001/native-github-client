@@ -3098,6 +3098,120 @@ fun main() {
     }
 
 
+
+    // ---- IDE-1 编辑器纯逻辑 ----
+    run {
+        val E = com.prism.githubclient.core.EditorLogic
+        val d1 = com.prism.githubclient.core.EditorLogic.Doc(E.localKey("a.kt"), "a.kt", com.prism.githubclient.core.EditorLogic.DocKind.LOCAL_FILE, "a.kt", text = "x", savedText = "x")
+        val d2 = com.prism.githubclient.core.EditorLogic.Doc(E.repoKey("o", "r", "main", "b.py"), "b.py", com.prism.githubclient.core.EditorLogic.DocKind.REPO_FILE,
+            "b.py", "o", "r", "main", "sha1", text = "y", savedText = "")
+        var ses = E.open(com.prism.githubclient.core.EditorLogic.Session(), d1)
+        ses = E.open(ses, d2)
+        check("editor open two tabs", ses.docs.size == 2 && ses.active == 1)
+        ses = E.open(ses, d1.copy(text = "changed"))
+        check("editor reopen focuses keeps state", ses.docs.size == 2 && ses.active == 0
+            && ses.docs[0].text == "x")
+        check("editor dirty count", E.dirtyCount(ses) == 1 && E.tabLabel(d2).startsWith("●"))
+        ses = E.close(ses, 0)
+        check("editor close active shifts", ses.docs.size == 1 && ses.active == 0)
+        ses = E.close(ses, 0)
+        check("editor close last empty", ses.docs.isEmpty() && ses.active == -1)
+        check("editor close others", E.closeOthers(
+            E.open(E.open(com.prism.githubclient.core.EditorLogic.Session(), d1), d2), 1).docs.size == 1)
+        check("editor activate invalid noop", E.activate(E.open(com.prism.githubclient.core.EditorLogic.Session(), d1), 9).active == 0)
+
+        val fo = com.prism.githubclient.core.EditorLogic.FindOptions()
+        check("editor find plain", E.findAll("foo Foo foo", "foo", fo)?.size == 3)
+        check("editor find case", E.findAll("foo Foo foo", "foo",
+            com.prism.githubclient.core.EditorLogic.FindOptions(caseSensitive = true))?.size == 2)
+        check("editor find whole word", E.findAll("foo foobar foo", "foo",
+            com.prism.githubclient.core.EditorLogic.FindOptions(wholeWord = true))?.size == 2)
+        check("editor find regex", E.findAll("a1 b22 c333", "[0-9]+",
+            com.prism.githubclient.core.EditorLogic.FindOptions(regex = true))?.map { it.end - it.start } == listOf(1, 2, 3))
+        check("editor find bad regex null", E.findAll("x", "(", com.prism.githubclient.core.EditorLogic.FindOptions(regex = true)) == null)
+        check("editor find empty query", E.findAll("x", "", fo)?.isEmpty() == true)
+        val hits = E.findAll("a a a", "a", fo)!!
+        check("editor next hit wrap", E.nextHit(hits, 5) == 0 && E.nextHit(hits, 0) == 0)
+        check("editor prev hit wrap", E.nextHit(hits, 0, forward = false) == 2)
+        check("editor replace all", E.replaceAll("foo foo", "foo", "bar", fo)
+            ?.let { it.text == "bar bar" && it.count == 2 } == true)
+        check("editor replace regex group", E.replaceAll("a1 b2", "([a-z])([0-9])", "$2$1",
+            com.prism.githubclient.core.EditorLogic.FindOptions(regex = true))?.text == "1a 2b")
+        check("editor replace literal dollar", E.replaceAll("foo", "foo", "$1", fo)?.text == "$1")
+        check("editor replace one cursor", E.replaceOne("foo foo", hits[0].let {
+            E.findAll("foo foo", "foo", fo)!![1] }, "longer")
+            .let { it.text == "foo longer" && it.cursor == 10 })
+
+        check("editor prefix", E.prefixAt("val coun", 8) == ("coun" to 4))
+        check("editor prefix none", E.prefixAt("val ", 4).first == "")
+        val comp = E.completions("val counter = 1\nval count = coun", 32, "kotlin")
+        check("editor completion identifiers", comp.contains("counter") && comp.contains("count"))
+        check("editor completion keyword", E.completions("pri", 3, "kotlin").contains("private"))
+        check("editor completion empty prefix", E.completions("val ", 4, "kotlin").isEmpty())
+        check("editor apply completion", E.applyCompletion("val coun", 8, "counter")
+            .let { it.text == "val counter" && it.cursor == 11 })
+
+        check("editor symbol pair cursor", E.insertSymbol("x", 1, 1, "{ }")
+            .let { it.text == "x{}" && it.cursor == 2 })
+        check("editor symbol wrap selection", E.insertSymbol("abc", 0, 3, "( )")
+            .let { it.text == "(abc)" && it.cursor == 5 })
+        check("editor symbol tab", E.insertSymbol("x", 0, 0, "Tab").text == "    x")
+        check("editor symbol arrow", E.insertSymbol("a", 1, 1, "->").text == "a->")
+        check("editor comment toggle on", E.toggleLineComment("val x = 1", 0, "kotlin")
+            .text == "// val x = 1")
+        check("editor comment toggle off", E.toggleLineComment("// val x = 1", 3, "kotlin")
+            .text == "val x = 1")
+        check("editor comment python", E.toggleLineComment("  print(1)", 2, "python")
+            .text == "  # print(1)")
+        check("editor duplicate line", E.duplicateLine("a\nb", 0).text == "a\na\nb")
+        check("editor move line down", E.moveLine("a\nb\nc", 0, up = false).text == "b\na\nc")
+        check("editor move line up edge", E.moveLine("a\nb", 0, up = true).text == "a\nb")
+        check("editor newline indent brace", E.newlineIndent("fun f() {", 9) == "    ")
+        check("editor newline indent keep", E.newlineIndent("    val x", 9) == "    ")
+
+        val h = com.prism.githubclient.core.EditorLogic.History(cap = 3)
+        h.pushDiscrete(com.prism.githubclient.core.EditorLogic.Snapshot("a", 1), 1000)
+        h.pushDiscrete(com.prism.githubclient.core.EditorLogic.Snapshot("ab", 2), 2000)
+        check("editor history undo", h.undo(com.prism.githubclient.core.EditorLogic.Snapshot("abc", 3))?.text == "ab")
+        check("editor history redo", h.redo(com.prism.githubclient.core.EditorLogic.Snapshot("ab", 2))?.text == "abc")
+        val h2 = com.prism.githubclient.core.EditorLogic.History()
+        h2.push(com.prism.githubclient.core.EditorLogic.Snapshot("a", 1), 1000)
+        h2.push(com.prism.githubclient.core.EditorLogic.Snapshot("ab", 2), 1200)
+        h2.push(com.prism.githubclient.core.EditorLogic.Snapshot("abc", 3), 1400)
+        check("editor history coalesce", h2.undo(com.prism.githubclient.core.EditorLogic.Snapshot("abcd", 4))?.text == "a")
+
+        check("editor autosave local due", E.shouldAutosave(true, 0, 3000, false,
+            com.prism.githubclient.core.EditorLogic.DocKind.LOCAL_FILE))
+        check("editor autosave repo never", !E.shouldAutosave(true, 0, 99999, false,
+            com.prism.githubclient.core.EditorLogic.DocKind.REPO_FILE))
+        check("editor autosave not dirty", !E.shouldAutosave(false, 0, 99999, false,
+            com.prism.githubclient.core.EditorLogic.DocKind.LOCAL_FILE))
+        check("editor autosave too soon", !E.shouldAutosave(true, 2500, 3000, false,
+            com.prism.githubclient.core.EditorLogic.DocKind.SCRATCH))
+
+        val drafts = E.encodeDrafts(listOf(d1.copy(text = "draft\nline", cursor = 3), d2), d1.key)
+        val (decoded, activeKey) = E.decodeDrafts(drafts)
+        check("editor draft roundtrip", decoded.size == 2 && decoded[0].text == "draft\nline"
+            && decoded[0].cursor == 3 && decoded[1].sha == "sha1" && activeKey == d1.key)
+        check("editor draft corrupt empty", E.decodeDrafts("{bad").first.isEmpty())
+        check("editor draft docs filter", E.draftDocs(
+            E.open(E.open(com.prism.githubclient.core.EditorLogic.Session(), d1), d2)).map { it.key } == listOf(d2.key))
+
+        val tree = E.sortTree(listOf(
+            com.prism.githubclient.core.EditorLogic.TreeEntry("b.txt", false), com.prism.githubclient.core.EditorLogic.TreeEntry("src", true),
+            com.prism.githubclient.core.EditorLogic.TreeEntry(".hidden", false), com.prism.githubclient.core.EditorLogic.TreeEntry("A.txt", false)))
+        check("editor tree sort dirs first", tree.map { it.name } == listOf("src", "A.txt", "b.txt"))
+        check("editor filename ok", E.validateFileName("Main.kt") == null)
+        check("editor filename traversal", E.validateFileName("../x") != null)
+        check("editor text file ext", E.isTextFile("a.kt") && E.isTextFile("README")
+            && !E.isTextFile("a.png"))
+        check("editor binary detect", E.looksBinary(byteArrayOf(1, 0, 2))
+            && !E.looksBinary("hello".toByteArray()))
+        check("editor line col", E.lineCol("ab\ncde", 5) == (2 to 3))
+        check("editor status line", E.statusLine(d2, 1, 1).contains("o/r@main"))
+    }
+
+
     println("RESULT passed=$passed failed=$failed")
     if (failed > 0) kotlin.system.exitProcess(1)
 }
