@@ -225,28 +225,59 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        p = palette()
-        applySystemBars()
-        DownloadManager.init(this)
-        tokenStore = TokenStore(this)
-        pageCacheStore = PageCacheStore(this)
-        tokenStore.load()?.let { (kind, tok) -> tokenKind = kind; token = tok }
-        currentLogin = tokenStore.vault().active?.login
-        DownloadManager.currentAccount = currentLogin
-        val refresher = TokenRefresher(this) { newToken -> token = newToken }
-        http = GithubHttp(
-            tokenProvider = { token },
-            authRefresher = { force, used -> refresher.ensureFresh(force, used) },
-        )
-        api = GithubApi(http)
-        token?.let { api.cache = pageCacheStore.cacheFor(it) }
-        if (token == null) showLogin() else showShell()
-        if (token != null && intent?.getBooleanExtra(EXTRA_OPEN_DOWNLOADS, false) == true) {
-            push("下载管理") { downloadsView() }
+        // 启动兜底（v0.31.1）：每步独立成败，任一步失败只降级该功能，
+        // 绝不闪退；最后必进主页或登录页并提示降级项。
+        val steps = mutableListOf<com.prism.githubclient.core.StartupLogic.StepResult>()
+        fun step(name: String, block: () -> Unit) {
+            steps += com.prism.githubclient.core.StartupLogic.runStep(name, block)
         }
-        handleRadarIntent(intent)
-        if (token != null) RadarPoller.schedule(this)
-        checkMasterKeyExcess()
+        step("主题") { p = palette(); applySystemBars() }
+        if (!::p.isInitialized) {
+            p = Palette(com.prism.githubclient.core.ThemeSettingsLogic.DEFAULT, false)
+        }
+        step("下载管理") { DownloadManager.init(this) }
+        step("账号存储") {
+            tokenStore = TokenStore(this)
+            pageCacheStore = PageCacheStore(this)
+            tokenStore.load()?.let { (kind, tok) -> tokenKind = kind; token = tok }
+            currentLogin = tokenStore.vault().active?.login
+        }
+        if (!::tokenStore.isInitialized) tokenStore = TokenStore(this)
+        if (!::pageCacheStore.isInitialized) pageCacheStore = PageCacheStore(this)
+        DownloadManager.currentAccount = currentLogin
+        step("网络") {
+            val refresher = TokenRefresher(this) { newToken -> token = newToken }
+            http = GithubHttp(
+                tokenProvider = { token },
+                authRefresher = { force, used -> refresher.ensureFresh(force, used) },
+            )
+            api = GithubApi(http)
+            token?.let { api.cache = pageCacheStore.cacheFor(it) }
+        }
+        if (!::api.isInitialized) {
+            http = GithubHttp(tokenProvider = { token })
+            api = GithubApi(http)
+        }
+        val homeStep = com.prism.githubclient.core.StartupLogic.runStep("主页") {
+            if (com.prism.githubclient.core.StartupLogic.destination(token) == "login") {
+                showLogin()
+            } else showShell()
+        }
+        steps += homeStep
+        if (!homeStep.ok) {
+            // 主页构建失败：降级登录页，绝不留白屏/闪退
+            token = null
+            step("登录页降级") { showLogin() }
+        }
+        if (token != null && intent?.getBooleanExtra(EXTRA_OPEN_DOWNLOADS, false) == true) {
+            step("下载页") { push("下载管理") { downloadsView() } }
+        }
+        step("通知跳转") { handleRadarIntent(intent) }
+        if (token != null) step("更新雷达") { RadarPoller.schedule(this) }
+        step("密钥检测") { checkMasterKeyExcess() }
+        com.prism.githubclient.core.StartupLogic.failureNotice(steps)?.let { notice ->
+            window.decorView.post { runCatching { toast(notice) } }
+        }
     }
 
     /**
@@ -259,6 +290,8 @@ class MainActivity : Activity() {
         if (count < 2) return
         excessWarned = true
         window.decorView.post {
+            if (isFinishing || isDestroyed) return@post
+            runCatching {
             android.app.AlertDialog.Builder(this)
                 .setTitle("主密钥超额（共 $count 把）")
                 .setMessage(com.prism.githubclient.core.MasterKeyLogic.EXCESS_GUIDANCE)
@@ -267,6 +300,7 @@ class MainActivity : Activity() {
                     push("数据与密钥") { dataKeyView() }
                 }
                 .show()
+            }
         }
     }
 
@@ -385,7 +419,24 @@ class MainActivity : Activity() {
             currentThemeGen = themeGeneration,
         )
         if (rebuild) {
-            entry.view = entry.builder()
+            entry.view = try {
+                entry.builder()
+            } catch (t: Throwable) {
+                // 页面构建失败降级为错误卡（可重试/重登），不闪退（v0.31.1）
+                val (scroll, col) = scrollColumn(p)
+                col.addView(card(p).apply {
+                    background = rounded(p.dangerSoft, Palette.R_CARD)
+                    addView(textView(
+                        "页面打开失败：" +
+                            com.prism.githubclient.core.StartupLogic.summarize(t),
+                        15f, p.danger,
+                    ))
+                    addView(spacer(10))
+                    addView(primaryButton("重试") { refreshCurrentPage() })
+                    addView(ghostButton("重新登录") { showLogin() })
+                })
+                scroll
+            }
             entry.builtAtMs = System.currentTimeMillis()
             entry.writeGen = api.writeGeneration
             entry.themeGen = themeGeneration
@@ -427,7 +478,7 @@ class MainActivity : Activity() {
             setOnClickListener { refreshCurrentPage() }
         })
         column.addView(bar)
-        val content = entry.view!!
+        val content = entry.view ?: return
         (content.parent as? android.view.ViewGroup)?.removeView(content)
         lastContent = content
         column.addView(content, LinearLayout.LayoutParams(
@@ -616,7 +667,7 @@ class MainActivity : Activity() {
                 cacheHit = true
             } catch (_: CacheMissException) {
                 // 无缓存，等网络遍
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
                 stamp = api.oldestCacheStamp()
                 cacheHit = stamp != null
             } finally {
@@ -628,12 +679,12 @@ class MainActivity : Activity() {
             }
             // 第二遍：真实请求预热覆盖缓存，再回主线程建视图
             var primeView: View? = null
-            var primeError: Exception? = null
+            var primeError: Throwable? = null
             try {
                 api.fetchMode = GithubApi.FetchMode.NETWORK
                 api.resetChanged()
                 primeView = work()
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 primeError = e
             } finally {
                 api.fetchMode = GithubApi.FetchMode.NORMAL
@@ -805,7 +856,7 @@ class MainActivity : Activity() {
                     container.addView(v)
                 }
                 ok.set(true)
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
                 // 回放失败由调用方兜底
             } finally {
                 api.fetchMode = GithubApi.FetchMode.NORMAL

@@ -108,7 +108,11 @@ object MasterKey {
         } catch (_: Exception) {
             null
         }
-        tryKey(key())?.let { return DecryptResult(it, usedLegacy = false) }
+        // 主密钥生成/读取失败不外抛：降级为解密失败（视为未登录），不闪退
+        val master = try { key() } catch (_: Throwable) { null }
+        if (master != null) {
+            tryKey(master)?.let { return DecryptResult(it, usedLegacy = false) }
+        }
         if (legacyAlias != null && legacyAlias != MasterKeyLogic.MASTER_ALIAS) {
             existing(legacyAlias)?.let { legacy ->
                 tryKey(legacy)?.let { return DecryptResult(it, usedLegacy = true) }

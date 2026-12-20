@@ -3415,6 +3415,22 @@ fun main() {
                 ).isEmpty() } })
     }
 
+    // ---- v0.31.1 启动降级 ----
+    run {
+        val S = com.prism.githubclient.core.StartupLogic
+        val ok = S.runStep("主题") { }
+        check("startup ok step", ok.ok && S.failureNotice(listOf(ok)) == null)
+        val bad = S.runStep("密钥") { throw IllegalStateException("boom") }
+        check("startup bad step captured", !bad.ok && bad.error!!.contains("boom"))
+        val err = S.runStep("下载") { throw StackOverflowError() }
+        check("startup error captured", !err.ok)
+        check("startup notice lists failed",
+            S.failureNotice(listOf(ok, bad))!!.contains("密钥"))
+        check("startup dest login", S.destination(null) == "login"
+            && S.destination(" ") == "login")
+        check("startup dest shell", S.destination("tok") == "shell")
+    }
+
     println("RESULT passed=$passed failed=$failed")
     if (failed > 0) kotlin.system.exitProcess(1)
 }
