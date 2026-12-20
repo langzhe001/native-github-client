@@ -3063,6 +3063,41 @@ fun main() {
         check("theme withAlpha", T.alphaOf(T.withAlpha(0xFF007AFF.toInt(), 128)) == 128)
     }
 
+
+    // ---- v0.25.0 返回体验：保留判定 / 滚动恢复 / 无变化判定 ----
+    run {
+        val N = com.prism.githubclient.core.NavState
+        check("nav reuse fresh entry", !N.shouldRebuild(true, 1000, 2000, 3, 3, 1, 1))
+        check("nav rebuild no view", N.shouldRebuild(false, 1000, 2000, 3, 3, 1, 1))
+        check("nav rebuild after write", N.shouldRebuild(true, 1000, 2000, 3, 4, 1, 1))
+        check("nav rebuild after theme", N.shouldRebuild(true, 1000, 2000, 3, 3, 1, 2))
+        check("nav rebuild stale", N.shouldRebuild(true, 0, N.MAX_ENTRY_AGE_MS + 1, 3, 3, 1, 1))
+        check("nav reuse at age edge", !N.shouldRebuild(true, 0, N.MAX_ENTRY_AGE_MS, 3, 3, 1, 1))
+        check("nav scroll same height", N.restoreY(500, 2000, 2000, 800) == 500)
+        check("nav scroll near height exact", N.restoreY(500, 2000, 2040, 800) == 500)
+        check("nav scroll scaled taller", N.restoreY(500, 2000, 4000, 800) == 1000)
+        check("nav scroll scaled shorter clamp", N.restoreY(1100, 2000, 1000, 800) == 200)
+        check("nav scroll zero stays", N.restoreY(0, 2000, 4000, 800) == 0)
+        check("nav scroll no overflow", N.restoreY(500, 2000, 700, 800) == 0)
+        check("nav scroll unknown height clamp", N.restoreY(5000, 0, 2000, 800) == 1200)
+        check("nav refresh unchanged keep",
+            N.decideRefresh(true, false, false, false) == com.prism.githubclient.core.NavState.RefreshAction.KEEP_CLEAR_STAMP)
+        check("nav refresh changed redraw",
+            N.decideRefresh(true, true, false, false) == com.prism.githubclient.core.NavState.RefreshAction.REDRAW_PRESERVE_SCROLL)
+        check("nav refresh no cache redraw",
+            N.decideRefresh(false, true, false, false) == com.prism.githubclient.core.NavState.RefreshAction.REDRAW_PRESERVE_SCROLL)
+        check("nav refresh cache netfail silent",
+            N.decideRefresh(true, false, true, false) == com.prism.githubclient.core.NavState.RefreshAction.KEEP_SILENT)
+        check("nav refresh no cache error",
+            N.decideRefresh(false, false, true, false) == com.prism.githubclient.core.NavState.RefreshAction.SHOW_ERROR)
+        check("nav refresh auth beats unchanged",
+            N.decideRefresh(true, false, true, true) == com.prism.githubclient.core.NavState.RefreshAction.SHOW_AUTH_CARD)
+        check("nav refresh auth no cache",
+            N.decideRefresh(false, false, true, true) == com.prism.githubclient.core.NavState.RefreshAction.SHOW_AUTH_CARD)
+        check("nav stamp slot reserved", N.STAMP_SLOT_DP > 0 && N.IMAGE_PLACEHOLDER_DP >= 120)
+    }
+
+
     println("RESULT passed=$passed failed=$failed")
     if (failed > 0) kotlin.system.exitProcess(1)
 }
