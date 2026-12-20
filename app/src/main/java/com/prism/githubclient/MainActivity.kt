@@ -8,7 +8,9 @@ import android.os.Bundle
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
+import android.view.WindowInsetsController
 import android.view.WindowManager
+import android.widget.ScrollView
 import android.widget.Button
 import android.widget.EditText
 import android.widget.HorizontalScrollView
@@ -34,6 +36,12 @@ import com.prism.githubclient.ui.bgGradient
 import com.prism.githubclient.ui.dp
 import com.prism.githubclient.ui.glass
 import com.prism.githubclient.ui.palette
+import com.prism.githubclient.ui.ThemeRuntime
+import com.prism.githubclient.ui.ThemeStore
+import com.prism.githubclient.ui.hairlinePx
+import com.prism.githubclient.ui.themeTypeface
+import com.prism.githubclient.ui.themeSettingsView
+import com.prism.githubclient.core.ThemeSettingsLogic
 import com.prism.githubclient.ui.rounded
 import com.prism.githubclient.ui.scrollColumn
 import com.prism.githubclient.ui.spacer
@@ -120,6 +128,7 @@ class MainActivity : Activity() {
     internal lateinit var api: GithubApi
     private val navStack = mutableListOf<Pair<String, () -> View>>()
     private var tab = 0
+    private var lastContent: View? = null
     private val polling = AtomicBoolean(false)
     internal var pickCallback: ((List<Uri>) -> Unit)? = null
     internal fun pickFiles(multiple: Boolean, cb: (List<Uri>) -> Unit) {
@@ -200,6 +209,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         p = palette()
+        applySystemBars()
         DownloadManager.init(this)
         tokenStore = TokenStore(this)
         pageCacheStore = PageCacheStore(this)
@@ -287,7 +297,7 @@ class MainActivity : Activity() {
         if (navStack.size > 1) {
             val back = LinearLayout(this).apply {
                 gravity = Gravity.CENTER
-                background = glass(p, Palette.R_PILL)
+                background = rounded(p.surface, Palette.R_PILL, p.divider)
                 elevation = 0f
                 layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply { rightMargin = dp(12) }
                 setOnClickListener { onBackPressed() }
@@ -299,12 +309,13 @@ class MainActivity : Activity() {
             }
             bar.addView(back)
         }
-        bar.addView(textView(title, if (navStack.size == 1) 25f else 18f, p.text,
-            bold = navStack.size > 1, serif = navStack.size == 1).apply {
+        bar.addView(textView(title, if (navStack.size == 1) 28f else 17f, p.text,
+            bold = true).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
         column.addView(bar)
         val content = builder()
+        lastContent = content
         column.addView(content, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
         ))
@@ -317,7 +328,8 @@ class MainActivity : Activity() {
         if (navStack.size == 1) {
             (content as? android.view.ViewGroup)?.apply {
                 clipToPadding = false
-                setPadding(paddingLeft, paddingTop, paddingRight, dp(96))
+                val bottomPad = if (p.settings.bar == ThemeSettingsLogic.BarStyle.FLOATING) 104 else 84
+                setPadding(paddingLeft, paddingTop, paddingRight, dp(bottomPad))
             }
             root.addView(bottomBar(), android.widget.FrameLayout.LayoutParams(
                 android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
@@ -331,18 +343,37 @@ class MainActivity : Activity() {
     private var unreadCount = 0
 
     /**
-     * 苹果液态玻璃悬浮底栏：悬浮胶囊、半透明底+高光描边+轻阴影模拟毛玻璃，
-     * 选中项玻璃胶囊高亮，通知角标保留。原生无真模糊，靠透明度与描边出质感。
+     * 底栏（FlClash 式）：悬浮=白底大圆角胶囊浮于内容上，选中浅灰胶囊+蓝色图标文字；
+     * 固定=贴底通栏+顶部发丝线，选中只变蓝。玻璃档位决定底栏透明度/高光边/阴影。
      */
     private fun bottomBar(): View {
+        val floating = p.settings.bar == ThemeSettingsLogic.BarStyle.FLOATING
         val wrap = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(6), dp(18), dp(16))
+            if (floating) setPadding(dp(18), dp(6), dp(18), dp(16))
+        }
+        if (!floating) {
+            wrap.addView(View(this).apply {
+                setBackgroundColor(p.divider)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, hairlinePx(),
+                )
+            })
         }
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            background = glass(p, 32)
-            elevation = dp(14).toFloat()
+            background = if (floating) {
+                android.graphics.drawable.GradientDrawable(
+                    android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                    intArrayOf(p.glassCardTop, p.barBg),
+                ).apply {
+                    cornerRadius = dp(32).toFloat()
+                    if (p.settings.glass != ThemeSettingsLogic.Glass.NONE) {
+                        setStroke(hairlinePx(), p.glassStroke)
+                    }
+                }
+            } else rounded(p.barBg, 0)
+            elevation = dp(p.barElevationDp).toFloat()
             setPadding(dp(6), dp(6), dp(6), dp(6))
         }
         val items = listOf(
@@ -359,7 +390,7 @@ class MainActivity : Activity() {
                 gravity = Gravity.CENTER
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 setPadding(0, dp(6), 0, dp(4))
-                if (selected) background = rounded(p.glassSelected, Palette.R_PILL, p.glassStroke)
+                if (selected && floating) background = rounded(p.barSelected, Palette.R_PILL)
                 setOnClickListener {
                     if (tab != idx) {
                         animate().scaleX(0.94f).scaleY(0.94f).setDuration(90)
@@ -380,7 +411,7 @@ class MainActivity : Activity() {
             }
             iconBox.addView(ImageView(this).apply {
                 setImageResource(icon)
-                setColorFilter(if (selected) p.text else p.textFaint)
+                setColorFilter(if (selected) p.accent else p.textFaint)
                 layoutParams = android.widget.FrameLayout.LayoutParams(
                     dp(22), dp(22), Gravity.CENTER,
                 )
@@ -399,7 +430,7 @@ class MainActivity : Activity() {
                 })
             }
             cell.addView(iconBox)
-            cell.addView(textView(label, 11f, if (selected) p.text else p.textFaint,
+            cell.addView(textView(label, 11f, if (selected) p.accent else p.textFaint,
                 bold = selected, gravity = Gravity.CENTER).apply {
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -410,6 +441,26 @@ class MainActivity : Activity() {
         }
         wrap.addView(bar)
         return wrap
+    }
+
+    /** 应用主题设置：持久化 + 全站令牌重建 + 当前页原地重绘（保留滚动位置）。 */
+    internal fun applyTheme(s: ThemeSettingsLogic.Settings) {
+        ThemeStore.save(this, s)
+        p = palette()
+        applySystemBars()
+        val y = (lastContent as? ScrollView)?.scrollY ?: 0
+        renderTop()
+        val sc = lastContent as? ScrollView
+        sc?.post { sc.scrollTo(0, y) }
+    }
+
+    /** 系统栏颜色与图标深浅随主题（深色/纯黑时白图标，浅色时黑图标）。 */
+    private fun applySystemBars() {
+        window.statusBarColor = p.bg
+        window.navigationBarColor = p.bg
+        val mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+            WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+        window.insetsController?.setSystemBarsAppearance(if (p.dark) 0 else mask, mask)
     }
 
     private fun tabView(t: Int): View = when (t) {
@@ -632,6 +683,8 @@ class MainActivity : Activity() {
 
     internal fun primaryButton(label: String, onClick: () -> Unit): Button = Button(this).apply {
         text = label
+        textSize = 15f * ThemeRuntime.settings.textScale
+        typeface = themeTypeface(true, false, false)
         setTextColor(p.onAccent)
         background = rounded(p.accent, Palette.R_BUTTON)
         setPadding(dp(16), dp(10), dp(16), dp(10))
@@ -643,8 +696,10 @@ class MainActivity : Activity() {
 
     internal fun ghostButton(label: String, onClick: () -> Unit): Button = Button(this).apply {
         text = label
+        textSize = 15f * ThemeRuntime.settings.textScale
+        typeface = themeTypeface(false, false, false)
         setTextColor(p.text)
-        background = glass(p, Palette.R_BUTTON)
+        background = rounded(p.surface, Palette.R_BUTTON, p.divider)
         setPadding(dp(16), dp(10), dp(16), dp(10))
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
@@ -944,7 +999,7 @@ class MainActivity : Activity() {
             metrics.addView(metric("${page.items.count { it.private }}", "私有仓库", last = true))
             inner.addView(metrics)
             // 快捷入口宫格
-            inner.addView(groupLabel(p, "快捷入口"))
+            inner.addView(groupLabel(p, "快捷入口", R.drawable.ic_play))
             val quick = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             fun quickItem(icon: Int, label: String, action: () -> Unit): View =
                 LinearLayout(this).apply {
@@ -954,14 +1009,14 @@ class MainActivity : Activity() {
                     setPadding(0, dp(4), 0, dp(4))
                     addView(LinearLayout(this@MainActivity).apply {
                         gravity = Gravity.CENTER
-                        background = glass(p, 14)
-                        elevation = 0f
-                        layoutParams = LinearLayout.LayoutParams(dp(50), dp(50)).apply {
+                        background = rounded(p.surface, 16, p.divider)
+                        elevation = dp(p.cardElevationDp).toFloat()
+                        layoutParams = LinearLayout.LayoutParams(dp(52), dp(52)).apply {
                             gravity = Gravity.CENTER_HORIZONTAL
                         }
                         addView(ImageView(this@MainActivity).apply {
                             setImageResource(icon)
-                            setColorFilter(p.textDim)
+                            setColorFilter(p.accent)
                             layoutParams = LinearLayout.LayoutParams(dp(23), dp(23))
                         })
                     })
@@ -985,7 +1040,7 @@ class MainActivity : Activity() {
                 push("下载管理") { downloadsView() }
             })
             inner.addView(quick)
-            inner.addView(groupLabel(p, "我的仓库"))
+            inner.addView(groupLabel(p, "我的仓库", R.drawable.ic_repo))
             if (page.items.isEmpty()) inner.addView(emptyState(p, "暂无仓库，点上方新建仓库开始"))
             page.items.forEach { inner.addView(repoCard(it)) }
             if (page.nextUrl != null) {
@@ -1060,10 +1115,20 @@ class MainActivity : Activity() {
             inner.addView(myStatusCard())
             inner.addView(pinnedCard(me.login))
             inner.addView(contributionCard(me.login))
-            inner.addView(card(p).apply {
-                addView(textView("设置", 16f, p.text, bold = true))
-                addView(textView("主题跟随系统 · 权限只留联网 · 无遥测 · 无自填代理", 14f, p.textDim))
-            })
+            inner.addView(groupLabel(p, "设置", R.drawable.ic_theme))
+            inner.addView(groupCard(p, listOf(
+                navRow(
+                    p, R.drawable.ic_theme, "主题",
+                    "模式 · 纯黑 · 底栏 · 液态玻璃 · 字体 · 配色",
+                    trailing = ThemeSettingsLogic.summary(p.settings),
+                ) {
+                    push("主题") { themeSettingsView() }
+                },
+            )))
+            inner.addView(textView(
+                "权限只留联网 · 无遥测 · 无自填代理",
+                13f, p.textFaint,
+            ).apply { setPadding(dp(6), 0, dp(6), dp(8)) })
             inner.addView(card(p).apply {
                 addView(textView("页面缓存", 16f, p.text, bold = true))
                 val (count, bytes) = api.cache?.stats() ?: (0 to 0L)
@@ -1173,19 +1238,35 @@ class MainActivity : Activity() {
         var expanded = prefs.getBoolean("repo_$key", true)
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val cardView = groupCard(p, rows)
-        val header = textView("", 13f, p.textFaint, bold = true).apply {
-            setPadding(dp(2), dp(16), dp(2), dp(7))
+        val iconRes = when (key) {
+            "code" -> R.drawable.ic_folder
+            "collab" -> R.drawable.ic_issue
+            "ops" -> R.drawable.ic_play
+            else -> R.drawable.ic_key
         }
+        val headerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(6), dp(18), dp(6), dp(8))
+            addView(ImageView(this@MainActivity).apply {
+                setImageResource(iconRes)
+                setColorFilter(p.textFaint)
+                layoutParams = LinearLayout.LayoutParams(dp(16), dp(16))
+                    .apply { rightMargin = dp(6) }
+            })
+        }
+        val header = textView("", 14f, p.textDim, bold = true)
+        headerRow.addView(header)
         fun render() {
             header.text = "$title（${rows.size}） ${if (expanded) "▾" else "▸"}"
             cardView.visibility = if (expanded) View.VISIBLE else View.GONE
         }
-        header.setOnClickListener {
+        headerRow.setOnClickListener {
             expanded = !expanded
             prefs.edit().putBoolean("repo_$key", expanded).apply()
             render()
         }
-        box.addView(header)
+        box.addView(headerRow)
         box.addView(cardView)
         render()
         return box
