@@ -144,6 +144,27 @@ object RepoTailLogic {
         "required_signatures" to "要求提交签名 required_signatures",
         "pull_request" to "必须走 PR 评审 pull_request",
         "required_status_checks" to "必须通过状态检查 required_status_checks",
+        "branch_name_pattern" to "分支名模式 branch_name_pattern（企业）",
+        "tag_name_pattern" to "标签名模式 tag_name_pattern（企业）",
+        "commit_message_pattern" to "提交信息模式 commit_message_pattern（企业）",
+        "commit_author_email_pattern" to "作者邮箱模式 commit_author_email_pattern（企业）",
+        "committer_email_pattern" to "提交者邮箱模式 committer_email_pattern（企业）",
+        "file_path_restriction" to "限制文件路径 file_path_restriction（push）",
+        "max_file_path_length" to "文件路径最大长度 max_file_path_length（push）",
+        "file_extension_restriction" to "限制文件扩展名 file_extension_restriction（push）",
+        "max_file_size" to "文件最大体积 max_file_size（push）",
+    )
+
+    /** 模式类规则（共用下方 pattern 参数；官方限企业内仓库）。 */
+    val patternRuleTypes = setOf(
+        "branch_name_pattern", "tag_name_pattern", "commit_message_pattern",
+        "commit_author_email_pattern", "committer_email_pattern",
+    )
+
+    /** push 目标专用规则。 */
+    val pushRuleTypes = setOf(
+        "file_path_restriction", "max_file_path_length",
+        "file_extension_restriction", "max_file_size",
     )
 
     data class RulesetForm(
@@ -162,6 +183,14 @@ object RepoTailLogic {
         val statusCheckContexts: List<String> = emptyList(),
         /** 每行 actorId:actorType:bypassMode，如 5:RepositoryRole:always。 */
         val bypassActorsText: String = "",
+        /** 模式类规则共用参数（多条模式规则同参，UI 已明示）。 */
+        val patternOperator: String = "starts_with",
+        val patternText: String = "",
+        val patternNegate: Boolean = false,
+        val restrictedPathsText: String = "",
+        val maxFilePathLength: Int = 255,
+        val restrictedExtensionsText: String = "",
+        val maxFileSizeMb: Int = 100,
     )
 
     fun parsePatterns(text: String): List<String> =
@@ -192,15 +221,30 @@ object RepoTailLogic {
     fun rulesetPayload(form: RulesetForm): Json.Obj {
         val name = form.name.trim()
         require(name.isNotEmpty()) { "规则集名称不能为空" }
-        require(form.target in setOf("branch", "tag")) {
-            "本表单只支持 branch/tag 目标（push 目标请到网页端）"
+        require(form.target in setOf("branch", "tag", "push")) {
+            "目标须为 branch/tag/push"
         }
         require(form.enforcement in setOf("active", "evaluate", "disabled")) {
             "执行模式须为 active/evaluate/disabled"
         }
         val include = form.includePatterns.map { it.trim() }.filter { it.isNotEmpty() }
-        require(include.isNotEmpty()) {
+        require(form.target == "push" || include.isNotEmpty()) {
             "至少填一个包含模式，如 ~DEFAULT_BRANCH 或 refs/heads/main 或 ~ALL"
+        }
+        if (form.target == "push") {
+            require(form.rules.all { it in pushRuleTypes }) {
+                "push 目标只支持文件路径/长度/扩展名/体积四类规则"
+            }
+        } else {
+            require(form.rules.none { it in pushRuleTypes }) {
+                "文件类规则只适用于 push 目标，请把目标切到 push"
+            }
+        }
+        require("branch_name_pattern" !in form.rules || form.target == "branch") {
+            "branch_name_pattern 只适用于 branch 目标"
+        }
+        require("tag_name_pattern" !in form.rules || form.target == "tag") {
+            "tag_name_pattern 只适用于 tag 目标"
         }
         val known = rulesetRuleTypes.map { it.first }.toSet()
         require(form.rules.all { it in known }) { "含不支持的规则类型" }
@@ -238,22 +282,93 @@ object RepoTailLogic {
                         ),
                     ))
                 }
+                in patternRuleTypes -> {
+                    require(form.patternOperator in
+                        setOf("starts_with", "ends_with", "contains", "regex")) {
+                        "模式运算符须为 starts_with/ends_with/contains/regex"
+                    }
+                    require(form.patternText.isNotBlank()) {
+                        "勾选模式类规则时须填模式文本 pattern"
+                    }
+                    if (form.patternOperator == "regex") {
+                        try {
+                            Regex(form.patternText)
+                        } catch (_: Exception) {
+                            throw IllegalArgumentException("模式正则非法：${form.patternText}")
+                        }
+                    }
+                    rules.add(Json.objOf(
+                        "type" to type,
+                        "parameters" to Json.objOf(
+                            "operator" to form.patternOperator,
+                            "pattern" to form.patternText,
+                            "negate" to form.patternNegate,
+                        ),
+                    ))
+                }
+                "file_path_restriction" -> {
+                    val paths = parsePatterns(form.restrictedPathsText)
+                    require(paths.isNotEmpty()) { "须填至少一个受限文件路径" }
+                    rules.add(Json.objOf(
+                        "type" to type,
+                        "parameters" to Json.objOf(
+                            "restricted_file_paths" to paths,
+                        ),
+                    ))
+                }
+                "max_file_path_length" -> {
+                    require(form.maxFilePathLength in 1..1000) {
+                        "文件路径最大长度须在 1..1000"
+                    }
+                    rules.add(Json.objOf(
+                        "type" to type,
+                        "parameters" to Json.objOf(
+                            "max_file_path_length" to form.maxFilePathLength,
+                        ),
+                    ))
+                }
+                "file_extension_restriction" -> {
+                    val exts = parsePatterns(form.restrictedExtensionsText)
+                        .map { it.trimStart('.') }.filter { it.isNotEmpty() }
+                    require(exts.isNotEmpty()) { "须填至少一个受限扩展名，如 exe, dll" }
+                    rules.add(Json.objOf(
+                        "type" to type,
+                        "parameters" to Json.objOf(
+                            "restricted_file_extensions" to exts,
+                        ),
+                    ))
+                }
+                "max_file_size" -> {
+                    require(form.maxFileSizeMb in 1..100) {
+                        "文件最大体积须在 1..100 MB"
+                    }
+                    rules.add(Json.objOf(
+                        "type" to type,
+                        "parameters" to Json.objOf(
+                            "max_file_size" to form.maxFileSizeMb,
+                        ),
+                    ))
+                }
                 else -> rules.add(Json.objOf("type" to type))
             }
         }
-        return Json.objOf(
+        val payload = mutableListOf<Pair<String, Any?>>(
             "name" to name,
             "target" to form.target,
             "enforcement" to form.enforcement,
             "bypass_actors" to parseBypassActors(form.bypassActorsText),
-            "conditions" to Json.objOf(
-                "ref_name" to Json.objOf(
-                    "include" to include,
-                    "exclude" to form.excludePatterns.map { it.trim() }.filter { it.isNotEmpty() },
-                ),
-            ),
             "rules" to rules,
         )
+        if (form.target != "push") {
+            payload.add("conditions" to Json.objOf(
+                "ref_name" to Json.objOf(
+                    "include" to include,
+                    "exclude" to form.excludePatterns.map { it.trim() }
+                        .filter { it.isNotEmpty() },
+                ),
+            ))
+        }
+        return Json.objOf(*payload.toTypedArray())
     }
 
     /** 从规则集详情对象回填表单（编辑用）；不认识的规则类型忽略并在 UI 提示。 */
@@ -266,12 +381,16 @@ object RepoTailLogic {
         val pr = ruleObjs.firstOrNull { it.str("type") == "pull_request" }?.obj("parameters")
         val sc = ruleObjs.firstOrNull { it.str("type") == "required_status_checks" }
             ?.obj("parameters")
+        fun ruleParams(type: String): Json.Obj? =
+            ruleObjs.firstOrNull { it.str("type") == type }?.obj("parameters")
+        val patternParams = ruleObjs
+            .firstOrNull { it.str("type") in patternRuleTypes }?.obj("parameters")
         val bypass = o.arr("bypass_actors").mapNotNull { it as? Json.Obj }.joinToString("\n") {
             "${it.long("actor_id") ?: 0}:${it.str("actor_type") ?: ""}:${it.str("bypass_mode") ?: "always"}"
         }
         return RulesetForm(
             name = o.str("name") ?: "",
-            target = o.str("target")?.takeIf { it in setOf("branch", "tag") } ?: "branch",
+            target = o.str("target")?.takeIf { it in setOf("branch", "tag", "push") } ?: "branch",
             enforcement = o.str("enforcement") ?: "active",
             includePatterns = strs("include").ifEmpty { listOf("~DEFAULT_BRANCH") },
             excludePatterns = strs("exclude"),
@@ -285,6 +404,21 @@ object RepoTailLogic {
             statusCheckContexts = sc?.arr("required_status_checks")
                 ?.mapNotNull { (it as? Json.Obj)?.str("context") } ?: emptyList(),
             bypassActorsText = bypass,
+            patternOperator = patternParams?.str("operator") ?: "starts_with",
+            patternText = patternParams?.str("pattern") ?: "",
+            patternNegate = patternParams?.bool("negate") ?: false,
+            restrictedPathsText = ruleParams("file_path_restriction")
+                ?.arr("restricted_file_paths")
+                ?.mapNotNull { (it as? Json.Str)?.value }
+                ?.joinToString(", ") ?: "",
+            maxFilePathLength = (ruleParams("max_file_path_length")
+                ?.long("max_file_path_length") ?: 255).toInt(),
+            restrictedExtensionsText = ruleParams("file_extension_restriction")
+                ?.arr("restricted_file_extensions")
+                ?.mapNotNull { (it as? Json.Str)?.value }
+                ?.joinToString(", ") ?: "",
+            maxFileSizeMb = (ruleParams("max_file_size")
+                ?.long("max_file_size") ?: 100).toInt(),
         )
     }
 

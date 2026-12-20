@@ -29,7 +29,9 @@ import com.prism.githubclient.api.redeliverWebhook
 import com.prism.githubclient.api.repoTeams
 import com.prism.githubclient.api.ruleset
 import com.prism.githubclient.api.saveDependabotConfig
+import com.prism.githubclient.api.requestAdvisoryCve
 import com.prism.githubclient.api.securityAdvisories
+import com.prism.githubclient.api.updateAdvisoryState
 import com.prism.githubclient.api.securityAdvisory
 import com.prism.githubclient.api.setPrivateVulnerabilityReporting
 import com.prism.githubclient.api.statsCodeFrequency
@@ -480,7 +482,7 @@ private fun MainActivity.checkRunCard(repo: Repo, run: Json.Obj): View = card(p)
 fun MainActivity.securityAdvisoriesView(repo: Repo): View {
     val (scroll, col) = scrollColumn(p)
     col.addView(textView(
-        "仓库安全公告（security advisories）。新建/编辑/发布公告请到网页端，本页只读。",
+        "仓库安全公告（security advisories）。新建在「仓库长尾」；发布/关闭/申请 CVE 在详情页操作（需管理员权限）。",
         14f, p.textDim,
     ))
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -533,6 +535,53 @@ private fun MainActivity.securityAdvisoryDetailView(repo: Repo, ghsaId: String):
         if (desc != null) {
             inner.addView(sectionTitle(p, "描述"))
             inner.addView(markdownView(desc, repo.mdCtx()))
+        }
+        val state = a.str("state") ?: ""
+        val status = textView("", 13.5f, p.textDim)
+        inner.addView(status)
+        if (state != "published") {
+            inner.addView(primaryButton("发布公告") {
+                confirm(
+                    "发布安全公告",
+                    "发布后公告将公开可见（含受影响版本信息），不可撤回为私有。确认发布？",
+                    "发布",
+                ) {
+                    runBg(status, "正在发布…", {
+                        api.updateAdvisoryState(repo.owner, repo.name, ghsaId, "published")
+                        "已发布，返回列表查看"
+                    })
+                }
+            })
+        }
+        if (state == "triage" || state == "draft") {
+            inner.addView(ghostButton("关闭公告（不处理）") {
+                confirm("关闭公告", "关闭后报告者将看到已关闭状态。确认？", "关闭") {
+                    runBg(status, "正在关闭…", {
+                        api.updateAdvisoryState(repo.owner, repo.name, ghsaId, "closed")
+                        "已关闭"
+                    })
+                }
+            })
+            inner.addView(ghostButton("转为草稿") {
+                runBg(status, "正在转换…", {
+                    api.updateAdvisoryState(repo.owner, repo.name, ghsaId, "draft")
+                    "已转为草稿"
+                })
+            })
+        }
+        if (a.str("cve_id").isNullOrBlank() && state != "closed") {
+            inner.addView(ghostButton("申请 CVE 编号") {
+                confirm(
+                    "申请 CVE",
+                    "向 GitHub 申请 CVE 编号（GitHub 为 CVE 编号机构），审核需数小时到数天。",
+                    "申请",
+                ) {
+                    runBg(status, "正在申请…", {
+                        api.requestAdvisoryCve(repo.owner, repo.name, ghsaId)
+                        "已提交 CVE 申请"
+                    })
+                }
+            })
         }
         val vulns = a.arr("vulnerabilities").mapNotNull { it as? Json.Obj }
         if (vulns.isNotEmpty()) {
@@ -755,7 +804,7 @@ fun MainActivity.rulesetEditView(repo: Repo, existingId: Long?): View {
     val (scroll, col) = scrollColumn(p)
     val status = textView("", 14f, p.textDim)
     col.addView(textView(
-        if (existingId == null) "新建分支/标签规则集。保存后按执行模式立即生效或仅评估。"
+        if (existingId == null) "新建分支/标签/push 规则集。push 目标只支持文件类规则且无包含模式；模式类规则官方限企业内仓库。保存后按执行模式生效。"
         else "编辑规则集 #$existingId，保存为整体覆盖。本表单不支持的规则类型会在下方明示，保存将丢弃它们。",
         14f, p.textDim,
     ))
@@ -778,7 +827,7 @@ fun MainActivity.rulesetEditView(repo: Repo, existingId: Long?): View {
         val nameInput = input(p, "规则集名称", initial.name)
         val (targetView, targetValue) = tailCyclePicker(
             "目标 target（点击切换）",
-            listOf("branch" to "分支 branch", "tag" to "标签 tag"),
+            listOf("branch" to "分支 branch", "tag" to "标签 tag", "push" to "推送 push（文件类规则）"),
             initial.target,
         )
         val (enforcementView, enforcementValue) = tailCyclePicker(
@@ -847,6 +896,53 @@ fun MainActivity.rulesetEditView(repo: Repo, existingId: Long?): View {
         )
         inner.addView(card(p).apply { addView(strictRow) })
 
+        inner.addView(sectionTitle(p, "模式类规则参数（勾选 *_pattern 时生效，多条共用）"))
+        inner.addView(textView(
+            "branch/tag/commit/邮箱模式规则官方仅限企业内仓库，个人与普通组织仓库保存会被服务端拒绝。",
+            13f, p.textDim,
+        ))
+        val (patternOpView, patternOpValue) = tailCyclePicker(
+            "运算符 operator（点击切换）",
+            listOf(
+                "starts_with" to "以…开头 starts_with",
+                "ends_with" to "以…结尾 ends_with",
+                "contains" to "包含 contains",
+                "regex" to "正则 regex",
+            ),
+            initial.patternOperator,
+        )
+        inner.addView(patternOpView)
+        val patternInput = input(p, "模式文本 pattern", initial.patternText, mono = true)
+        inner.addView(fieldLabel(p, "模式文本"))
+        inner.addView(patternInput)
+        val (negateRow, negateSw) = switchRow(
+            p, "取反 negate", "命中模式时判失败", initial.patternNegate)
+        inner.addView(card(p).apply { addView(negateRow) })
+
+        inner.addView(sectionTitle(p, "push 文件类规则参数（目标 push 时生效）"))
+        val restrictedPathsInput = input(
+            p, "受限路径，逗号分隔，如 .github/workflows/*",
+            initial.restrictedPathsText, mono = true,
+        )
+        inner.addView(fieldLabel(p, "受限文件路径 restricted_file_paths"))
+        inner.addView(restrictedPathsInput)
+        val maxPathLenInput = input(
+            p, "路径最大长度 1-1000", initial.maxFilePathLength.toString(), mono = true,
+        )
+        inner.addView(fieldLabel(p, "文件路径最大长度 max_file_path_length"))
+        inner.addView(maxPathLenInput)
+        val restrictedExtInput = input(
+            p, "受限扩展名，逗号分隔，如 exe, dll",
+            initial.restrictedExtensionsText, mono = true,
+        )
+        inner.addView(fieldLabel(p, "受限扩展名 restricted_file_extensions"))
+        inner.addView(restrictedExtInput)
+        val maxSizeInput = input(
+            p, "文件最大体积 MB（1-100）", initial.maxFileSizeMb.toString(), mono = true,
+        )
+        inner.addView(fieldLabel(p, "文件最大体积 max_file_size（MB）"))
+        inner.addView(maxSizeInput)
+
         inner.addView(sectionTitle(p, "绕过名单 bypass actors"))
         inner.addView(textView(
             "每行 actorId:actorType:bypassMode，如 5:RepositoryRole:always。" +
@@ -875,6 +971,13 @@ fun MainActivity.rulesetEditView(repo: Repo, existingId: Long?): View {
                 strictStatusChecks = strictSw.isChecked,
                 statusCheckContexts = RepoTailLogic.parsePatterns(contextsInput.text.toString()),
                 bypassActorsText = bypassInput.text.toString(),
+                patternOperator = patternOpValue(),
+                patternText = patternInput.text.toString(),
+                patternNegate = negateSw.isChecked,
+                restrictedPathsText = restrictedPathsInput.text.toString(),
+                maxFilePathLength = maxPathLenInput.text.toString().trim().toIntOrNull() ?: -1,
+                restrictedExtensionsText = restrictedExtInput.text.toString(),
+                maxFileSizeMb = maxSizeInput.text.toString().trim().toIntOrNull() ?: -1,
             )
             try {
                 RepoTailLogic.rulesetPayload(form)

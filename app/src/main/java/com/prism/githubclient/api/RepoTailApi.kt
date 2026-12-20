@@ -95,6 +95,31 @@ fun GithubApi.updateSecretScanningAlert(
 fun GithubApi.securityAdvisories(owner: String, name: String): List<Json.Obj> =
     tailList("${tailRepoPath(owner, name)}/security-advisories?per_page=100")
 
+/**
+ * PATCH /repos/{o}/{r}/security-advisories/{ghsa_id} 改状态（v0.27.0）：
+ * published 发布 / closed 关闭 / draft 转草稿。需仓库管理员或安全经理权限。
+ */
+fun GithubApi.updateAdvisoryState(
+    owner: String, name: String, ghsaId: String, state: String,
+): Json.Obj {
+    require(state in setOf("published", "closed", "draft")) {
+        "公告状态须为 published/closed/draft"
+    }
+    val j = patchJson(
+        "${tailRepoPath(owner, name)}/security-advisories/${enc(ghsaId)}",
+        Json.objOf("state" to state),
+    )
+    return j as Json.Obj
+}
+
+/** POST /repos/{o}/{r}/security-advisories/{ghsa_id}/cve 申请 CVE 编号。 */
+fun GithubApi.requestAdvisoryCve(owner: String, name: String, ghsaId: String) {
+    postJson(
+        "${tailRepoPath(owner, name)}/security-advisories/${enc(ghsaId)}/cve",
+        Json.objOf(),
+    )
+}
+
 /** GET /repos/{o}/{r}/security-advisories/{ghsa_id}。 */
 fun GithubApi.securityAdvisory(owner: String, name: String, ghsaId: String): Json.Obj {
     val (j, _) = getJson("${tailRepoPath(owner, name)}/security-advisories/${enc(ghsaId)}")
