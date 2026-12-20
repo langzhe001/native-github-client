@@ -1324,10 +1324,10 @@ fun main() {
             "rules":[{"type":"deletion"},{"type":"commit_message_pattern"}],
             "bypass_actors":[{"actor_id":2,"actor_type":"Team","bypass_mode":"pull_request"}]}""") as Json.Obj
         val back = L.rulesetFormFrom(detail)
-        check("tail ruleset form roundtrip", back.name == "r1" && back.rules == setOf("deletion") &&
+        check("tail ruleset form roundtrip", back.name == "r1" && back.rules == setOf("deletion", "commit_message_pattern") &&
             back.includePatterns == listOf("refs/heads/main") &&
             back.bypassActorsText == "2:Team:pull_request" &&
-            L.unsupportedRuleTypes(detail) == listOf("commit_message_pattern"))
+            L.unsupportedRuleTypes(detail).isEmpty())
         val traffic = L.trafficSummary(Json.parse(
             """{"count":10,"uniques":4,"views":[{"timestamp":"2026-12-19T00:00:00Z","count":6,"uniques":3}]}""") as Json.Obj, "views")
         check("tail traffic summary", traffic.count == 10L && traffic.days[0].first == "2026-12-19")
@@ -3211,6 +3211,70 @@ fun main() {
         check("editor status line", E.statusLine(d2, 1, 1).contains("o/r@main"))
     }
 
+
+
+    // ---- v0.27.0 规则集 push/模式 + 公告发布 ----
+    run {
+        val L = com.prism.githubclient.core.RepoTailLogic
+        val pushForm = com.prism.githubclient.core.RepoTailLogic.RulesetForm(
+            name = "push 守卫", target = "push",
+            rules = setOf("file_path_restriction", "max_file_size",
+                "max_file_path_length", "file_extension_restriction"),
+            restrictedPathsText = ".github/workflows/*, secrets/*",
+            maxFilePathLength = 200, restrictedExtensionsText = ".exe, dll",
+            maxFileSizeMb = 50,
+        )
+        val pushPayload = L.rulesetPayload(pushForm)
+        check("ruleset push payload", pushPayload.str("target") == "push"
+            && pushPayload.obj("conditions") == null
+            && pushPayload.arr("rules").size == 4)
+        val sizeRule = pushPayload.arr("rules").mapNotNull { it as? Json.Obj }
+            .first { it.str("type") == "max_file_size" }
+        check("ruleset push size param",
+            sizeRule.obj("parameters")?.long("max_file_size") == 50L)
+        val extRule = pushPayload.arr("rules").mapNotNull { it as? Json.Obj }
+            .first { it.str("type") == "file_extension_restriction" }
+        check("ruleset push ext normalized", extRule.obj("parameters")
+            ?.arr("restricted_file_extensions")
+            ?.mapNotNull { (it as? Json.Str)?.value } == listOf("exe", "dll"))
+        check("ruleset push rejects branch rule", runCatching {
+            L.rulesetPayload(pushForm.copy(rules = setOf("deletion")))
+        }.isFailure)
+        check("ruleset branch rejects push rule", runCatching {
+            L.rulesetPayload(pushForm.copy(target = "branch",
+                rules = setOf("max_file_size")))
+        }.isFailure)
+        check("ruleset size range", runCatching {
+            L.rulesetPayload(pushForm.copy(maxFileSizeMb = 101))
+        }.isFailure)
+        val patternForm = com.prism.githubclient.core.RepoTailLogic.RulesetForm(
+            name = "分支命名", target = "branch",
+            rules = setOf("branch_name_pattern", "commit_message_pattern"),
+            patternOperator = "regex", patternText = "^(feat|fix)/.*",
+            patternNegate = false,
+        )
+        val patternPayload = L.rulesetPayload(patternForm)
+        val patternRule = patternPayload.arr("rules").mapNotNull { it as? Json.Obj }
+            .first { it.str("type") == "branch_name_pattern" }
+        check("ruleset pattern params", patternRule.obj("parameters")
+            ?.str("operator") == "regex"
+            && patternRule.obj("parameters")?.str("pattern") == "^(feat|fix)/.*")
+        check("ruleset pattern bad regex", runCatching {
+            L.rulesetPayload(patternForm.copy(patternText = "("))
+        }.isFailure)
+        check("ruleset pattern target mismatch", runCatching {
+            L.rulesetPayload(patternForm.copy(target = "tag"))
+        }.isFailure)
+        val detail = Json.parse(
+            "{\"name\":\"p\",\"target\":\"push\",\"enforcement\":\"active\"," +
+            "\"rules\":[{\"type\":\"max_file_size\",\"parameters\":{\"max_file_size\":25}}," +
+            "{\"type\":\"file_path_restriction\",\"parameters\":" +
+            "{\"restricted_file_paths\":[\"a/*\"]}}]}") as Json.Obj
+        val back = L.rulesetFormFrom(detail)
+        check("ruleset push form roundtrip", back.target == "push"
+            && back.maxFileSizeMb == 25 && back.restrictedPathsText == "a/*"
+            && back.rules == setOf("max_file_size", "file_path_restriction"))
+    }
 
     println("RESULT passed=$passed failed=$failed")
     if (failed > 0) kotlin.system.exitProcess(1)
