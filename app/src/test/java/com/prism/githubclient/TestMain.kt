@@ -2,6 +2,7 @@ package com.prism.githubclient
 
 import com.prism.githubclient.core.HttpPolicy
 import com.prism.githubclient.core.Markdown
+import com.prism.githubclient.core.MarkdownLinks
 import com.prism.githubclient.core.Json
 import com.prism.githubclient.core.Paths
 import com.prism.githubclient.core.Redact
@@ -447,6 +448,98 @@ fun main() {
     check("md external image blocked", mdBlocks.filterIsInstance<Markdown.Block.Image>().any { !it.allowed })
     check("md camo image allowed", mdBlocks.filterIsInstance<Markdown.Block.Image>().any { it.allowed })
     check("md html not rendered", Markdown.inline("<script>alert(1)</script>").contains("<script>"))
+    // ---- Markdown 链接分类/相对路径/图片解析（v0.24.0）----
+    run {
+        val ctx = MarkdownLinks.Ctx("byJoey", "cfnew", "core-only", "docs")
+        val T = MarkdownLinks
+        check("mdlink anchor", T.classify("#协议与订阅", ctx) == MarkdownLinks.Target.Anchor("协议与订阅"))
+        check("mdlink rel file", T.classify("../README.md", ctx) ==
+            MarkdownLinks.Target.RepoFile("byJoey", "cfnew", "core-only", "README.md", null))
+        check("mdlink rel sub anchor", T.classify("guide/start.md#安装", ctx) ==
+            MarkdownLinks.Target.RepoFile("byJoey", "cfnew", "core-only", "docs/guide/start.md", "安装"))
+        check("mdlink rel dir", T.classify("./assets/", ctx) ==
+            MarkdownLinks.Target.RepoDir("byJoey", "cfnew", "core-only", "docs/assets"))
+        check("mdlink rel escape blocked", T.classify("../../etc/passwd", ctx) is MarkdownLinks.Target.Blocked)
+        check("mdlink root rel", T.classify("/README.md", ctx) ==
+            MarkdownLinks.Target.RepoFile("byJoey", "cfnew", "core-only", "README.md", null))
+        check("mdlink no ctx blocked", T.classify("README.md", null) is MarkdownLinks.Target.Blocked)
+        check("mdlink github blob", T.classify("https://github.com/byJoey/cfnew/blob/main/src/a.kt#L10", null) ==
+            MarkdownLinks.Target.RepoFile("byJoey", "cfnew", "main", "src/a.kt", "l10"))
+        check("mdlink github tree", T.classify("https://github.com/byJoey/cfnew/tree/main/docs", null) ==
+            MarkdownLinks.Target.RepoDir("byJoey", "cfnew", "main", "docs"))
+        check("mdlink github issue", T.classify("https://github.com/byJoey/cfnew/issues/42", null) ==
+            MarkdownLinks.Target.Issue("byJoey", "cfnew", 42))
+        check("mdlink github pull", T.classify("https://github.com/byJoey/cfnew/pull/7", null) ==
+            MarkdownLinks.Target.Issue("byJoey", "cfnew", 7))
+        check("mdlink github repo home", T.classify("https://github.com/byJoey/cfnew", null) ==
+            MarkdownLinks.Target.RepoHome("byJoey", "cfnew"))
+        check("mdlink raw file", T.classify("https://raw.githubusercontent.com/byJoey/cfnew/main/README.md", null) ==
+            MarkdownLinks.Target.RepoFile("byJoey", "cfnew", "main", "README.md", null))
+        check("mdlink external host", T.classify("https://example.com/x", ctx) ==
+            MarkdownLinks.Target.External("https://example.com/x", "example.com"))
+        check("mdlink github other external", T.classify("https://github.com/byJoey/cfnew/releases", null)
+            is MarkdownLinks.Target.External)
+        check("mdlink javascript blocked", T.classify("javascript:alert(1)", ctx) is MarkdownLinks.Target.Blocked)
+        check("mdlink mailto external", T.classify("mailto:a@b.com", ctx) is MarkdownLinks.Target.External)
+        check("mdlink resolve dots", T.resolvePath("a/b", "./c/../d.md") == "a/b/d.md")
+        check("mdlink resolve escape null", T.resolvePath("", "../x") == null)
+        check("mdlink slug cn", T.slugify("协议与订阅") == "协议与订阅")
+        check("mdlink slug punct", T.slugify("Hello, World! 快速 开始") == "hello-world-快速-开始")
+        check("mdimg relative raw", T.resolveImage("../assets/logo.png", ctx) ==
+            "https://raw.githubusercontent.com/byJoey/cfnew/core-only/assets/logo.png")
+        check("mdimg camo allowed", T.resolveImage("https://camo.githubusercontent.com/abc", ctx) != null)
+        check("mdimg user-images allowed", T.resolveImage("https://user-images.githubusercontent.com/1/x.png", ctx) != null)
+        check("mdimg private-user-images allowed",
+            T.resolveImage("https://private-user-images.githubusercontent.com/1/x.png", ctx) != null)
+        check("mdimg badge external blocked", T.resolveImage("https://img.shields.io/badge/x", ctx) == null)
+        check("mdimg blob to raw", T.resolveImage("https://github.com/byJoey/cfnew/blob/main/a.png", null) ==
+            "https://raw.githubusercontent.com/byJoey/cfnew/main/a.png")
+        check("mdimg data blocked", T.resolveImage("data:image/png;base64,xx", ctx) == null)
+        // 行内 spans：链接/图片/代码/Issue 自动链接/引用式
+        val sp = T.spans("看 [文档](docs/a.md) 与 `code #9` 及 #123、other/repo#45、**粗 [链](https://x.com)**",
+            MarkdownLinks.Ctx("o", "r", "main"))
+        check("mdspan link", sp.any { it.text == "文档" && it.link == "docs/a.md" })
+        check("mdspan code no autolink", sp.any { it.code && it.text == "code #9" && it.link == null })
+        check("mdspan issue same repo", sp.any { it.text == "#123" &&
+            T.classify(it.link!!, MarkdownLinks.Ctx("o", "r", "main")) == MarkdownLinks.Target.Issue("o", "r", 123) })
+        check("mdspan issue cross repo", sp.any { it.text == "other/repo#45" &&
+            T.classify(it.link!!, null) == MarkdownLinks.Target.Issue("other", "repo", 45) })
+        check("mdspan bold link", sp.any { it.bold && it.text == "链" && it.link == "https://x.com" })
+        val badge = T.spans("[![构建](https://camo.githubusercontent.com/b)](https://github.com/o/r/actions)",
+            MarkdownLinks.Ctx("o", "r", "main"))
+        check("mdspan linked badge", badge.size == 1 && badge[0].imageUrl != null &&
+            badge[0].link == "https://github.com/o/r/actions")
+        val doc = Markdown.parseDoc("[指南][g]\n\n[g]: docs/guide.md \"标题\"")
+        check("md ref link def", doc.refs["g"] == "docs/guide.md" &&
+            T.spans(doc.blocks.filterIsInstance<Markdown.Block.Para>()[0].text, ctx, doc.refs)
+                .any { it.link == "docs/guide.md" })
+        val setext = Markdown.parse("大标题\n===\n\n正文")
+        check("md setext heading", setext[0] is Markdown.Block.Heading &&
+            (setext[0] as Markdown.Block.Heading).level == 1)
+        // cfnew README「协议与订阅」表样本（2026-12-20 实查节选）
+        val cfnew = Markdown.parse(
+            "## 协议与订阅\n\n" +
+            "| 功能 | 当前支持 |\n| --- | --- |\n" +
+            "| 代理入站 | VLESS WebSocket、Trojan WebSocket、VLESS XHTTP。 |\n" +
+            "| XHTTP | HTTP/2，使用 **`stream-one`**；不要改成 `packet-up`、`stream-up`。 |\n" +
+            "| 出站 | 直连、ProxyIP 回退、SOCKS5、HTTP、HTTPS。 |\n" +
+            "| 订阅格式 | Base64 / V2Ray、Clash、Stash、sing-box、Surge、Loon、Quantumult X。 |\n" +
+            "| 家宽链式 | 开启 `jk` 后使用面板的“CLASH 家宽”订阅。 |\n"
+        )
+        val table = cfnew.filterIsInstance<Markdown.Block.Table>().single()
+        check("cfnew table headers", table.headers == listOf("功能", "当前支持"))
+        check("cfnew table rows", table.rows.size == 5 && table.rows[0][0] == "代理入站")
+        check("cfnew table aligns", table.aligns == listOf("left", "left"))
+        val cellSpans = T.spans(table.rows[1][1], ctx)
+        check("cfnew table cell bold code", cellSpans.any { it.bold && it.code && it.text == "stream-one" })
+        check("cfnew table cell code", T.spans(table.rows[4][1], ctx).any { it.code && it.text == "jk" })
+        val alignTable = Markdown.parse("| a | b | c |\n| :--- | :---: | ---: |\n| [x](y.md) | ![i](a.png) | `c|d` |")
+            .filterIsInstance<Markdown.Block.Table>().single()
+        check("md table aligns3", alignTable.aligns == listOf("left", "center", "right"))
+        check("md table cell link", T.spans(alignTable.rows[0][0], ctx).any { it.link == "y.md" })
+        check("md table cell image", T.spans(alignTable.rows[0][1], ctx).any { it.imageUrl == "a.png" })
+        check("md table code pipe", alignTable.rows[0][2] == "`c|d`")
+    }
     // ---- Secrets 名称校验 ----
     check("secret name ok", SecretNames.validate("MY_KEY_1") == null)
     check("secret name digit start", SecretNames.validate("1KEY") != null)
