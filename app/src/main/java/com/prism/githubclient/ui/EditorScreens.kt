@@ -231,6 +231,8 @@ private class EditorController(private val act: MainActivity) {
             EditorLogic.moveLine(text, cursor, up = true) } })
         row.addView(pill("下移行") { applyEdit { _, text, cursor ->
             EditorLogic.moveLine(text, cursor, up = false) } })
+        row.addView(pill("格式化") { formatActive() })
+        row.addView(pill("检查") { checkActive() })
         row.addView(pill("同步") { syncActive() })
         row.addView(pill("更多") { moreMenu() })
         return HorizontalScrollView(act).apply {
@@ -934,7 +936,14 @@ private class EditorController(private val act: MainActivity) {
         val (line, col) = EditorLogic.lineCol(
             edit.text.toString(), edit.selectionStart.coerceAtLeast(0),
         )
-        statusText.text = EditorLogic.statusLine(doc, line, col) +
+        val match = com.prism.githubclient.core.FormatLogic.matchingBracket(
+            edit.text.toString(), edit.selectionStart.coerceAtLeast(0),
+        )
+        val matchText = match?.let {
+            val (ml, _) = EditorLogic.lineCol(edit.text.toString(), it)
+            " · 配对括号第 ${ml + 1} 行"
+        } ?: ""
+        statusText.text = EditorLogic.statusLine(doc, line, col) + matchText +
             (extra?.let { " · $it" } ?: "")
     }
 
@@ -1349,6 +1358,40 @@ private class EditorController(private val act: MainActivity) {
         }
     }
 
+    private fun formatActive() {
+        val doc = activeDoc() ?: return
+        applyEdit { d, text, cursor ->
+            val out = com.prism.githubclient.core.FormatLogic.format(text, d.language)
+            EditorLogic.ReplaceResult(out, 1, cursor.coerceAtMost(out.length))
+        }
+        updateStatus("已格式化（${com.prism.githubclient.core.FormatLogic.displayName(doc.language)}）")
+    }
+
+    private fun checkActive() {
+        val doc = activeDoc() ?: return
+        val issues = com.prism.githubclient.core.FormatLogic.check(
+            edit.text.toString(), doc.language,
+        )
+        if (issues.isEmpty()) {
+            act.toast("静态检查通过：括号/引号/结构无问题")
+            updateStatus("检查通过")
+            return
+        }
+        AlertDialog.Builder(act)
+            .setTitle("静态检查：${issues.size} 个问题")
+            .setItems(issues.map { it.display() }.toTypedArray()) { _, i ->
+                val issue = issues[i]
+                val lines = edit.text.toString().split("\n")
+                var offset = lines.take(issue.line).sumOf { it.length + 1 } + issue.col
+                offset = offset.coerceIn(0, edit.text.length)
+                edit.requestFocus()
+                edit.setSelection(offset)
+                updateStatus()
+            }
+            .setNegativeButton("关闭", null)
+            .show()
+    }
+
     private fun moreMenu() {
         val doc = activeDoc()
         val items = arrayOf(
@@ -1402,7 +1445,7 @@ private class EditorController(private val act: MainActivity) {
                         "多标签编辑；本地/外部文件停笔 2 秒自动保存；" +
                             "仓库文件点保存才提交（带 sha 防冲突），草稿自动落盘防丢。\n" +
                             "补全来自语言关键字与文档标识符；符号键配对插入、" +
-                            "有选区时包裹选区。语言运行时不在本期。",
+                            "有选区时包裹选区。格式化/静态检查本地完成，编译运行交 GitHub Actions 云端。",
                         "知道了",
                     ) { }
                 }

@@ -3338,6 +3338,40 @@ fun main() {
                 X.encryptExport(entries, "correct horse", 1L))
     }
 
+    // ---- v0.29 编辑器懂格式 ----
+    run {
+        val F = com.prism.githubclient.core.FormatLogic
+        check("format json pretty", F.format("{\"a\":[1,2]}", "json")
+            .contains("\"a\": ["))
+        check("format json invalid tidy", F.format("{bad}  ", "json") == "{bad}\n")
+        check("format kotlin reindent", F.format(
+            "fun main() {\nprintln(1)\nif (true) {\nprintln(2)\n}\n}", "kotlin")
+            .contains("\n    println(1)\n    if"))
+        check("format python keeps indent", F.format(
+            "def f():\n        return 1  \n", "python")
+            == "def f():\n        return 1\n")
+        check("check brackets ok", F.check(
+            "fun f() { val s = \"}\" /* } */ }", "kotlin").isEmpty())
+        check("check bracket unclosed", F.check("fun f() {", "kotlin")
+            .any { it.message.contains("未闭合") })
+        check("check quote unclosed", F.check("val s = \"abc", "kotlin")
+            .any { it.message.contains("引号") })
+        check("check json error", F.check("{bad}", "json")
+            .any { it.message.contains("JSON") })
+        check("check yaml tab", F.check("a:\n\tb: 1", "yaml")
+            .any { it.message.contains("制表符") })
+        check("check yaml ok", F.check("name: x\non:\n  push:\n", "yaml").isEmpty())
+        check("check html tags", F.check("<div><span></div>", "html")
+            .any { it.message.contains("无配对") })
+        check("check html void ok", F.check(
+            "<div><br><img src=\"x\"></div>", "html").isEmpty())
+        check("matching bracket", F.matchingBracket("f(a(b)c)", 1) == 7)
+        check("matching bracket reverse", F.matchingBracket("f(a(b)c)", 8) == 1)
+        check("php completions", com.prism.githubclient.core.EditorLogic.completions(
+            "<?php ec", 8, "php").contains("echo"))
+        check("html language", com.prism.githubclient.core.CodeView.languageOf("index.html") == "html")
+    }
+
     println("RESULT passed=$passed failed=$failed")
     if (failed > 0) kotlin.system.exitProcess(1)
 }

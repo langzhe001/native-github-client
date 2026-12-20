@@ -34,7 +34,8 @@ object CodeView {
         "json" -> "json"
         "yml", "yaml" -> "yaml"
         "md", "markdown" -> "markdown"
-        "xml", "html", "htm" -> "xml"
+        "xml" -> "xml"
+        "html", "htm" -> "html"
         "css" -> "css"
         "sql" -> "sql"
         "rb" -> "ruby"
@@ -133,12 +134,12 @@ object CodeView {
     private fun lineCommentPrefix(lang: String): String? = when (lang) {
         "python", "shell", "yaml", "toml", "ruby" -> "#"
         "sql" -> "--"
-        "json", "markdown", "xml", "text" -> null
+        "json", "markdown", "xml", "html", "text" -> null
         else -> "//"
     }
 
     private fun hasBlockComment(lang: String): Boolean =
-        lang !in setOf("python", "shell", "yaml", "toml", "json", "markdown", "text", "ruby")
+        lang !in setOf("python", "shell", "yaml", "toml", "json", "markdown", "text", "ruby", "html", "xml")
 
     /**
      * 单遍分词：注释/字符串优先，其次数字/注解/关键字/类型（大写开头）/

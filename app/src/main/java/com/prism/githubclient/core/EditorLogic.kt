@@ -231,6 +231,11 @@ object EditorLogic {
             "name", "on", "jobs", "runs-on", "steps", "uses", "with", "env",
             "permissions", "contents", "true", "false",
         ),
+        "php" to listOf(
+            "function", "class", "public", "private", "static", "return", "if",
+            "else", "foreach", "while", "echo", "new", "namespace", "use",
+            "try", "catch", "throw", "null", "true", "false", "array",
+        ),
         "markdown" to listOf(
             "# ", "## ", "### ", "- ", "1. ", "```", "**", "[]()", "---", "> ",
         ),
