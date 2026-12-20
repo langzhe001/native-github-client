@@ -3289,6 +3289,8 @@ fun main() {
             && M.EXCESS_GUIDANCE.contains("卸载"))
         check("keycount master alias stable", M.MASTER_ALIAS == "github_token_key_v1"
             && M.legacyAliases.size == 3 && M.MASTER_ALIAS !in M.legacyAliases)
+        check("keycount single creation alias", M.creationAliases == listOf(M.MASTER_ALIAS)
+            && M.creationAliases.none { it in M.legacyAliases })
 
         val X = com.prism.githubclient.core.ExportLogic
         val entries = mapOf(

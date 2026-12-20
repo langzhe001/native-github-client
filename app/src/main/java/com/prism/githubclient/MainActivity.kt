@@ -231,7 +231,10 @@ class MainActivity : Activity() {
         fun step(name: String, block: () -> Unit) {
             steps += com.prism.githubclient.core.StartupLogic.runStep(name, block)
         }
-        step("主题") { p = palette(); applySystemBars() }
+        // 主题与系统栏分开：系统栏在个别机型/Android 版本会抛异常，
+        // 不能把已成功的主题误报降级（v0.31.2 真机实证）
+        step("主题") { p = palette() }
+        runCatching { applySystemBars() }
         if (!::p.isInitialized) {
             p = Palette(com.prism.githubclient.core.ThemeSettingsLogic.DEFAULT, false)
         }
@@ -275,6 +278,14 @@ class MainActivity : Activity() {
         step("通知跳转") { handleRadarIntent(intent) }
         if (token != null) step("更新雷达") { RadarPoller.schedule(this) }
         step("密钥检测") { checkMasterKeyExcess() }
+        // 主动迁移（v0.31.2）：后台逐模块读一遍，旧独立密钥密文
+        // 读时即以唯一主密钥重加密，旧密钥停用（绝不删除）；
+        // 不等用户打开对应页面才迁，避免旧密钥长期被依赖。
+        Thread {
+            runCatching { com.prism.githubclient.auth.SigningProfileStore(this).list() }
+            runCatching { com.prism.githubclient.auth.OpsTemplateStore(this).list() }
+            runCatching { pageCacheStore.migrateAll() }
+        }.start()
         com.prism.githubclient.core.StartupLogic.failureNotice(steps)?.let { notice ->
             window.decorView.post { runCatching { toast(notice) } }
         }
@@ -616,11 +627,14 @@ class MainActivity : Activity() {
 
     /** 系统栏颜色与图标深浅随主题（深色/纯黑时白图标，浅色时黑图标）。 */
     private fun applySystemBars() {
-        window.statusBarColor = p.bg
-        window.navigationBarColor = p.bg
-        val mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
-            WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-        window.insetsController?.setSystemBarsAppearance(if (p.dark) 0 else mask, mask)
+        // 逐项容错：任一系统栏 API 抛异常只跳过该项，不影响主题与启动
+        runCatching { window.statusBarColor = p.bg }
+        runCatching { window.navigationBarColor = p.bg }
+        runCatching {
+            val mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            window.insetsController?.setSystemBarsAppearance(if (p.dark) 0 else mask, mask)
+        }
     }
 
     private fun tabView(t: Int): View = when (t) {

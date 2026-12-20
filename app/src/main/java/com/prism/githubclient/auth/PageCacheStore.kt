@@ -22,6 +22,14 @@ class PageCacheStore(context: Context) {
     /** 为当前账号建缓存实例；token 只用于派生目录名，不落盘。 */
     fun cacheFor(token: String): PageCache = PageCache(EncryptedBackend(accountDir(token)))
 
+    /** 主动迁移：逐条读全部缓存，旧密钥密文读时即以主密钥重加密（旧密钥停用不删）。 */
+    fun migrateAll() {
+        root.listFiles()?.filter { it.isDirectory }?.forEach { dir ->
+            val backend = EncryptedBackend(dir)
+            backend.keys().forEach { runCatching { backend.load(it) } }
+        }
+    }
+
     /** 退出登录：清该账号缓存目录。 */
     fun clearAccount(token: String) {
         accountDir(token).deleteRecursively()

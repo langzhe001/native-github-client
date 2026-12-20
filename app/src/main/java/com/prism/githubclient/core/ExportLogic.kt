@@ -208,6 +208,9 @@ object MasterKeyLogic {
     /** 全应用唯一主密钥别名（原令牌密钥升格，其余存储迁入）。 */
     const val MASTER_ALIAS = "github_token_key_v1"
 
+    /** 全应用唯一创建别名：任何模块不得另建密钥（单测钉死，防再出多把）。 */
+    val creationAliases = listOf(MASTER_ALIAS)
+
     /** 历史独立别名：只读解密迁移用，永不再创建、永不删除。 */
     val legacyAliases = listOf(
         "signing_profiles_key_v1", "ops_templates_key_v1", "page_cache_key_v1",

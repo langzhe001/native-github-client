@@ -94,7 +94,7 @@ object ThemeStore {
     fun load(ctx: Context): ThemeSettingsLogic.Settings {
         val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val map = ThemeSettingsLogic.toMap(ThemeSettingsLogic.DEFAULT).keys
-            .associateWith { prefs.getString(it, null) }
+            .associateWith { runCatching { prefs.getString(it, null) }.getOrNull() }
         return ThemeSettingsLogic.fromMap(map)
     }
 
