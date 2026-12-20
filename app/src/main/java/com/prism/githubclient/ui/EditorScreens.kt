@@ -28,7 +28,10 @@ import com.prism.githubclient.MainActivity
 import com.prism.githubclient.R
 import com.prism.githubclient.api.Repo
 import com.prism.githubclient.api.createOrUpdateFile
+import com.prism.githubclient.api.dispatchWorkflow
 import com.prism.githubclient.api.fileSha
+import com.prism.githubclient.api.workflows
+import com.prism.githubclient.core.CloudRun
 import com.prism.githubclient.core.CodeView
 import com.prism.githubclient.core.EditorLogic
 import com.prism.githubclient.core.SpanType
@@ -233,6 +236,7 @@ private class EditorController(private val act: MainActivity) {
             EditorLogic.moveLine(text, cursor, up = false) } })
         row.addView(pill("格式化") { formatActive() })
         row.addView(pill("检查") { checkActive() })
+        row.addView(pill("云端运行") { cloudRunActive() })
         row.addView(pill("同步") { syncActive() })
         row.addView(pill("更多") { moreMenu() })
         return HorizontalScrollView(act).apply {
@@ -1390,6 +1394,90 @@ private class EditorController(private val act: MainActivity) {
             }
             .setNegativeButton("关闭", null)
             .show()
+    }
+
+    /** 一键云端运行：生成 workflow 提交到仓库并触发，日志产物在 Actions 看。 */
+    private fun cloudRunActive() {
+        val doc = activeDoc() ?: return
+        if (doc.kind != EditorLogic.DocKind.REPO_FILE) {
+            act.toast("云端运行需仓库文件：先另存同步到仓库，或用语言模板建仓")
+            return
+        }
+        val plan = CloudRun.planForFile(doc.locator)
+        if (plan == null) {
+            act.toast("该文件类型暂不支持云端运行")
+            return
+        }
+        val input = act.input(p, "运行命令（可改）", plan.command)
+        AlertDialog.Builder(act)
+            .setTitle("云端运行 · ${com.prism.githubclient.core.FormatLogic.displayName(plan.language)}")
+            .setMessage("将提交 ${CloudRun.WORKFLOW_PATH} 并在 GitHub Actions " +
+                "运行（不下载语言包）。当前文件未保存修改会先提交。")
+            .setView(input)
+            .setNegativeButton("取消", null)
+            .setPositiveButton("提交并运行") { _, _ ->
+                runCloud(doc, plan, input.text.toString().trim())
+            }
+            .show()
+    }
+
+    private fun runCloud(
+        doc: EditorLogic.Doc, plan: CloudRun.Plan, command: String,
+    ) {
+        updateStatus("云端运行准备中…")
+        Thread {
+            try {
+                if (doc.dirty) {
+                    act.api.createOrUpdateFile(
+                        doc.repoOwner, doc.repoName, doc.locator,
+                        doc.text.toByteArray(Charsets.UTF_8),
+                        "Update ${doc.locator}", doc.branch,
+                        if (doc.sha == "new") null else doc.sha.ifEmpty { null },
+                    )
+                }
+                val yaml = CloudRun.workflowYaml(plan, command)
+                val problems = CloudRun.validate(yaml)
+                require(problems.isEmpty()) { problems.joinToString("；") }
+                val wfSha = act.api.fileSha(
+                    doc.repoOwner, doc.repoName, CloudRun.WORKFLOW_PATH, doc.branch,
+                )
+                act.api.createOrUpdateFile(
+                    doc.repoOwner, doc.repoName, CloudRun.WORKFLOW_PATH,
+                    yaml.toByteArray(Charsets.UTF_8),
+                    "ci: cloud run workflow", doc.branch, wfSha,
+                )
+                // 新 workflow 注册有延迟，轮询查找后触发
+                var workflowId: Long? = null
+                repeat(10) {
+                    if (workflowId == null) {
+                        workflowId = act.api.workflows(doc.repoOwner, doc.repoName)
+                            .firstOrNull { it.path == CloudRun.WORKFLOW_PATH }?.id
+                        if (workflowId == null) Thread.sleep(2000)
+                    }
+                }
+                val id = workflowId
+                    ?: throw IllegalStateException("workflow 已提交但尚未注册，稍后在 Actions 手动触发")
+                act.api.dispatchWorkflow(
+                    doc.repoOwner, doc.repoName, id, doc.branch, emptyMap(),
+                )
+                act.runOnUiThread {
+                    updateStatus("已触发云端运行")
+                    act.toast("已触发云端运行，日志在 Actions 查看")
+                    act.push("Actions") {
+                        act.actionsView(Repo(
+                            0, "${doc.repoOwner}/${doc.repoName}",
+                            doc.repoOwner, doc.repoName, null, false, false,
+                            null, 0, 0, doc.branch, null, null, emptyList(),
+                        ))
+                    }
+                }
+            } catch (e: Exception) {
+                act.runOnUiThread {
+                    updateStatus("云端运行失败")
+                    act.confirm("云端运行失败", e.message ?: "未知错误", "知道了") { }
+                }
+            }
+        }.start()
     }
 
     private fun moreMenu() {

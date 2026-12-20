@@ -3372,6 +3372,29 @@ fun main() {
         check("html language", com.prism.githubclient.core.CodeView.languageOf("index.html") == "html")
     }
 
+    // ---- v0.30 Actions 云端运行 ----
+    run {
+        val C = com.prism.githubclient.core.CloudRun
+        check("cloud detect node", C.detect(listOf("package.json", "index.js"))
+            ?.language == "javascript")
+        check("cloud detect python", C.detect(listOf("main.py", "requirements.txt"))
+            ?.command?.contains("pip install") == true)
+        check("cloud detect android", C.detect(listOf("build.gradle"))
+            ?.language == "android")
+        check("cloud detect none", C.detect(listOf("README.md")) == null)
+        check("cloud plan kotlin", C.planForFile("Main.kt")?.command
+            ?.contains("kotlinc") == true)
+        check("cloud plan php", C.planForFile("index.php")?.language == "php")
+        val yaml = C.workflowYaml(C.planForFile("index.js")!!)
+        check("cloud yaml valid", C.validate(yaml).isEmpty()
+            && yaml.contains("setup-node") && yaml.contains("node index.js"))
+        check("cloud yaml override", C.workflowYaml(
+            C.planForFile("main.py")!!, "python -m pytest")
+            .contains("python -m pytest"))
+        check("cloud yaml android artifact", C.workflowYaml(
+            C.detect(listOf("build.gradle"))!!).contains("upload-artifact"))
+    }
+
     println("RESULT passed=$passed failed=$failed")
     if (failed > 0) kotlin.system.exitProcess(1)
 }
