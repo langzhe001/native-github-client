@@ -106,8 +106,16 @@ class GithubApi(internal val http: GithubHttp) {
     private fun headersOf(e: CacheEntry): Map<String, String> =
         e.link?.let { mapOf("link" to it) } ?: emptyMap()
 
+    /**
+     * 写操作代次（v0.25.0）：每次写成功 +1。导航层据此判定保留页是否
+     * 已过期——期间写过就重建页面看新数据，没写过原样复用不闪烁。
+     */
+    @Volatile var writeGeneration: Long = 0L
+        private set
+
     /** 写操作成功后失效相关页面缓存。 */
     internal fun invalidateAfterWrite(url: String) {
+        writeGeneration++
         cache?.invalidatePrefixes(PageCache.invalidatePrefixesFor(url))
     }
 

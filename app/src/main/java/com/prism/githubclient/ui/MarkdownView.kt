@@ -259,7 +259,29 @@ private fun MainActivity.mdImageView(
         return tv
     }
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-    holder.addView(textView("[图片加载中: ${block.alt.ifEmpty { "图" }}]", 13f, p.textDim))
+    // 高度预留（v0.25.0）：占位先撑固定高 + alt 说明行预留，
+    // 真图换入时页面不上下跳动
+    holder.addView(LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER
+        background = rounded(p.surfaceMuted, Palette.R_CARD)
+        minimumHeight = dp(com.prism.githubclient.core.NavState.IMAGE_PLACEHOLDER_DP)
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+        )
+        addView(textView(
+            "[图片加载中: ${block.alt.ifEmpty { "图" }}]", 13f, p.textDim,
+            gravity = Gravity.CENTER,
+        ))
+    })
+    if (block.alt.isNotBlank()) {
+        holder.addView(textView("", 12f, p.textFaint).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(18),
+            )
+        })
+    }
     loadMdBitmap(resolved) { bmp ->
         if (bmp == null) {
             holder.removeAllViews()

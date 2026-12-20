@@ -24,6 +24,7 @@ import com.prism.githubclient.api.Repo
 import com.prism.githubclient.auth.DeviceFlow
 import com.prism.githubclient.auth.PageCacheStore
 import com.prism.githubclient.core.AuthGuide
+import com.prism.githubclient.core.NavState
 import com.prism.githubclient.core.PageCache
 import com.prism.githubclient.auth.TokenRefresher
 import com.prism.githubclient.auth.TokenStore
@@ -128,7 +129,19 @@ class MainActivity : Activity() {
     private var tokenKind: String = "pat"
     internal lateinit var http: GithubHttp
     internal lateinit var api: GithubApi
-    private val navStack = mutableListOf<Pair<String, () -> View>>()
+    /** 导航条目（v0.25.0）：保留已建视图，返回/切页原样复用不重建。 */
+    internal class NavEntry(val title: String, val builder: () -> View) {
+        var view: View? = null
+        var scrollY: Int = 0
+        var contentH: Int = 0
+        var builtAtMs: Long = 0L
+        var writeGen: Long = -1L
+        var themeGen: Long = -1L
+    }
+
+    private val navStack = mutableListOf<NavEntry>()
+    private val tabEntries = mutableMapOf<Int, NavEntry>()
+    private var themeGeneration: Long = 0L
     private var tab = 0
     private var lastContent: View? = null
     private val polling = AtomicBoolean(false)
@@ -172,6 +185,7 @@ class MainActivity : Activity() {
     }
 
     companion object {
+        private const val STAMP_SLOT_TAG = "cache_stamp_slot"
         const val EXTRA_OPEN_DOWNLOADS = "open_downloads"
         const val EXTRA_OPEN_NOTIFICATIONS = "open_notifications"
         const val EXTRA_OPEN_REPO = "open_repo"
@@ -182,9 +196,7 @@ class MainActivity : Activity() {
     private fun handleRadarIntent(intent: Intent?) {
         if (token == null || intent == null) return
         if (intent.getBooleanExtra(EXTRA_OPEN_NOTIFICATIONS, false)) {
-            tab = 2
-            navStack.clear()
-            push(tabTitle(tab)) { tabView(tab) }
+            switchTab(2)
             return
         }
         val full = intent.getStringExtra(EXTRA_OPEN_REPO) ?: return
@@ -268,24 +280,91 @@ class MainActivity : Activity() {
         } else super.onBackPressed()
     }
 
+    /** 找视图层级里第一个 ScrollView（页面主滚动区）。 */
+    private fun findScroll(root: View?): ScrollView? {
+        if (root == null) return null
+        if (root is ScrollView) return root
+        if (root is android.view.ViewGroup) {
+            for (i in 0 until root.childCount) {
+                findScroll(root.getChildAt(i))?.let { return it }
+            }
+        }
+        return null
+    }
+
+    private fun captureScroll(entry: NavEntry) {
+        val scroll = findScroll(entry.view) ?: return
+        entry.scrollY = scroll.scrollY
+        entry.contentH = scroll.getChildAt(0)?.height ?: 0
+    }
+
+    private fun restoreScroll(entry: NavEntry) {
+        if (entry.scrollY <= 0) return
+        val scroll = findScroll(entry.view) ?: return
+        scroll.post {
+            val newH = scroll.getChildAt(0)?.height ?: 0
+            val y = NavState.restoreY(entry.scrollY, entry.contentH, newH, scroll.height)
+            if (y > 0) scroll.scrollTo(0, y)
+        }
+    }
+
+    /** 强制重建当前页（手动刷新/清缓存后），滚动位置保留。 */
+    internal fun refreshCurrentPage() {
+        val entry = navStack.lastOrNull() ?: return
+        captureScroll(entry)
+        entry.view = null
+        renderTop()
+    }
+
+    /** 切底栏页：保留各页视图与滚动，回来原样呈现。 */
+    internal fun switchTab(idx: Int) {
+        tab = idx
+        navStack.lastOrNull()?.let { captureScroll(it) }
+        navStack.clear()
+        val entry = tabEntries.getOrPut(idx) { NavEntry(tabTitle(idx)) { tabView(idx) } }
+        navStack.add(entry)
+        renderTop()
+    }
+
     // ---------- 壳与导航 ----------
     private fun showShell() {
         window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         navStack.clear()
-        push(tabTitle(tab)) { tabView(tab) }
+        tabEntries.clear() // 换账号/重登后旧页一律作废
+        switchTab(tab)
         prefetchTabs()
     }
 
     private fun tabTitle(t: Int) = when (t) { 0 -> "我的仓库"; 1 -> "搜索"; 2 -> "通知"; 3 -> "Gist"; else -> "我的" }
 
     internal fun push(title: String, builder: () -> View) {
-        navStack.add(title to builder)
+        navStack.lastOrNull()?.let { captureScroll(it) }
+        navStack.add(NavEntry(title, builder))
         renderTop()
     }
 
     internal fun renderTop() {
         window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        val (title, builder) = navStack.last()
+        val entry = navStack.last()
+        val title = entry.title
+        // 保留页复用判定：没写过、主题没变、不太旧 → 原视图直接挂回，
+        // 滚动/表单/已加载图片全保留，零重建零闪烁（v0.25.0）
+        captureScroll(entry)
+        val rebuild = NavState.shouldRebuild(
+            hasView = entry.view != null,
+            builtAtMs = entry.builtAtMs,
+            nowMs = System.currentTimeMillis(),
+            entryWriteGen = entry.writeGen,
+            currentWriteGen = api.writeGeneration,
+            entryThemeGen = entry.themeGen,
+            currentThemeGen = themeGeneration,
+        )
+        if (rebuild) {
+            entry.view = entry.builder()
+            entry.builtAtMs = System.currentTimeMillis()
+            entry.writeGen = api.writeGeneration
+            entry.themeGen = themeGeneration
+        }
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = bgGradient(p)
@@ -316,7 +395,8 @@ class MainActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
         column.addView(bar)
-        val content = builder()
+        val content = entry.view!!
+        (content.parent as? android.view.ViewGroup)?.removeView(content)
         lastContent = content
         column.addView(content, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
@@ -340,6 +420,7 @@ class MainActivity : Activity() {
             ))
         }
         setContentView(root)
+        restoreScroll(entry)
     }
 
     private var unreadCount = 0
@@ -396,11 +477,7 @@ class MainActivity : Activity() {
                 setOnClickListener {
                     if (tab != idx) {
                         animate().scaleX(0.94f).scaleY(0.94f).setDuration(90)
-                            .withEndAction {
-                                tab = idx
-                                navStack.clear()
-                                push(tabTitle(tab)) { tabView(tab) }
-                            }.start()
+                            .withEndAction { switchTab(idx) }.start()
                     }
                 }
             }
@@ -450,10 +527,8 @@ class MainActivity : Activity() {
         ThemeStore.save(this, s)
         p = palette()
         applySystemBars()
-        val y = (lastContent as? ScrollView)?.scrollY ?: 0
+        themeGeneration++ // 保留页逐页按新主题重建，滚动位置由条目保留
         renderTop()
-        val sc = lastContent as? ScrollView
-        sc?.post { sc.scrollTo(0, y) }
     }
 
     /** 系统栏颜色与图标深浅随主题（深色/纯黑时白图标，浅色时黑图标）。 */
@@ -483,7 +558,16 @@ class MainActivity : Activity() {
         container: LinearLayout,
         work: () -> View,
     ) {
-        container.addView(skeleton(p))
+        // 骨架延迟出现（v0.25.0）：缓存命中通常先于骨架出图，
+        // 不再先闪骨架再换内容；无缓存慢请求才显示骨架
+        val skeletonView = skeleton(p)
+        val showSkeleton = Runnable {
+            if (container.childCount == 0) container.addView(skeletonView)
+        }
+        container.postDelayed(showSkeleton, NavState.SKELETON_DELAY_MS)
+        fun cancelSkeleton() {
+            container.removeCallbacks(showSkeleton)
+        }
         Thread {
             var shownCache = false
             // 第一遍：后台只预热取数（work 混有建视图，产物丢弃；
@@ -506,7 +590,10 @@ class MainActivity : Activity() {
             } finally {
                 api.fetchMode = GithubApi.FetchMode.NORMAL
             }
-            if (cacheHit) shownCache = buildOnMain(container, work, stamp)
+            if (cacheHit) {
+                shownCache = buildOnMain(container, work, stamp, keepStampSlot = true)
+                if (shownCache) runOnUiThread { cancelSkeleton() }
+            }
             // 第二遍：真实请求预热覆盖缓存，再回主线程建视图
             var primeView: View? = null
             var primeError: Exception? = null
@@ -520,80 +607,171 @@ class MainActivity : Activity() {
                 api.fetchMode = GithubApi.FetchMode.NORMAL
             }
             val changed = api.dataChanged()
-            if (shownCache && primeError is ApiException &&
+            val authExpired = primeError is ApiException &&
                 AuthGuide.isAuthExpired(primeError.status)
-            ) {
-                // 有缓存但登录已失效：保留缓存视图，顶部加失效引导（重登/切换），
-                // 不许静默装没事、也不许只留红字无入口（v0.20.2）
-                runOnUiThread {
-                    if (container.childCount > 1) container.removeViewAt(0) // 摘缓存时间戳
-                    container.addView(authExpiredCard(TokenRefresher.failureText()), 0)
+            when (NavState.decideRefresh(
+                shownCache = shownCache,
+                changed = changed,
+                hasError = primeError != null,
+                authExpired = authExpired,
+            )) {
+                NavState.RefreshAction.SHOW_AUTH_CARD -> {
+                    // 登录失效：保留缓存视图顶部加引导（重登/切换），
+                    // 不许静默装没事、也不许只留红字无入口（v0.20.2）
+                    runOnUiThread {
+                        cancelSkeleton()
+                        swapViews(container) {
+                            removeStampSlot(container)
+                            if (!shownCache) container.removeAllViews()
+                            container.addView(
+                                authExpiredCard(TokenRefresher.failureText()), 0,
+                            )
+                        }
+                    }
+                    return@Thread
                 }
+                NavState.RefreshAction.KEEP_CLEAR_STAMP -> {
+                    // 数据无变化：不重绘，只清时间戳小字（槽高保留防跳动）
+                    runOnUiThread { cancelSkeleton(); clearStampSlot(container) }
+                    return@Thread
+                }
+                NavState.RefreshAction.KEEP_SILENT -> {
+                    // 已显示缓存且网络失败：静默保留，清时间戳小字
+                    runOnUiThread { cancelSkeleton(); clearStampSlot(container) }
+                    return@Thread
+                }
+                NavState.RefreshAction.SHOW_ERROR -> {
+                    val e = primeError
+                    runOnUiThread {
+                        cancelSkeleton()
+                        swapViews(container) {
+                            container.removeAllViews()
+                            if (com.prism.githubclient.core.Scopes.isScopeError(e?.message)) {
+                                container.addView(authExpiredCard(
+                                    com.prism.githubclient.core.Scopes
+                                        .friendlyScopeError(e?.message)
+                                ))
+                            } else {
+                                val msg = when {
+                                    e is ApiException && e.rateLimited ->
+                                        "触发 GitHub 限流，请稍后再试"
+                                    else -> e?.message ?: "请求失败"
+                                }
+                                container.addView(card(p).apply {
+                                    background = rounded(p.dangerSoft, Palette.R_CARD)
+                                    addView(textView(msg, 15f, p.danger))
+                                })
+                            }
+                        }
+                    }
+                    return@Thread
+                }
+                NavState.RefreshAction.REDRAW_PRESERVE_SCROLL -> Unit
+            }
+            // 主线程回放建视图（取数命中刚预热的缓存，不联网）；
+            // 有缓存遍时保留时间戳槽高，换内容保滚动位置
+            val shown = buildOnMain(
+                container, work, null, keepStampSlot = shownCache,
+            )
+            if (shown) {
+                runOnUiThread { cancelSkeleton() }
                 return@Thread
             }
-            if (shownCache && !changed) {
-                // 数据未变：只摘掉缓存时间戳小字，不重绘
-                runOnUiThread { if (container.childCount > 1) container.removeViewAt(0) }
-                return@Thread
-            }
-            // 主线程回放建视图（取数命中刚预热的缓存，不联网）
-            val shown = buildOnMain(container, work, null)
-            if (shown) return@Thread
-            // 回放失败（如页面含未缓存的原始请求）：退回预热产物或报错
+            // 回放失败（如页面含未缓存的原始请求）：退回预热产物
             val pv = primeView
             if (pv != null) {
                 runOnUiThread {
-                    container.removeAllViews()
-                    container.addView(pv)
-                }
-            } else if (!shownCache) {
-                val e = primeError
-                runOnUiThread {
-                    container.removeAllViews()
-                    if (e is ApiException && AuthGuide.isAuthExpired(e.status)) {
-                        // 失效态必须有路可走：重新登录主按钮 + 切换账号（v0.20.2）
-                        container.addView(authExpiredCard(TokenRefresher.failureText()))
-                    } else {
-                        if (com.prism.githubclient.core.Scopes.isScopeError(e?.message)) {
-                            container.addView(authExpiredCard(
-                                com.prism.githubclient.core.Scopes.friendlyScopeError(e?.message)
-                            ))
-                        } else {
-                            val msg = when {
-                                e is ApiException && e.rateLimited -> "触发 GitHub 限流，请稍后再试"
-                                else -> e?.message ?: "请求失败"
-                            }
-                            container.addView(card(p).apply {
-                                background = rounded(p.dangerSoft, Palette.R_CARD)
-                                addView(textView(msg, 15f, p.danger))
-                            })
-                        }
+                    cancelSkeleton()
+                    swapViews(container) {
+                        container.removeAllViews()
+                        container.addView(pv)
                     }
                 }
+            } else {
+                runOnUiThread { cancelSkeleton(); clearStampSlot(container) }
             }
-            // 已显示缓存时网络失败：保留缓存视图，不报错打扰
         }.start()
+    }
+
+    private fun stampSlot(container: LinearLayout): TextView? {
+        for (i in 0 until container.childCount) {
+            val child = container.getChildAt(i)
+            if (child.tag == STAMP_SLOT_TAG) return child as? TextView
+        }
+        return null
+    }
+
+    private fun clearStampSlot(container: LinearLayout) {
+        stampSlot(container)?.text = ""
+    }
+
+    private fun removeStampSlot(container: LinearLayout) {
+        stampSlot(container)?.let { container.removeView(it) }
+    }
+
+    /**
+     * 容器换内容保滚动（v0.25.0）：换前记祖先 ScrollView 位置与内容高，
+     * 容器先撑住旧高度防塌陷，换后按 NavState.restoreY 恢复位置。
+     */
+    private fun swapViews(container: LinearLayout, block: () -> Unit) {
+        var scroll: ScrollView? = null
+        var parent = container.parent
+        while (parent != null) {
+            if (parent is ScrollView) { scroll = parent; break }
+            parent = parent.parent
+        }
+        val savedY = scroll?.scrollY ?: 0
+        val savedH = scroll?.getChildAt(0)?.height ?: 0
+        val oldContainerH = container.height
+        if (oldContainerH > 0) container.minimumHeight = oldContainerH
+        block()
+        container.post {
+            container.minimumHeight = 0
+            if (scroll != null && savedY > 0) {
+                val newH = scroll.getChildAt(0)?.height ?: 0
+                val y = NavState.restoreY(savedY, savedH, newH, scroll.height)
+                if (y > 0) scroll.scrollTo(0, y)
+                // minHeight 清除后再布局一次，位置再对齐一遍防回弹
+                scroll.post { if (y > 0) scroll.scrollTo(0, y) }
+            }
+        }
     }
 
     /**
      * 主线程回放建视图：CACHE_ONLY 模式下重跑 work()，
      * 取数全部命中缓存、视图与动画都在主线程构建。成功返回 true。
+     * 时间戳槽定高（STAMP_SLOT_DP），清字/换内容都不改变占高。
      */
-    private fun buildOnMain(container: LinearLayout, work: () -> View, stamp: Long?): Boolean {
+    private fun buildOnMain(
+        container: LinearLayout,
+        work: () -> View,
+        stamp: Long?,
+        keepStampSlot: Boolean,
+    ): Boolean {
         val latch = java.util.concurrent.CountDownLatch(1)
         val ok = AtomicBoolean(false)
         runOnUiThread {
             try {
                 api.fetchMode = GithubApi.FetchMode.CACHE_ONLY
                 val v = work()
-                container.removeAllViews()
-                if (stamp != null) {
-                    container.addView(textView(
-                        PageCache.ageLabel(stamp, System.currentTimeMillis()),
-                        11.5f, p.textFaint,
-                    ))
+                swapViews(container) {
+                    container.removeAllViews()
+                    if (stamp != null || keepStampSlot) {
+                        container.addView(textView(
+                            stamp?.let {
+                                PageCache.ageLabel(it, System.currentTimeMillis())
+                            } ?: "",
+                            11.5f, p.textFaint,
+                        ).apply {
+                            tag = STAMP_SLOT_TAG
+                            layoutParams = LinearLayout.LayoutParams(
+                                LinearLayout.LayoutParams.MATCH_PARENT,
+                                dp(NavState.STAMP_SLOT_DP),
+                            )
+                        })
+                    }
+                    container.addView(v)
                 }
-                container.addView(v)
                 ok.set(true)
             } catch (_: Exception) {
                 // 回放失败由调用方兜底
@@ -995,9 +1173,7 @@ class MainActivity : Activity() {
             metrics.addView(metric("${page.items.size}", "本页仓库 · 健康看板") {
                 push("健康看板") { healthBoardView() }
             })
-            metrics.addView(metric("$unread", "未读通知") {
-                tab = 2; navStack.clear(); push(tabTitle(tab)) { tabView(tab) }
-            })
+            metrics.addView(metric("$unread", "未读通知") { switchTab(2) })
             metrics.addView(metric("${page.items.count { it.private }}", "私有仓库", last = true))
             inner.addView(metrics)
             // 快捷入口宫格
@@ -1034,9 +1210,7 @@ class MainActivity : Activity() {
                     setOnClickListener { action() }
                 }
             quick.addView(quickItem(R.drawable.ic_book, "新建仓库") { push("新建仓库") { createRepoView() } })
-            quick.addView(quickItem(R.drawable.ic_search, "搜索") {
-                tab = 1; navStack.clear(); push(tabTitle(tab)) { tabView(tab) }
-            })
+            quick.addView(quickItem(R.drawable.ic_search, "搜索") { switchTab(1) })
             quick.addView(quickItem(R.drawable.ic_key, "软件签名") { push("软件签名") { signingHomeView() } })
             quick.addView(quickItem(R.drawable.ic_download, "下载管理") {
                 push("下载管理") { downloadsView() }
@@ -1143,7 +1317,7 @@ class MainActivity : Activity() {
                     confirm("清除缓存", "删除本机全部页面缓存？下次打开将重新加载。", "清除") {
                         Thread {
                             api.cache?.clear()
-                            runOnUiThread { renderTop() }
+                            runOnUiThread { refreshCurrentPage() }
                         }.start()
                     }
                 })
