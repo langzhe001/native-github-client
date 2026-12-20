@@ -70,7 +70,7 @@ internal fun MainActivity.issueCommentCard(
         "@${comment.author} · ${relativeTime(comment.createdAt)}",
         14f, p.text, bold = true,
     ))
-    if (!comment.body.isNullOrBlank()) addView(markdownView(comment.body))
+    if (!comment.body.isNullOrBlank()) addView(markdownView(comment.body, repo.mdCtx()))
     addView(spacer(6))
     addView(ghostButton("反应") {
         push("评论反应") {
@@ -112,7 +112,7 @@ internal fun MainActivity.pullReviewCommentCard(
         } ?: ""),
         13f, p.textDim, mono = true,
     ))
-    if (!comment.body.isNullOrBlank()) addView(markdownView(comment.body))
+    if (!comment.body.isNullOrBlank()) addView(markdownView(comment.body, repo.mdCtx()))
     addView(spacer(6))
     addView(ghostButton("回复") {
         push("回复行内评论") {
@@ -398,7 +398,7 @@ fun MainActivity.issueTimelineView(repo: Repo, number: Long): View {
                     if (meta.isNotBlank()) addView(textView(meta, 13f, p.textDim, mono = true))
                     if (item.event == "commented" && !item.body.isNullOrBlank()) {
                         addView(spacer(4))
-                        addView(markdownView(item.body))
+                        addView(markdownView(item.body, repo.mdCtx()))
                     }
                 })
             }

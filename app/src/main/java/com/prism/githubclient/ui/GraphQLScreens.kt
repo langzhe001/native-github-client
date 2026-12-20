@@ -190,7 +190,7 @@ fun MainActivity.discussionDetailView(
             ))
             if (!d.body.isNullOrBlank()) {
                 inner.addView(spacer(8))
-                inner.addView(markdownView(d.body))
+                inner.addView(markdownView(d.body, repo.mdCtx()))
             }
             val status = textView("", 14f, p.textDim)
             inner.addView(spacer(8))
@@ -214,7 +214,7 @@ fun MainActivity.discussionDetailView(
                             "  ·  赞 ${c.upvotes}",
                         14f, p.text, bold = true,
                     ))
-                    if (!c.body.isNullOrBlank()) addView(markdownView(c.body))
+                    if (!c.body.isNullOrBlank()) addView(markdownView(c.body, repo.mdCtx()))
                     addView(ghostButton(if (c.isAnswer) "取消采纳" else "采纳为答案") {
                         runBg(status, "处理中…", {
                             api.setDiscussionAnswer(c.id, !c.isAnswer); "已更新"

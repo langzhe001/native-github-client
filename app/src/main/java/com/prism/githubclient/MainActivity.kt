@@ -49,6 +49,8 @@ import com.prism.githubclient.ui.textView
 import com.prism.githubclient.ui.uploadView
 import com.prism.githubclient.ui.accountsView
 import com.prism.githubclient.ui.enhancedFileView
+import com.prism.githubclient.ui.markdownView
+import com.prism.githubclient.ui.mdCtx
 import com.prism.githubclient.ui.newFileView
 import com.prism.githubclient.ui.fileActionsView
 import com.prism.githubclient.ui.repoSettingsView
@@ -1409,7 +1411,7 @@ class MainActivity : Activity() {
             if (readme != null) {
                 inner.addView(textView("README", 16f, p.text, bold = true))
                 inner.addView(spacer(6))
-                inner.addView(markdownView(readme))
+                inner.addView(markdownView(readme, repo.mdCtx()))
             }
             inner
         }
@@ -1464,93 +1466,6 @@ class MainActivity : Activity() {
 
     internal fun fileView(repo: Repo, path: String): View = enhancedFileView(repo, path)
 
-    internal fun markdownView(md: String): View {
-        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        for (block in Markdown.parse(md)) {
-            when (block) {
-                is Markdown.Block.Heading -> col.addView(
-                    textView(block.text, when (block.level) { 1 -> 24f; 2 -> 20f; else -> 17f }, p.text, bold = true)
-                )
-                is Markdown.Block.Para -> col.addView(textView(block.text, 15f, p.text))
-                is Markdown.Block.Code -> col.addView(card(p).apply {
-                    addView(textView(block.text, 13f, p.text, mono = true))
-                })
-                is Markdown.Block.Quote -> col.addView(textView("│ ${block.text}", 15f, p.textDim))
-                is Markdown.Block.ListItem -> col.addView(
-                    textView(
-                        "${"  ".repeat(block.depth)}${when (block.checked) {
-                            true -> "☑"; false -> "☐"; null -> if (block.ordered) "·" else "•"
-                        }} ${block.text}",
-                        15f, if (block.checked == true) p.textDim else p.text,
-                    )
-                )
-                is Markdown.Block.Table -> col.addView(markdownTableView(block))
-                is Markdown.Block.Image -> col.addView(markdownImageView(block))
-                Markdown.Block.Rule -> col.addView(spacer(8))
-            }
-            col.addView(spacer(6))
-        }
-        return col
-    }
-
-    /** Markdown 表格：横向滚动，表头加粗底纹，列对齐按分隔行。 */
-    internal fun markdownTableView(table: Markdown.Block.Table): View {
-        val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        fun rowView(cells: List<String>, header: Boolean): View {
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                if (header) background = rounded(p.surfaceMuted, 0)
-            }
-            cells.forEachIndexed { idx, cell ->
-                row.addView(textView(cell, 14f, p.text, bold = header).apply {
-                    val align = table.aligns.getOrElse(idx) { "left" }
-                    gravity = when (align) {
-                        "center" -> Gravity.CENTER
-                        "right" -> Gravity.END
-                        else -> Gravity.START
-                    }
-                    setPadding(dp(10), dp(7), dp(10), dp(7))
-                    minWidth = dp(90)
-                    maxWidth = dp(260)
-                })
-            }
-            return row
-        }
-        grid.addView(rowView(table.headers, true))
-        for (r in table.rows) grid.addView(rowView(r, false))
-        return HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            addView(grid)
-        }
-    }
-
-    /** Markdown 图片：白名单域异步加载真图，外链只给拦截提示不直连。 */
-    internal fun markdownImageView(block: Markdown.Block.Image): View {
-        if (!block.allowed) {
-            return textView("[外链图片已拦截: ${block.alt.ifEmpty { block.url }}]", 13f, p.textDim)
-        }
-        val img = ImageView(this).apply {
-            adjustViewBounds = true
-            maxHeight = dp(360)
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-            )
-            contentDescription = block.alt
-        }
-        val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        holder.addView(textView("[图片加载中: ${block.alt.ifEmpty { "图" }}]", 13f, p.textDim))
-        Thread {
-            try {
-                val resp = http.request("GET", block.url)
-                val bmp = android.graphics.BitmapFactory.decodeByteArray(resp.body, 0, resp.body.size)
-                if (bmp != null) runOnUiThread {
-                    holder.removeAllViews(); img.setImageBitmap(bmp); holder.addView(img)
-                }
-            } catch (_: Exception) { /* 加载失败保留占位 */ }
-        }.start()
-        return holder
-    }
-
     // ---------- Issue/PR ----------
     internal fun issueListView(repo: Repo): View {
         val (scroll, col) = scrollColumn(p)
@@ -1580,7 +1495,7 @@ class MainActivity : Activity() {
         col.addView(textView(issue.title, 20f, p.text, bold = true))
         col.addView(textView("@${issue.author} · ${issue.state}", 14f, p.textDim))
         col.addView(spacer(8))
-        if (!issue.body.isNullOrBlank()) col.addView(markdownView(issue.body))
+        if (!issue.body.isNullOrBlank()) col.addView(markdownView(issue.body, repo.mdCtx()))
         val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         col.addView(holder)
         fun loadComments() {
@@ -1592,7 +1507,7 @@ class MainActivity : Activity() {
                 for (c in comments) {
                     inner.addView(card(p).apply {
                         addView(textView("@${c.author} · ${relativeTime(c.createdAt)}", 14f, p.text, bold = true))
-                        if (!c.body.isNullOrBlank()) addView(markdownView(c.body))
+                        if (!c.body.isNullOrBlank()) addView(markdownView(c.body, repo.mdCtx()))
                     })
                 }
                 inner
@@ -1676,7 +1591,7 @@ class MainActivity : Activity() {
                     for (asset in rel.assets) {
                         addView(textView("附件 ${asset.name}（${asset.size / 1024}KB，下载 ${asset.downloadCount}）", 13f, p.textDim))
                     }
-                    if (!rel.body.isNullOrBlank()) addView(markdownView(rel.body))
+                    if (!rel.body.isNullOrBlank()) addView(markdownView(rel.body, repo.mdCtx()))
                 })
             }
             inner

@@ -642,7 +642,7 @@ fun MainActivity.envVariableDetailView(repo: Repo): View {
             inner.addView(card(p).apply {
                 addView(textView("生成说明", 15f, p.text, bold = true))
                 addView(spacer(6))
-                addView(markdownView(body.ifBlank { "（空）" }))
+                addView(markdownView(body.ifBlank { "（空）" }, repo.mdCtx()))
             })
             inner
         }

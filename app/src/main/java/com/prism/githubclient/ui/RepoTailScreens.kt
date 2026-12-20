@@ -532,7 +532,7 @@ private fun MainActivity.securityAdvisoryDetailView(repo: Repo, ghsaId: String):
         val desc = a.str("description")?.takeIf { it.isNotBlank() }
         if (desc != null) {
             inner.addView(sectionTitle(p, "描述"))
-            inner.addView(markdownView(desc))
+            inner.addView(markdownView(desc, repo.mdCtx()))
         }
         val vulns = a.arr("vulnerabilities").mapNotNull { it as? Json.Obj }
         if (vulns.isNotEmpty()) {

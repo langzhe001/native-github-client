@@ -317,7 +317,7 @@ fun MainActivity.releaseDetailView(repo: Repo, release: Release): View {
         headerHolder.addView(textView(marks, 13f, p.textDim))
         headerHolder.addView(spacer(8))
         if (!current.body.isNullOrBlank()) {
-            headerHolder.addView(markdownView(current.body!!))
+            headerHolder.addView(markdownView(current.body!!, repo.mdCtx()))
         } else {
             headerHolder.addView(textView("（无发布说明）", 14f, p.textDim))
         }

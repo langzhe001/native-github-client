@@ -284,7 +284,7 @@ fun MainActivity.branchFileView(repo: Repo, branch: String, path: String): View 
     col.addView(holder)
     async(holder) {
         val text = api.fileText(repo.owner, repo.name, path, branch)
-        if (path.endsWith(".md", true)) markdownView(text)
+        if (path.endsWith(".md", true)) markdownView(text, repo.mdCtx(ref = branch, baseDir = mdBaseDir(path)))
         else card(p).apply { addView(textView(text, 13f, p.text, mono = true)) }
     }
     return scroll
@@ -369,7 +369,7 @@ fun MainActivity.commitDetailView(repo: Repo, sha: String): View {
             for (cm in comments) {
                 inner.addView(card(p).apply {
                     addView(textView("@${cm.author} · ${fmtBrowseDate(cm.createdAt)}", 14f, p.text, bold = true))
-                    if (!cm.body.isNullOrBlank()) addView(markdownView(cm.body))
+                    if (!cm.body.isNullOrBlank()) addView(markdownView(cm.body, repo.mdCtx()))
                     addView(spacer(6))
                     addView(ghostButton("编辑评论") {
                         val edit = input(p, "评论内容", cm.body ?: "", minLines = 3)

@@ -134,7 +134,7 @@ fun MainActivity.enhancedFileView(repo: Repo, path: String): View {
         if (path.endsWith(".md", true) || path.endsWith(".markdown", true)) {
             val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             inner.addView(outlineButton(raw, "markdown", scroll))
-            inner.addView(markdownView(raw))
+            inner.addView(markdownView(raw, repo.mdCtx(baseDir = mdBaseDir(path))))
             inner
         } else {
             codeReaderView(raw, path, scroll)

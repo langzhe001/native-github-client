@@ -191,7 +191,7 @@ fun MainActivity.issueDetailPlusView(repo: Repo, issue: Issue): View {
                 14f, p.textDim,
             ))
             inner.addView(spacer(8))
-            if (!fresh.body.isNullOrBlank()) inner.addView(markdownView(fresh.body))
+            if (!fresh.body.isNullOrBlank()) inner.addView(markdownView(fresh.body, repo.mdCtx()))
 
             inner.addView(issueHierarchyCard(repo, fresh.number))
 
@@ -616,7 +616,7 @@ fun MainActivity.pullDetailView(repo: Repo, pr: PullRequest): View {
                     14f, if (fresh.mergeable == false) p.danger else p.textDim,
                 ))
             })
-            if (!fresh.body.isNullOrBlank()) inner.addView(markdownView(fresh.body))
+            if (!fresh.body.isNullOrBlank()) inner.addView(markdownView(fresh.body, repo.mdCtx()))
 
             inner.addView(sectionTitle(p, "文件变更 ${files.size}"))
             if (files.isEmpty()) inner.addView(textView("暂无文件变更", 15f, p.textDim))
@@ -673,7 +673,7 @@ fun MainActivity.pullDetailView(repo: Repo, pr: PullRequest): View {
                             else -> p.text
                         }, bold = true,
                     ))
-                    if (!review.body.isNullOrBlank()) addView(markdownView(review.body))
+                    if (!review.body.isNullOrBlank()) addView(markdownView(review.body, repo.mdCtx()))
                     if (review.state == "APPROVED" || review.state == "CHANGES_REQUESTED") {
                         addView(spacer(6))
                         addView(dangerButton(p, "驳回此评审") {
