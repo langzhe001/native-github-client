@@ -2893,6 +2893,23 @@ fun main() {
         check("scope normal err not scope", !com.prism.githubclient.core.Scopes.isScopeError("Not Found"))
     }
 
+    // Markdown 表格与任务列表（v0.22.0）
+    run {
+        val md = "# 标题\n\n| 功能 | 当前支持 |\n| --- | :---: |\n| 代理入站 | VLESS |\n| 出站 | 直连 |\n\n- [x] 已完成\n- [ ] 待办\n  - 子项\n\n普通 | 不是表格\n"
+        val blocks = com.prism.githubclient.core.Markdown.parse(md)
+        val table = blocks.filterIsInstance<com.prism.githubclient.core.Markdown.Block.Table>().singleOrNull()
+        check("md table parsed", table != null && table.headers == listOf("功能", "当前支持"))
+        check("md table rows", table?.rows?.size == 2 && table.rows[0] == listOf("代理入站", "VLESS"))
+        check("md table align", table?.aligns == listOf("left", "center"))
+        val items = blocks.filterIsInstance<com.prism.githubclient.core.Markdown.Block.ListItem>()
+        check("md task checked", items.any { it.checked == true && it.text == "已完成" })
+        check("md task unchecked", items.any { it.checked == false })
+        check("md nested depth", items.any { it.depth == 1 && it.text == "子项" })
+        check("md pipe para not table", blocks.filterIsInstance<com.prism.githubclient.core.Markdown.Block.Table>().size == 1)
+        check("md split escaped pipe", com.prism.githubclient.core.Markdown.splitRow("| a \\| b | c |") == listOf("a | b", "c"))
+        check("md split code pipe", com.prism.githubclient.core.Markdown.splitRow("| `a|b` | c |") == listOf("`a|b`", "c"))
+    }
+
     println("RESULT passed=$passed failed=$failed")
     if (failed > 0) kotlin.system.exitProcess(1)
 }

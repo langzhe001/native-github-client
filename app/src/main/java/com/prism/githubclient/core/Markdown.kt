@@ -10,7 +10,8 @@ object Markdown {
         data class Para(val text: String) : Block()
         data class Code(val text: String) : Block()
         data class Quote(val text: String) : Block()
-        data class ListItem(val text: String, val ordered: Boolean) : Block()
+        data class ListItem(val text: String, val ordered: Boolean, val checked: Boolean? = null, val depth: Int = 0) : Block()
+        data class Table(val headers: List<String>, val rows: List<List<String>>, val aligns: List<String>) : Block()
         data class Image(val alt: String, val url: String, val allowed: Boolean) : Block()
         object Rule : Block()
     }
@@ -40,6 +41,27 @@ object Markdown {
                     }
                     blocks.add(Block.Code(code.toString().trimEnd('\n')))
                 }
+                isTableStart(lines, i) -> {
+                    flushPara()
+                    val headers = splitRow(trimmed).map { inline(it) }
+                    val aligns = splitRow(lines[i + 1].trim()).map {
+                        val c = it.trim()
+                        when {
+                            c.startsWith(":") && c.endsWith(":") -> "center"
+                            c.endsWith(":") -> "right"
+                            else -> "left"
+                        }
+                    }
+                    i += 2
+                    val rows = mutableListOf<List<String>>()
+                    while (i < lines.size && lines[i].contains('|') && lines[i].isNotBlank()) {
+                        val cells = splitRow(lines[i].trim()).map { inline(it) }
+                        rows.add(List(headers.size) { idx -> cells.getOrElse(idx) { "" } })
+                        i++
+                    }
+                    i-- // 外层 i++ 抵消
+                    blocks.add(Block.Table(headers, rows, aligns))
+                }
                 trimmed.matches(Regex("""#{1,6}\s+.*""")) -> {
                     flushPara()
                     val level = trimmed.takeWhile { it == '#' }.length
@@ -48,11 +70,21 @@ object Markdown {
                 trimmed == "---" || trimmed == "***" || trimmed == "___" -> { flushPara(); blocks.add(Block.Rule) }
                 trimmed.startsWith(">") -> { flushPara(); blocks.add(Block.Quote(inline(trimmed.drop(1).trim()))) }
                 trimmed.matches(Regex("""^[-*+]\s+.*""")) -> {
-                    flushPara(); blocks.add(Block.ListItem(inline(trimmed.drop(2).trim()), false))
+                    flushPara()
+                    val depth = (line.length - line.trimStart().length) / 2
+                    var body = trimmed.drop(2).trim()
+                    var checked: Boolean? = null
+                    val task = Regex("""^\[([ xX])]\s+(.*)""").find(body)
+                    if (task != null) {
+                        checked = task.groupValues[1].lowercase() == "x"
+                        body = task.groupValues[2]
+                    }
+                    blocks.add(Block.ListItem(inline(body), false, checked, depth))
                 }
                 trimmed.matches(Regex("""^\d+[.)]\s+.*""")) -> {
                     flushPara()
-                    blocks.add(Block.ListItem(inline(trimmed.replace(Regex("""^\d+[.)]\s+"""), "")), true))
+                    val depth = (line.length - line.trimStart().length) / 2
+                    blocks.add(Block.ListItem(inline(trimmed.replace(Regex("""^\d+[.)]\s+"""), "")), true, null, depth))
                 }
                 trimmed.isEmpty() -> flushPara()
                 else -> {
@@ -74,6 +106,37 @@ object Markdown {
         return blocks
     }
 
+    /** 表格起始：本行含 | 且下一行是分隔行（--- / :---: 等）。 */
+    fun isTableStart(lines: List<String>, i: Int): Boolean {
+        if (i + 1 >= lines.size || !lines[i].contains('|')) return false
+        val sep = lines[i + 1].trim()
+        if (!sep.contains('-')) return false
+        val cells = splitRow(sep)
+        return cells.isNotEmpty() && cells.all { it.trim().matches(Regex(""":?-{1,}:?""")) }
+    }
+
+    /** 切表格行：处理首尾 | 与转义 \|，代码段内的 | 不切。 */
+    fun splitRow(row: String): List<String> {
+        var r = row.trim()
+        if (r.startsWith("|")) r = r.drop(1)
+        if (r.endsWith("|") && !r.endsWith("\\|")) r = r.dropLast(1)
+        val cells = mutableListOf<String>()
+        val cur = StringBuilder()
+        var inCode = false
+        var j = 0
+        while (j < r.length) {
+            val c = r[j]
+            when {
+                c == '\\' && j + 1 < r.length && r[j + 1] == '|' -> { cur.append('|'); j += 2 }
+                c == '`' -> { inCode = !inCode; cur.append(c); j++ }
+                c == '|' && !inCode -> { cells.add(cur.toString().trim()); cur.clear(); j++ }
+                else -> { cur.append(c); j++ }
+            }
+        }
+        cells.add(cur.toString().trim())
+        return cells
+    }
+
     /** 图片只放行白名单官方域（camo 代理图、user-images 等）；外链图不直连。 */
     fun imageAllowed(url: String): Boolean =
         Whitelist.check(url).verdict == Whitelist.Verdict.OFFICIAL
@@ -90,6 +153,8 @@ object Markdown {
         s = s.replace(Regex("""\*\*([^*]+)\*\*"""), "$1")
             .replace(Regex("""__([^_]+)__"""), "$1")
             .replace(Regex("""`([^`]+)`"""), "$1")
+            .replace(Regex("""~~([^~]+)~~"""), "$1")
+            .replace(Regex("""\*([^*]+)\*"""), "$1")
         return s
     }
 }

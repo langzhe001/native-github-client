@@ -11,6 +11,7 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.EditText
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -1350,17 +1351,78 @@ class MainActivity : Activity() {
                 })
                 is Markdown.Block.Quote -> col.addView(textView("│ ${block.text}", 15f, p.textDim))
                 is Markdown.Block.ListItem -> col.addView(
-                    textView("${if (block.ordered) "·" else "•"} ${block.text}", 15f, p.text)
+                    textView(
+                        "${"  ".repeat(block.depth)}${when (block.checked) {
+                            true -> "☑"; false -> "☐"; null -> if (block.ordered) "·" else "•"
+                        }} ${block.text}",
+                        15f, if (block.checked == true) p.textDim else p.text,
+                    )
                 )
-                is Markdown.Block.Image -> col.addView(textView(
-                    if (block.allowed) "[图片: ${block.alt}]" else "[外链图片已拦截: ${block.alt.ifEmpty { block.url }}]",
-                    13f, p.textDim,
-                ))
+                is Markdown.Block.Table -> col.addView(markdownTableView(block))
+                is Markdown.Block.Image -> col.addView(markdownImageView(block))
                 Markdown.Block.Rule -> col.addView(spacer(8))
             }
             col.addView(spacer(6))
         }
         return col
+    }
+
+    /** Markdown 表格：横向滚动，表头加粗底纹，列对齐按分隔行。 */
+    internal fun markdownTableView(table: Markdown.Block.Table): View {
+        val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        fun rowView(cells: List<String>, header: Boolean): View {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                if (header) background = rounded(p.surfaceMuted, 0)
+            }
+            cells.forEachIndexed { idx, cell ->
+                row.addView(textView(cell, 14f, p.text, bold = header).apply {
+                    val align = table.aligns.getOrElse(idx) { "left" }
+                    gravity = when (align) {
+                        "center" -> Gravity.CENTER
+                        "right" -> Gravity.END
+                        else -> Gravity.START
+                    }
+                    setPadding(dp(10), dp(7), dp(10), dp(7))
+                    minWidth = dp(90)
+                    maxWidth = dp(260)
+                })
+            }
+            return row
+        }
+        grid.addView(rowView(table.headers, true))
+        for (r in table.rows) grid.addView(rowView(r, false))
+        return HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(grid)
+        }
+    }
+
+    /** Markdown 图片：白名单域异步加载真图，外链只给拦截提示不直连。 */
+    internal fun markdownImageView(block: Markdown.Block.Image): View {
+        if (!block.allowed) {
+            return textView("[外链图片已拦截: ${block.alt.ifEmpty { block.url }}]", 13f, p.textDim)
+        }
+        val img = ImageView(this).apply {
+            adjustViewBounds = true
+            maxHeight = dp(360)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            contentDescription = block.alt
+        }
+        val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        holder.addView(textView("[图片加载中: ${block.alt.ifEmpty { "图" }}]", 13f, p.textDim))
+        Thread {
+            try {
+                val resp = http.request("GET", block.url)
+                val bmp = android.graphics.BitmapFactory.decodeByteArray(resp.body, 0, resp.body.size)
+                if (bmp != null) runOnUiThread {
+                    holder.removeAllViews(); img.setImageBitmap(bmp); holder.addView(img)
+                }
+            } catch (_: Exception) { /* 加载失败保留占位 */ }
+        }.start()
+        return holder
     }
 
     // ---------- Issue/PR ----------
