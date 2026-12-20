@@ -2,6 +2,7 @@ package com.prism.githubclient.auth
 
 import com.prism.githubclient.core.Json
 import com.prism.githubclient.core.RefreshLogic
+import com.prism.githubclient.core.Scopes
 import com.prism.githubclient.core.TokenGrant
 import com.prism.githubclient.core.Whitelist
 import com.prism.githubclient.net.GithubHttp
@@ -9,15 +10,10 @@ import java.net.URLEncoder
 
 /**
  * 设备码登录（L1）：自有 OAuth App client_id（大王亲手建后填入 BuildConfig）。
- * scope 三档：只读 / 标准 repo+workflow / 危险档不申请（delete_repo、admin:org 不进默认）。
+ * scope 全量申请（v0.22.0 大王裁决：权限给够，不分档削减），清单见 Scopes。
  * device_code 只存内存；verification_uri host 精确 github.com 才打开。
  */
 object DeviceFlow {
-    enum class ScopeTier(val label: String, val scope: String, val desc: String) {
-        READONLY("只读档", "read:user public_repo", "只能看公开内容与自己的仓库列表"),
-        STANDARD("标准档（推荐）", "repo workflow read:user", "读写仓库、文件、设置、Secrets、Actions；不含删仓与组织管理"),
-    }
-
     data class DeviceCode(
         val deviceCode: String, val userCode: String,
         val verificationUri: String, val expiresInSec: Long, val intervalSec: Long,
@@ -35,10 +31,10 @@ object DeviceFlow {
             "${URLEncoder.encode(it.key, "UTF-8")}=${URLEncoder.encode(it.value, "UTF-8")}"
         }.toByteArray(Charsets.UTF_8)
 
-    fun requestCode(http: GithubHttp, clientId: String, tier: ScopeTier): DeviceCode {
+    fun requestCode(http: GithubHttp, clientId: String): DeviceCode {
         val resp = http.request(
             "POST", "https://github.com/login/device/code",
-            body = form(mapOf("client_id" to clientId, "scope" to tier.scope)),
+            body = form(mapOf("client_id" to clientId, "scope" to Scopes.FULL_STRING)),
             contentType = "application/x-www-form-urlencoded",
             accept = "application/json",
         )

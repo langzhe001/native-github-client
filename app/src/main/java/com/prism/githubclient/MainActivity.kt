@@ -500,14 +500,20 @@ class MainActivity : Activity() {
                         // 失效态必须有路可走：重新登录主按钮 + 切换账号（v0.20.2）
                         container.addView(authExpiredCard(TokenRefresher.failureText()))
                     } else {
-                        val msg = when {
-                            e is ApiException && e.rateLimited -> "触发 GitHub 限流，请稍后再试"
-                            else -> e?.message ?: "请求失败"
+                        if (com.prism.githubclient.core.Scopes.isScopeError(e?.message)) {
+                            container.addView(authExpiredCard(
+                                com.prism.githubclient.core.Scopes.friendlyScopeError(e?.message)
+                            ))
+                        } else {
+                            val msg = when {
+                                e is ApiException && e.rateLimited -> "触发 GitHub 限流，请稍后再试"
+                                else -> e?.message ?: "请求失败"
+                            }
+                            container.addView(card(p).apply {
+                                background = rounded(p.dangerSoft, Palette.R_CARD)
+                                addView(textView(msg, 15f, p.danger))
+                            })
                         }
-                        container.addView(card(p).apply {
-                            background = rounded(p.dangerSoft, Palette.R_CARD)
-                            addView(textView(msg, 15f, p.danger))
-                        })
                     }
                 }
             }
@@ -708,11 +714,14 @@ class MainActivity : Activity() {
         val status = textView("", 14f, p.textDim)
         // 设备码
         col.addView(card(p).apply {
-            addView(textView("设备码登录（推荐便利档）", 16f, p.text, bold = true))
+            addView(textView("设备码登录（全量权限）", 16f, p.text, bold = true))
             addView(textView(
-                "标准档权限 repo + workflow，不申请删仓与组织管理。点击后在浏览器输入一次性码确认，本应用不接触密码。",
+                "将申请以下全部权限，授权页请核对后确认。本应用不接触密码，只连 GitHub 官方域名。",
                 14f, p.textDim,
             ))
+            for ((scope, label) in com.prism.githubclient.core.Scopes.LABELS) {
+                addView(textView("· $scope — $label", 13f, p.textDim))
+            }
             addView(spacer(8))
             addView(primaryButton("获取设备码并登录") { startDeviceFlow(status) })
         })
@@ -726,9 +735,9 @@ class MainActivity : Activity() {
             setPadding(dp(12), dp(10), dp(12), dp(10))
         }
         col.addView(card(p).apply {
-            addView(textView("PAT 登录（主推收窄档）", 16f, p.text, bold = true))
+            addView(textView("PAT 登录（全量权限）", 16f, p.text, bold = true))
             addView(textView(
-                "推荐 fine-grained PAT：只选需要的仓库并设过期；权限 Metadata 只读，Contents/Actions/Secrets/Variables/Administration/Issues/Pull requests/Workflows 写。粘贴后请清空剪贴板。",
+                "建议经典 PAT 勾全量 scope：repo、workflow、delete_repo、admin:org、project、gist、notifications、user、write:packages、codespace、security_events。fine-grained 需逐项给足仓库与组织权限，Projects 等面可能仍受限。粘贴后请清空剪贴板。",
                 14f, p.textDim,
             ))
             addView(spacer(8))
@@ -758,7 +767,7 @@ class MainActivity : Activity() {
         status.text = "正在获取设备码…"
         Thread {
             try {
-                val dc = DeviceFlow.requestCode(http, clientId, DeviceFlow.ScopeTier.STANDARD)
+                val dc = DeviceFlow.requestCode(http, clientId)
                 runOnUiThread {
                     status.text = "一次性码：${dc.userCode}\n已打开浏览器，请在官方页面输入确认（${dc.expiresInSec / 60} 分钟内有效）"
                     startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(dc.verificationUri)))
@@ -907,7 +916,7 @@ class MainActivity : Activity() {
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                     addView(textView(me?.let { "@${it.login}" } ?: "GitHub", 18f, p.text, bold = true))
                     addView(textView(
-                        if (tokenKind == "device") "设备码登录 · 标准档" else "PAT 登录",
+                        if (tokenKind == "device") "设备码登录 · 全量权限" else "PAT 登录",
                         13f, p.textDim,
                     ))
                 })
@@ -1044,7 +1053,7 @@ class MainActivity : Activity() {
             inner.addView(card(p).apply {
                 addView(textView("@${me.login}", 20f, p.text, bold = true))
                 if (!me.name.isNullOrBlank()) addView(textView(me.name, 15f, p.textDim))
-                addView(textView("登录方式：${if (tokenKind == "device") "设备码（标准档）" else "PAT"}", 14f, p.textDim))
+                addView(textView("登录方式：${if (tokenKind == "device") "设备码（全量权限）" else "PAT"}", 14f, p.textDim))
                 addView(textView("外连：仅 GitHub 官方域名 + 下载窄例外", 14f, p.textDim))
             })
             inner.addView(myStatusCard())

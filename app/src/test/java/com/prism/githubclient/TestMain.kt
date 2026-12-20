@@ -2880,6 +2880,19 @@ fun main() {
             com.prism.githubclient.core.AuthGuide.actions(500).isEmpty())
     }
 
+    // 全量 scope（v0.22.0）：功能相关全给、权限错误中文提示
+    run {
+        val full = com.prism.githubclient.core.Scopes.FULL
+        check("scope full core", listOf("repo","workflow","delete_repo","admin:org","project","gist","notifications","user","read:org").all { it in full })
+        check("scope full string", com.prism.githubclient.core.Scopes.FULL_STRING == full.joinToString(" "))
+        check("scope no dup", full.size == full.toSet().size)
+        val err = "Your token has not been granted the required scopes to execute this query. The 'id' field requires one of the following scopes: ['read:project'], but your token has only been granted the: ['read:user', 'repo', 'workflow'] scopes."
+        check("scope error detect", com.prism.githubclient.core.Scopes.isScopeError(err))
+        check("scope missing parse", com.prism.githubclient.core.Scopes.missingScopes(err) == listOf("read:project"))
+        check("scope friendly zh", com.prism.githubclient.core.Scopes.friendlyScopeError(err).contains("重新登录"))
+        check("scope normal err not scope", !com.prism.githubclient.core.Scopes.isScopeError("Not Found"))
+    }
+
     println("RESULT passed=$passed failed=$failed")
     if (failed > 0) kotlin.system.exitProcess(1)
 }

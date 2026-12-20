@@ -11,7 +11,7 @@ data class AccountProfile(
     val addedAt: Long = 0,
 ) {
     val id: String get() = login.lowercase()
-    val kindLabel: String get() = if (kind == "device") "设备码登录 · 标准档" else "PAT 登录"
+    val kindLabel: String get() = if (kind == "device") "设备码登录 · 全量权限" else "PAT 登录"
 }
 
 data class AccountVault(
