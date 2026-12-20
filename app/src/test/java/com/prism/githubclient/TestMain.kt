@@ -3395,6 +3395,26 @@ fun main() {
             C.detect(listOf("build.gradle"))!!).contains("upload-artifact"))
     }
 
+    // ---- v0.31 语言项目模板 ----
+    run {
+        val T = com.prism.githubclient.core.ProjectTemplates
+        check("templates count", T.all.size == 8)
+        check("template node files", T.byId("node")!!.files
+            .containsKey("package.json"))
+        check("template has workflow", T.all.filter { it.id != "web" }
+            .all { it.files.containsKey(
+                com.prism.githubclient.core.CloudRun.WORKFLOW_PATH) })
+        check("template entry detect", T.all.all { t ->
+            com.prism.githubclient.core.CloudRun.detect(t.files.keys.toList()) != null
+                || t.id == "web" })
+        check("template format clean", T.all.all { t ->
+            t.files.all { (path, content) ->
+                com.prism.githubclient.core.FormatLogic.check(
+                    content,
+                    com.prism.githubclient.core.CodeView.languageOf(path),
+                ).isEmpty() } })
+    }
+
     println("RESULT passed=$passed failed=$failed")
     if (failed > 0) kotlin.system.exitProcess(1)
 }

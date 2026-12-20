@@ -13,7 +13,10 @@ import com.prism.githubclient.api.repoSettings
 import com.prism.githubclient.api.replaceTopics
 import com.prism.githubclient.api.transferRepo
 import com.prism.githubclient.api.updateRepoSettings
+import com.prism.githubclient.api.UploadFile
+import com.prism.githubclient.api.atomicCommit
 import com.prism.githubclient.core.Json
+import com.prism.githubclient.core.ProjectTemplates
 
 /**
  * 仓库设置屏 + 新建仓库屏（1b 第一批）。
@@ -309,6 +312,40 @@ fun MainActivity.createRepoView(): View {
         p, "初始化 README", "创建初始提交；填了模板时会自动开启", true,
     )
 
+    var selectedTemplate: ProjectTemplates.Template? = null
+    cardView.addView(fieldLabel(p, "语言项目模板（可选，建仓后套模板开编）"))
+    val templateRow = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+    }
+    fun templateChip(label: String, selected: Boolean, onClick: () -> Unit): View =
+        textView(label, 13.5f, if (selected) p.accent else p.text, bold = selected)
+            .apply {
+                background = if (selected) rounded(p.accentSoft, Palette.R_PILL)
+                    else glass(p, Palette.R_PILL)
+                setPadding(dp(13), dp(7), dp(13), dp(7))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { rightMargin = dp(7) }
+                isClickable = true
+                setOnClickListener { onClick() }
+            }
+    fun refreshTemplates() {
+        templateRow.removeAllViews()
+        templateRow.addView(templateChip("无模板", selectedTemplate == null) {
+            selectedTemplate = null; refreshTemplates()
+        })
+        for (t in ProjectTemplates.all) {
+            templateRow.addView(templateChip(t.title, selectedTemplate?.id == t.id) {
+                selectedTemplate = t; refreshTemplates()
+            })
+        }
+    }
+    refreshTemplates()
+    cardView.addView(android.widget.HorizontalScrollView(this).apply {
+        isHorizontalScrollBarEnabled = false
+        addView(templateRow)
+    })
     cardView.addView(fieldLabel(p, "名称"))
     cardView.addView(nameInput)
     cardView.addView(fieldLabel(p, "描述"))
@@ -332,7 +369,7 @@ fun MainActivity.createRepoView(): View {
         val gitignore = gitignoreInput.text.toString().trim()
         val license = licenseInput.text.toString().trim()
         // 模板文件只随初始提交落仓：填了模板就强制 auto_init，避免模板被静默忽略。
-        val autoInit = autoInitSw.isChecked || gitignore.isNotEmpty() || license.isNotEmpty()
+        val autoInit = autoInitSw.isChecked || gitignore.isNotEmpty() || license.isNotEmpty() || selectedTemplate != null
         var created: Repo? = null
         runBg(status, "创建中…", work = {
             val repo = api.createRepo(
@@ -343,8 +380,19 @@ fun MainActivity.createRepoView(): View {
                 gitignoreTemplate = gitignore.takeIf { it.isNotEmpty() },
                 licenseTemplate = license.takeIf { it.isNotEmpty() },
             )
+            val template = selectedTemplate
+            if (template != null) {
+                api.atomicCommit(
+                    repo.owner, repo.name, repo.defaultBranch,
+                    template.files.map { (path, content) ->
+                        UploadFile(path, content.toByteArray(Charsets.UTF_8))
+                    },
+                    "init: ${template.title} template",
+                )
+            }
             created = repo
-            "已创建 ${repo.fullName}"
+            "已创建 ${repo.fullName}" +
+                (template?.let { "（已套 ${it.title} 模板）" } ?: "")
         }, after = {
             created?.let { repo ->
                 toast("仓库 ${repo.fullName} 已创建")

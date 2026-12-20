@@ -130,7 +130,17 @@ object FormatLogic {
 
     private fun checkYaml(text: String, issues: MutableList<Issue>) {
         var prevIndent = 0
+        var blockIndent = -1
         text.split('\n').forEachIndexed { idx, raw ->
+            val rawIndent = raw.takeWhile { it == ' ' }.length
+            if (blockIndent >= 0) {
+                if (raw.isBlank() || rawIndent > blockIndent) return@forEachIndexed
+                blockIndent = -1
+            }
+            if (raw.trimEnd().endsWith(": |") || raw.trimEnd().endsWith(": >") ||
+                raw.trimEnd().endsWith(": |-") || raw.trimEnd().endsWith(": >-")) {
+                blockIndent = rawIndent
+            }
             if (raw.contains('\t')) {
                 issues += Issue(idx, raw.indexOf('\t'), "YAML 不允许制表符缩进")
             }

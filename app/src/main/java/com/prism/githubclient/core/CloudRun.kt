@@ -41,7 +41,7 @@ object CloudRun {
             has("go.mod") || has("main.go") ->
                 Plan("go", "main.go", "go run .",
                     listOf("actions/setup-go@v5 with go-version '1.22'"))
-            has("Cargo.toml") ->
+            has("Cargo.toml") || has("main.rs") ->
                 Plan("rust", "src/main.rs", "cargo run --release",
                     listOf("dtolnay/rust-toolchain@stable"))
             has("composer.json") || first("index.php", "main.php") != null ->
