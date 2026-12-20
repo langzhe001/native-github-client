@@ -1170,7 +1170,7 @@ class MainActivity : Activity() {
      */
     internal fun collapsibleSection(key: String, title: String, rows: List<View>): View {
         val prefs = getSharedPreferences("ui_sections", MODE_PRIVATE)
-        var expanded = true // FOLD_TOGGLE
+        var expanded = prefs.getBoolean("repo_$key", true)
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val cardView = groupCard(p, rows)
         val header = textView("", 13f, p.textFaint, bold = true).apply {
@@ -1180,7 +1180,11 @@ class MainActivity : Activity() {
             header.text = "$title（${rows.size}） ${if (expanded) "▾" else "▸"}"
             cardView.visibility = if (expanded) View.VISIBLE else View.GONE
         }
-        header.setOnClickListener { /* FOLD_TOGGLE */ }
+        header.setOnClickListener {
+            expanded = !expanded
+            prefs.edit().putBoolean("repo_$key", expanded).apply()
+            render()
+        }
         box.addView(header)
         box.addView(cardView)
         render()
