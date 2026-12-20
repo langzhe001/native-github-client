@@ -38,6 +38,7 @@ fun MainActivity.healthBoardView(): View {
     var abnormalFirst = true
     var loading = false
     var notice: String? = null
+    var authExpired = false
     var progress = ""
     var nextPage: Int? = null
     val rows = mutableListOf<HealthRow>()
@@ -62,6 +63,9 @@ fun MainActivity.healthBoardView(): View {
     col.addView(chipRow)
     val statusView = textView("", 13f, p.textFaint)
     col.addView(statusView)
+    // 登录失效引导位（v0.20.2）：401 时在此放重登/切换入口，不只留红字
+    val authBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    col.addView(authBox)
     val listBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     col.addView(listBox)
     lateinit var moreBtn: Button
@@ -203,6 +207,12 @@ fun MainActivity.healthBoardView(): View {
         statusView.text = listOfNotNull(progress.takeIf { it.isNotBlank() }, notice)
             .joinToString(" · ")
         statusView.setTextColor(if (notice != null) p.danger else p.textFaint)
+        authBox.removeAllViews()
+        if (authExpired) {
+            authBox.addView(authExpiredCard(
+                com.prism.githubclient.auth.TokenRefresher.failureText(),
+            ))
+        }
 
         val byName = rows.associateBy { it.health.fullName }
         val shown = HealthJudge.sort(
@@ -284,6 +294,7 @@ fun MainActivity.healthBoardView(): View {
         if (loading) return
         loading = true
         notice = null
+        authExpired = false
         render()
         Thread {
             try {
@@ -318,9 +329,10 @@ fun MainActivity.healthBoardView(): View {
                 val unread = unreadMap()
                 loadBatches(page.items, unread, append = appendPage != null)
             } catch (e: ApiException) {
+                authExpired = com.prism.githubclient.core.AuthGuide.isAuthExpired(e.status)
                 notice = when {
                     e.rateLimited -> "触发 GitHub 限流，请稍后再试（已保留缓存视图）"
-                    e.status == 401 -> com.prism.githubclient.auth.TokenRefresher.failureText()
+                    authExpired -> null // 失效引导卡自带文案与入口，不重复红字
                     else -> e.message ?: "请求失败"
                 }
                 progress = ""

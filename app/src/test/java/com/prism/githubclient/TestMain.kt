@@ -2868,6 +2868,18 @@ fun main() {
         check("http non-api no refresh", nonApiRefresh == 0 && webHttp.calls == 1)
     }
 
+    // 登录失效引导（v0.20.2）：401 必须有重登+切换入口，其他错误不走失效引导
+    run {
+        check("auth guide 401 expired", com.prism.githubclient.core.AuthGuide.isAuthExpired(401))
+        check("auth guide 403 not expired", !com.prism.githubclient.core.AuthGuide.isAuthExpired(403))
+        check("auth guide null not expired", !com.prism.githubclient.core.AuthGuide.isAuthExpired(null))
+        check("auth guide 401 actions",
+            com.prism.githubclient.core.AuthGuide.actions(401) ==
+                listOf("重新登录", "切换账号"))
+        check("auth guide non-401 no actions",
+            com.prism.githubclient.core.AuthGuide.actions(500).isEmpty())
+    }
+
     println("RESULT passed=$passed failed=$failed")
     if (failed > 0) kotlin.system.exitProcess(1)
 }

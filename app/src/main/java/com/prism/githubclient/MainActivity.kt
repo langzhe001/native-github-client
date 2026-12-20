@@ -20,6 +20,7 @@ import com.prism.githubclient.api.Issue
 import com.prism.githubclient.api.Repo
 import com.prism.githubclient.auth.DeviceFlow
 import com.prism.githubclient.auth.PageCacheStore
+import com.prism.githubclient.core.AuthGuide
 import com.prism.githubclient.core.PageCache
 import com.prism.githubclient.auth.TokenRefresher
 import com.prism.githubclient.auth.TokenStore
@@ -463,6 +464,17 @@ class MainActivity : Activity() {
                 api.fetchMode = GithubApi.FetchMode.NORMAL
             }
             val changed = api.dataChanged()
+            if (shownCache && primeError is ApiException &&
+                AuthGuide.isAuthExpired(primeError.status)
+            ) {
+                // 有缓存但登录已失效：保留缓存视图，顶部加失效引导（重登/切换），
+                // 不许静默装没事、也不许只留红字无入口（v0.20.2）
+                runOnUiThread {
+                    if (container.childCount > 1) container.removeViewAt(0) // 摘缓存时间戳
+                    container.addView(authExpiredCard(TokenRefresher.failureText()), 0)
+                }
+                return@Thread
+            }
             if (shownCache && !changed) {
                 // 数据未变：只摘掉缓存时间戳小字，不重绘
                 runOnUiThread { if (container.childCount > 1) container.removeViewAt(0) }
@@ -482,15 +494,19 @@ class MainActivity : Activity() {
                 val e = primeError
                 runOnUiThread {
                     container.removeAllViews()
-                    val msg = when {
-                        e is ApiException && e.status == 401 -> TokenRefresher.failureText()
-                        e is ApiException && e.rateLimited -> "触发 GitHub 限流，请稍后再试"
-                        else -> e?.message ?: "请求失败"
+                    if (e is ApiException && AuthGuide.isAuthExpired(e.status)) {
+                        // 失效态必须有路可走：重新登录主按钮 + 切换账号（v0.20.2）
+                        container.addView(authExpiredCard(TokenRefresher.failureText()))
+                    } else {
+                        val msg = when {
+                            e is ApiException && e.rateLimited -> "触发 GitHub 限流，请稍后再试"
+                            else -> e?.message ?: "请求失败"
+                        }
+                        container.addView(card(p).apply {
+                            background = rounded(p.dangerSoft, Palette.R_CARD)
+                            addView(textView(msg, 15f, p.danger))
+                        })
                     }
-                    container.addView(card(p).apply {
-                        background = rounded(p.dangerSoft, Palette.R_CARD)
-                        addView(textView(msg, 15f, p.danger))
-                    })
                 }
             }
             // 已显示缓存时网络失败：保留缓存视图，不报错打扰
@@ -589,6 +605,20 @@ class MainActivity : Activity() {
         prefetch("tab:notifications") { api.notifications() }
         prefetch("tab:gists") { api.myGists() }
         prefetch("tab:me") { api.me() }
+    }
+
+    /**
+     * 登录失效引导卡（v0.20.2）：提示 +「重新登录」主按钮直达设备码登录页
+     * +「切换账号」次入口进账号管理。全站 401 统一用此卡，不许无入口。
+     */
+    internal fun authExpiredCard(msg: String): View = card(p).apply {
+        background = rounded(p.dangerSoft, Palette.R_CARD)
+        addView(textView(msg, 15f, p.danger))
+        addView(spacer(10))
+        addView(primaryButton(AuthGuide.RELOGIN_LABEL) { showLogin() })
+        addView(ghostButton(AuthGuide.SWITCH_LABEL) {
+            push("账号管理") { accountsView() }
+        })
     }
 
     internal fun primaryButton(label: String, onClick: () -> Unit): Button = Button(this).apply {
