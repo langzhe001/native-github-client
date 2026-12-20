@@ -1,0 +1,344 @@
+package com.prism.githubclient.ui
+
+import android.app.AlertDialog
+import android.view.View
+import android.widget.LinearLayout
+import com.prism.githubclient.MainActivity
+import com.prism.githubclient.auth.MasterKey
+import com.prism.githubclient.auth.OpsTemplateStore
+import com.prism.githubclient.auth.SigningProfile
+import com.prism.githubclient.auth.SigningProfileStore
+import com.prism.githubclient.core.ExportLogic
+import com.prism.githubclient.core.Json
+import com.prism.githubclient.core.MasterKeyLogic
+import com.prism.githubclient.core.OpsTemplates
+import com.prism.githubclient.core.ThemeSettingsLogic
+import com.prism.githubclient.download.DownloadManager
+import java.io.File
+import java.util.Base64
+
+/**
+ * 数据与密钥（v0.28.0，同 PixEz 口径）：
+ * 主密钥数量检测（正常 1 把，≥2 把提示超额、绝不删除）、
+ * 口令加密导出全部本地数据、导入恢复（校验口令与完整性）。
+ * 令牌明文永不入导出包，导入后账号需重新登录。
+ */
+fun MainActivity.dataKeyView(): View {
+    val (scroll, col) = scrollColumn(p)
+    val status = textView("", 14f, p.textDim)
+    val count = MasterKey.count()
+    col.addView(card(p).apply {
+        addView(textView("主密钥", 16f, p.text, bold = true))
+        addView(textView(MasterKeyLogic.statusText(count), 14.5f,
+            if (count >= 2) p.danger else p.textDim))
+        addView(textView(
+            "令牌、签名档案、运维模板、页面缓存共用这把主密钥加密。" +
+                "应用绝不删除任何密钥；超额处理见下方说明。",
+            13.5f, p.textDim,
+        ))
+        if (count >= 2) {
+            addView(spacer(6))
+            addView(textView(MasterKeyLogic.EXCESS_GUIDANCE, 13.5f, p.danger))
+        }
+    })
+    col.addView(card(p).apply {
+        addView(textView("导出全部数据", 16f, p.text, bold = true))
+        addView(textView(
+            "账号配置（不含令牌）、签名档案、运维模板、更新雷达、主题、" +
+                "下载记录、编辑器草稿与本地文件，口令加密（PBKDF2 + AES-GCM）。" +
+                "口令丢失无法找回，请妥善保管导出文件与口令。",
+            13.5f, p.textDim,
+        ))
+        addView(spacer(8))
+        addView(primaryButton("导出全部数据") { exportFlow(status) })
+    })
+    col.addView(card(p).apply {
+        addView(textView("导入数据", 16f, p.text, bold = true))
+        addView(textView(
+            "选择导出包并输入口令，先校验完整性并预览内容，确认后覆盖恢复。" +
+                "账号令牌不在包内，导入后需重新登录。",
+            13.5f, p.textDim,
+        ))
+        addView(spacer(8))
+        addView(ghostButton("导入数据") { importFlow(status) })
+    })
+    col.addView(status)
+    return scroll
+}
+
+private fun MainActivity.gatherEntries(): Map<String, String> {
+    val entries = linkedMapOf<String, String>()
+    // 账号配置（只元信息，无令牌）
+    val vault = tokenStoreRef.vault()
+    entries["accounts-meta.json"] = Json.objOf(
+        "active" to vault.active?.login,
+        "accounts" to vault.accounts.map { a ->
+            Json.objOf("login" to a.login, "kind" to a.kind)
+        },
+    ).render()
+    // 签名档案（含钥匙与密码，靠导出包口令保护）
+    for (profile in SigningProfileStore(this).list()) {
+        entries["signing/${profile.id}.json"] = Json.objOf(
+            "id" to profile.id, "label" to profile.label,
+            "alias" to profile.alias, "dn" to profile.dnSummary,
+            "fingerprint" to profile.fingerprintSha256,
+            "createdAt" to profile.createdAtMs, "notAfter" to profile.notAfterMs,
+            "keystore" to Base64.getEncoder().encodeToString(profile.keystoreBytes),
+            "storePassword" to profile.storePassword,
+            "keyPassword" to profile.keyPassword,
+        ).render()
+    }
+    for (template in OpsTemplateStore(this).list()) {
+        entries["templates/${template.id}.json"] = OpsTemplates.encode(template)
+    }
+    noBackupFilesDir.listFiles { f ->
+        f.name.startsWith("radar") && f.name.endsWith(".json")
+    }?.forEach { f ->
+        entries["radar/${f.name}"] = f.readText(Charsets.UTF_8)
+    }
+    entries["theme.json"] = Json.objOf(
+        *ThemeSettingsLogic.toMap(ThemeStore.load(this))
+            .map { it.key to it.value }.toTypedArray(),
+    ).render()
+    val records = File(filesDir, "downloads/records.json")
+    if (records.exists()) {
+        entries["downloads-records.json"] = records.readText(Charsets.UTF_8)
+    }
+    val drafts = File(noBackupFilesDir, "editor-drafts.json")
+    if (drafts.exists()) {
+        entries["editor-drafts.json"] = drafts.readText(Charsets.UTF_8)
+    }
+    val workspace = File(filesDir, "editor-workspace")
+    var workspaceBytes = 0L
+    workspace.walkTopDown().filter { it.isFile }.forEach { f ->
+        if (workspaceBytes + f.length() > 5L * 1024 * 1024) return@forEach
+        val rel = f.relativeTo(workspace).path
+        runCatching {
+            entries["editor-workspace/$rel"] = f.readText(Charsets.UTF_8)
+            workspaceBytes += f.length()
+        }
+    }
+    val sections = getSharedPreferences("ui_sections", android.content.Context.MODE_PRIVATE).all
+    if (sections.isNotEmpty()) {
+        entries["ui-sections.json"] = Json.objOf(
+            *sections.map { it.key to (it.value as? Boolean ?: false) }
+                .toTypedArray(),
+        ).render()
+    }
+    return entries
+}
+
+private fun MainActivity.exportFlow(status: android.widget.TextView) {
+    val entries = gatherEntries()
+    val pw1 = input(p, "设置导出包口令（至少 8 位）", password = true)
+    val pw2 = input(p, "再次输入口令", password = true)
+    val box = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(20), dp(8), dp(20), 0)
+        addView(textView(
+            ExportLogic.summaryText(entries) +
+                "\n\n令牌不在包内。口令丢失将无法恢复导出包。",
+            14f, p.textDim,
+        ))
+        addView(spacer(8))
+        addView(pw1)
+        addView(spacer(8))
+        addView(pw2)
+    }
+    AlertDialog.Builder(this)
+        .setTitle("导出全部数据")
+        .setView(box)
+        .setNegativeButton("取消", null)
+        .setPositiveButton("继续") { _, _ ->
+            val password = pw1.text.toString()
+            ExportLogic.validatePassword(password)?.let {
+                status.text = it
+                return@setPositiveButton
+            }
+            if (password != pw2.text.toString()) {
+                status.text = "两次口令不一致，未导出"
+                return@setPositiveButton
+            }
+            // 二次确认
+            confirm(
+                "确认导出",
+                "将生成口令加密导出包，含签名档案钥匙与密码（靠口令保护）。" +
+                    "请把导出文件与口令分开保管。确认继续？",
+                "生成导出包",
+            ) {
+                status.text = "正在加密打包…"
+                Thread {
+                    try {
+                        val envelope = ExportLogic.encryptExport(
+                            entries, password, System.currentTimeMillis(),
+                        )
+                        runOnUiThread {
+                            saveFile("prism-github-export.json") { uri ->
+                                if (uri == null) {
+                                    status.text = "已取消保存"
+                                    return@saveFile
+                                }
+                                Thread {
+                                    try {
+                                        contentResolver.openOutputStream(uri)
+                                            ?.use {
+                                                it.write(envelope.toByteArray(
+                                                    Charsets.UTF_8))
+                                            } ?: throw IllegalStateException("无法写入")
+                                        runOnUiThread {
+                                            status.text =
+                                                "导出完成（${entries.size} 项）"
+                                        }
+                                    } catch (e: Exception) {
+                                        runOnUiThread {
+                                            status.text = "导出失败：${e.message}"
+                                        }
+                                    }
+                                }.start()
+                            }
+                        }
+                    } catch (e: Exception) {
+                        runOnUiThread { status.text = "导出失败：${e.message}" }
+                    }
+                }.start()
+            }
+        }
+        .show()
+}
+
+private fun MainActivity.importFlow(status: android.widget.TextView) {
+    pickFiles(multiple = false) { uris ->
+        val uri = uris.firstOrNull() ?: return@pickFiles
+        val pw = input(p, "导出包口令", password = true)
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), 0)
+            addView(pw)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("导入数据")
+            .setView(box)
+            .setNegativeButton("取消", null)
+            .setPositiveButton("校验并预览") { _, _ ->
+                val password = pw.text.toString()
+                status.text = "正在解密校验…"
+                Thread {
+                    try {
+                        val envelope = contentResolver.openInputStream(uri)
+                            ?.use { it.readBytes().toString(Charsets.UTF_8) }
+                            ?: throw IllegalStateException("无法读取文件")
+                        val entries = ExportLogic.decryptExport(envelope, password)
+                        runOnUiThread {
+                            confirm(
+                                "确认导入（覆盖恢复）",
+                                ExportLogic.summaryText(entries) +
+                                    "\n\n同名数据将被覆盖。账号令牌不在包内，" +
+                                    "导入后需重新登录。确认导入？",
+                                "确认导入",
+                            ) {
+                                applyEntries(entries, status)
+                            }
+                        }
+                    } catch (e: Exception) {
+                        runOnUiThread {
+                            status.text = "导入校验失败：${e.message}"
+                        }
+                    }
+                }.start()
+            }
+            .show()
+    }
+}
+
+private fun MainActivity.applyEntries(
+    entries: Map<String, String>,
+    status: android.widget.TextView,
+) {
+    status.text = "正在导入…"
+    Thread {
+        val done = mutableListOf<String>()
+        val failed = mutableListOf<String>()
+        for ((name, text) in entries) {
+            try {
+                when {
+                    name.startsWith("signing/") -> {
+                        val o = Json.parse(text) as Json.Obj
+                        SigningProfileStore(this).save(SigningProfile(
+                            id = o.str("id") ?: throw IllegalStateException("id"),
+                            label = o.str("label") ?: "",
+                            alias = o.str("alias") ?: "",
+                            dnSummary = o.str("dn") ?: "",
+                            fingerprintSha256 = o.str("fingerprint") ?: "",
+                            createdAtMs = o.long("createdAt") ?: 0L,
+                            notAfterMs = o.long("notAfter") ?: 0L,
+                            keystoreBytes = Base64.getDecoder()
+                                .decode(o.str("keystore") ?: ""),
+                            storePassword = o.str("storePassword") ?: "",
+                            keyPassword = o.str("keyPassword") ?: "",
+                        ))
+                    }
+                    name.startsWith("templates/") -> {
+                        val template = OpsTemplates.decode(text)
+                            ?: throw IllegalStateException("模板损坏")
+                        OpsTemplateStore(this).save(template)
+                    }
+                    name.startsWith("radar/") -> {
+                        val fileName = name.removePrefix("radar/")
+                        require(fileName.startsWith("radar") &&
+                            fileName.endsWith(".json") &&
+                            !fileName.contains('/')) { "雷达文件名非法" }
+                        File(noBackupFilesDir, fileName)
+                            .writeText(text, Charsets.UTF_8)
+                    }
+                    name == "theme.json" -> {
+                        val o = Json.parse(text) as Json.Obj
+                        val map = o.map.mapValues {
+                            (it.value as? Json.Str)?.value
+                        }
+                        runOnUiThread { applyTheme(ThemeSettingsLogic.fromMap(map)) }
+                    }
+                    name == "downloads-records.json" -> {
+                        val dir = File(filesDir, "downloads").apply { mkdirs() }
+                        File(dir, "records.json").writeText(text, Charsets.UTF_8)
+                        DownloadManager.init(this)
+                    }
+                    name == "editor-drafts.json" ->
+                        File(noBackupFilesDir, "editor-drafts.json")
+                            .writeText(text, Charsets.UTF_8)
+                    name.startsWith("editor-workspace/") -> {
+                        val rel = name.removePrefix("editor-workspace/")
+                        val target = File(File(filesDir, "editor-workspace"), rel)
+                        val root = File(filesDir, "editor-workspace")
+                            .canonicalPath
+                        require(target.canonicalPath.startsWith(root)) {
+                            "路径穿越"
+                        }
+                        target.parentFile?.mkdirs()
+                        target.writeText(text, Charsets.UTF_8)
+                    }
+                    name == "ui-sections.json" -> {
+                        val o = Json.parse(text) as Json.Obj
+                        val editor = getSharedPreferences(
+                            "ui_sections", android.content.Context.MODE_PRIVATE,
+                        ).edit()
+                        for ((k, v) in o.map) {
+                            (v as? Json.Bool)?.let { editor.putBoolean(k, it.value) }
+                        }
+                        editor.apply()
+                    }
+                    name == "accounts-meta.json" -> Unit // 只提示，不恢复令牌
+                    else -> throw IllegalStateException("未知条目")
+                }
+                done.add(name)
+            } catch (e: Exception) {
+                failed.add("$name（${e.message}）")
+            }
+        }
+        runOnUiThread {
+            status.text = "导入完成 ${done.size} 项" +
+                if (failed.isEmpty()) "。账号请重新登录。"
+                else "；失败 ${failed.size} 项：${failed.joinToString("、")}"
+            toast(status.text.toString())
+        }
+    }.start()
+}

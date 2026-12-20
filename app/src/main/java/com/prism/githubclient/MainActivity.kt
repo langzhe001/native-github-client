@@ -81,6 +81,7 @@ import com.prism.githubclient.ui.repoDependabotSecretsView
 import com.prism.githubclient.ui.repoEventsView
 import com.prism.githubclient.ui.signingHomeView
 import com.prism.githubclient.ui.downloadsView
+import com.prism.githubclient.ui.dataKeyView
 import com.prism.githubclient.ui.editorView
 import com.prism.githubclient.ui.opsHomeView
 import com.prism.githubclient.ui.healthBoardView
@@ -187,6 +188,7 @@ class MainActivity : Activity() {
 
     companion object {
         private const val STAMP_SLOT_TAG = "cache_stamp_slot"
+        @Volatile private var excessWarned = false
         const val EXTRA_OPEN_DOWNLOADS = "open_downloads"
         const val EXTRA_OPEN_NOTIFICATIONS = "open_notifications"
         const val EXTRA_OPEN_REPO = "open_repo"
@@ -244,6 +246,28 @@ class MainActivity : Activity() {
         }
         handleRadarIntent(intent)
         if (token != null) RadarPoller.schedule(this)
+        checkMasterKeyExcess()
+    }
+
+    /**
+     * 打开时检测主密钥数量（v0.28.0）：≥2 把提示超额与处理方法，
+     * 绝不删除任何密钥；每进程只提醒一次。
+     */
+    private fun checkMasterKeyExcess() {
+        if (excessWarned) return
+        val count = com.prism.githubclient.auth.MasterKey.count()
+        if (count < 2) return
+        excessWarned = true
+        window.decorView.post {
+            android.app.AlertDialog.Builder(this)
+                .setTitle("主密钥超额（共 $count 把）")
+                .setMessage(com.prism.githubclient.core.MasterKeyLogic.EXCESS_GUIDANCE)
+                .setNegativeButton("知道了", null)
+                .setPositiveButton("去导出数据") { _, _ ->
+                    push("数据与密钥") { dataKeyView() }
+                }
+                .show()
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -1368,6 +1392,14 @@ class MainActivity : Activity() {
                 },
                 navRow(p, R.drawable.ic_code, "代码编辑器", "多标签 · 本地/仓库文件 · 高亮补全") {
                     push("编辑器") { editorView() }
+                },
+                navRow(
+                    p, R.drawable.ic_key, "数据与密钥",
+                    com.prism.githubclient.core.MasterKeyLogic.statusText(
+                        com.prism.githubclient.auth.MasterKey.count(),
+                    ) + " · 导出/导入",
+                ) {
+                    push("数据与密钥") { dataKeyView() }
                 },
                 navRow(p, R.drawable.ic_book, "我的 Projects", "项目看板") {
                     push("我的 Projects") { myProjectsView() }
