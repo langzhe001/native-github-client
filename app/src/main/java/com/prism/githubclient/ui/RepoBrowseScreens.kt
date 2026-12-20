@@ -103,7 +103,7 @@ private fun MainActivity.segmentRow(
     labels.forEachIndexed { i, label ->
         val b = Button(this).apply {
             text = label
-            textSize = 14f
+            textSize = 14f * ThemeRuntime.settings.textScale
             setPadding(dp(6), dp(8), dp(6), dp(8))
             layoutParams = LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f,

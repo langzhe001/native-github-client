@@ -187,7 +187,7 @@ private fun MainActivity.codeReaderView(raw: String, path: String, scroll: Scrol
         setTextColor(p.text); setHintTextColor(p.textFaint)
         background = glass(p, Palette.R_INPUT)
         setPadding(dp(12), dp(8), dp(12), dp(8))
-        textSize = 14f
+        textSize = 14f * ThemeRuntime.settings.textScale
         layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
     }
     val findInfo = textView("", 13f, p.textDim)
@@ -196,7 +196,7 @@ private fun MainActivity.codeReaderView(raw: String, path: String, scroll: Scrol
 
     val codeText = TextView(this).apply {
         typeface = Typeface.MONOSPACE
-        textSize = 13f
+        textSize = 13f * ThemeRuntime.settings.textScale
         setTextColor(p.text)
         setPadding(dp(10), dp(10), dp(16), dp(10))
         setLineSpacing(0f, 1.25f)
@@ -255,7 +255,7 @@ private fun MainActivity.codeReaderView(raw: String, path: String, scroll: Scrol
     // 行号 + 代码横向滚动
     val lineNumbers = TextView(this).apply {
         typeface = Typeface.MONOSPACE
-        textSize = 13f
+        textSize = 13f * ThemeRuntime.settings.textScale
         setTextColor(p.textFaint)
         gravity = Gravity.END
         setPadding(dp(8), dp(10), dp(8), dp(10))

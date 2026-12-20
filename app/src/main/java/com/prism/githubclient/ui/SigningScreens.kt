@@ -305,7 +305,7 @@ fun MainActivity.signingPushView(profile: SigningProfile): View {
             val box = CheckBox(this).apply {
                 text = repo.fullName + if (repo.private) "（私有）" else ""
                 setTextColor(p.text)
-                textSize = 15f
+                textSize = 15f * ThemeRuntime.settings.textScale
                 setPadding(dp(8), dp(6), dp(8), dp(6))
             }
             boxes.add(repo.fullName to box)

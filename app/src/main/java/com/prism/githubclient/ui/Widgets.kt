@@ -16,8 +16,8 @@ import android.widget.Toast
 /** 表单通用件：分区标题、输入框、开关行、确认框。功能屏统一用这套，保证结构规整。 */
 
 fun Context.sectionTitle(p: Palette, text: String): TextView =
-    textView(text, 17f, p.text, serif = true).apply {
-        setPadding(dp(2), dp(18), 0, dp(8))
+    textView(text, 16f, p.text, bold = true).apply {
+        setPadding(dp(6), dp(20), dp(6), dp(8))
     }
 
 fun Context.fieldLabel(p: Palette, text: String): TextView =
@@ -31,11 +31,11 @@ fun Context.input(
     setText(initial)
     setTextColor(p.text)
     setHintTextColor(p.textFaint)
-    background = glass(p, Palette.R_INPUT)
-    setPadding(dp(12), dp(10), dp(12), dp(10))
-    textSize = 15f
+    background = rounded(p.surfaceMuted, Palette.R_INPUT)
+    setPadding(dp(14), dp(11), dp(14), dp(11))
+    textSize = 15f * ThemeRuntime.settings.textScale
+    typeface = themeTypeface(false, mono, false)
     this.minLines = minLines
-    if (mono) typeface = android.graphics.Typeface.MONOSPACE
     inputType = when {
         password -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
         minLines > 1 -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
@@ -57,7 +57,9 @@ fun Context.switchRow(p: Palette, label: String, desc: String?, initial: Boolean
     val row = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        setPadding(0, dp(8), 0, dp(8))
+        minimumHeight = dp(Palette.ROW_MIN_H)
+        setPadding(dp(16), dp(8), dp(14), dp(8))
+        tag = 16
         val texts = LinearLayout(this@switchRow).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -72,6 +74,8 @@ fun Context.switchRow(p: Palette, label: String, desc: String?, initial: Boolean
 
 fun Context.dangerButton(p: Palette, label: String, onClick: () -> Unit): Button = Button(this).apply {
     text = label
+    textSize = 15f * ThemeRuntime.settings.textScale
+    typeface = themeTypeface(false, false, false)
     setTextColor(p.danger)
     background = rounded(p.dangerSoft, Palette.R_BUTTON)
     setPadding(dp(16), dp(10), dp(16), dp(10))

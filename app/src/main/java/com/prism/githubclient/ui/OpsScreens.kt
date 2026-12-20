@@ -190,7 +190,7 @@ fun MainActivity.opsTemplateEditView(existing: OpsTemplate?): View {
                 val box = CheckBox(this).apply {
                     text = label
                     setTextColor(p.text)
-                    textSize = 15f
+                    textSize = 15f * ThemeRuntime.settings.textScale
                     isChecked = checked
                     setPadding(dp(8), dp(6), dp(8), dp(6))
                 }
@@ -612,7 +612,7 @@ fun MainActivity.opsDeployView(template: OpsTemplate): View {
             val box = CheckBox(this).apply {
                 text = repo.fullName + if (repo.private) "（私有）" else ""
                 setTextColor(p.text)
-                textSize = 15f
+                textSize = 15f * ThemeRuntime.settings.textScale
                 setPadding(dp(8), dp(6), dp(8), dp(6))
             }
             boxes.add(repo.fullName to box)
@@ -740,7 +740,7 @@ fun MainActivity.opsWizardView(): View {
                 val box = CheckBox(this).apply {
                     text = label
                     setTextColor(p.text)
-                    textSize = 15f
+                    textSize = 15f * ThemeRuntime.settings.textScale
                     isChecked = checked
                     setPadding(dp(8), dp(6), dp(8), dp(6))
                 }
