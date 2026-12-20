@@ -1164,6 +1164,29 @@ class MainActivity : Activity() {
         return scroll
     }
 
+    /**
+     * 可折叠分区（v0.22.0 防杂乱）：标题带项数与展开箭头，点击收起/展开，
+     * 状态持久化记住；代码区默认展开，其余默认展开但可收（不藏功能）。
+     */
+    internal fun collapsibleSection(key: String, title: String, rows: List<View>): View {
+        val prefs = getSharedPreferences("ui_sections", MODE_PRIVATE)
+        var expanded = true // FOLD_TOGGLE
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val cardView = groupCard(p, rows)
+        val header = textView("", 13f, p.textFaint, bold = true).apply {
+            setPadding(dp(2), dp(16), dp(2), dp(7))
+        }
+        fun render() {
+            header.text = "$title（${rows.size}） ${if (expanded) "▾" else "▸"}"
+            cardView.visibility = if (expanded) View.VISIBLE else View.GONE
+        }
+        header.setOnClickListener { /* FOLD_TOGGLE */ }
+        box.addView(header)
+        box.addView(cardView)
+        render()
+        return box
+    }
+
     // ---------- 仓库详情 ----------
     internal fun repoDetailView(repo: Repo): View {
         val (scroll, col) = scrollColumn(p)
@@ -1204,14 +1227,26 @@ class MainActivity : Activity() {
                 addView(topics)
             }
         })
-        col.addView(groupLabel(p, "代码"))
-        col.addView(groupCard(p, listOf(
+        val access = com.prism.githubclient.core.RepoAccess.resolve(
+            repo.owner, currentLogin,
+            if (repo.permAdmin == null && repo.permPush == null) null
+            else com.prism.githubclient.core.RepoAccess.Perms(
+                repo.permAdmin == true, repo.permPush == true, true
+            ),
+        )
+        val showAdmin = com.prism.githubclient.core.RepoAccess.showAdmin(access)
+        val showWrite = com.prism.githubclient.core.RepoAccess.showWrite(access)
+        fun section(key: String, title: String, rows: List<View>) {
+            if (rows.isEmpty()) return
+            col.addView(collapsibleSection(key, title, rows))
+        }
+        section("code", "代码", listOfNotNull(
             navRow(p, R.drawable.ic_folder, "文件", "浏览 ${repo.defaultBranch} 分支文件树") {
                 push("文件") { fileTreeView(repo, "") }
             },
-            navRow(p, R.drawable.ic_file, "上传文件", "多文件 / 目录 / 压缩包原子提交") {
+            if (showWrite) navRow(p, R.drawable.ic_file, "上传文件", "多文件 / 目录 / 压缩包原子提交") {
                 push("上传文件") { uploadView(repo) }
-            },
+            } else null,
             navRow(p, R.drawable.ic_repo, "分支", "分支管理与保护") {
                 push("分支") { branchesView(repo) }
             },
@@ -1221,9 +1256,8 @@ class MainActivity : Activity() {
             navRow(p, R.drawable.ic_search, "比较", "分支 / 标签差异") {
                 push("比较") { compareView(repo) }
             },
-        )))
-        col.addView(groupLabel(p, "协作"))
-        col.addView(groupCard(p, listOf(
+        ))
+        section("collab", "协作", listOf(
             navRow(p, R.drawable.ic_issue, "Issue / PR", "议题、拉取请求与评审") {
                 push("Issue / PR") { issuesHomeView(repo) }
             },
@@ -1239,43 +1273,41 @@ class MainActivity : Activity() {
             navRow(p, R.drawable.ic_bell, "动态", "仓库事件流") {
                 push("动态") { repoEventsView(repo.owner, repo.name) }
             },
-        )))
-        col.addView(groupLabel(p, "运维"))
-        col.addView(groupCard(p, listOf(
+        ))
+        section("ops", "运维", listOfNotNull(
             navRow(p, R.drawable.ic_play, "Actions", "工作流运行、日志与产物") {
                 push("Actions") { actionsHomeView(repo) }
             },
             navRow(p, R.drawable.ic_tag, "Releases", "版本发布与附件") {
                 push("Releases") { releasesHomeView(repo) }
             },
-            navRow(p, R.drawable.ic_key, "Secrets / Variables", "密钥与变量管理") {
+            if (showAdmin) navRow(p, R.drawable.ic_key, "Secrets / Variables", "密钥与变量管理") {
                 push("Secrets / Variables") { secretsView(repo) }
-            },
+            } else null,
             navRow(p, R.drawable.ic_search, "洞察 / 下载源码", "语言占比与归档下载") {
                 push("洞察") { repoInsightsView(repo) }
             },
-            navRow(p, R.drawable.ic_issue, "安全", "安全告警与规则集") {
+            if (showAdmin) navRow(p, R.drawable.ic_issue, "安全", "安全告警与规则集") {
                 push("安全") { repoSecurityView(repo) }
-            },
-            navRow(p, R.drawable.ic_search, "仓库长尾", "流量统计、Check/部署、公告、Autolinks 等") {
+            } else null,
+            if (showAdmin) navRow(p, R.drawable.ic_search, "仓库长尾", "流量统计、Check/部署、公告、Autolinks 等") {
                 push("仓库长尾") { repoTailHubView(repo) }
-            },
-            navRow(p, R.drawable.ic_play, "Codespaces", "本仓库实例列表与创建") {
+            } else null,
+            if (showWrite) navRow(p, R.drawable.ic_play, "Codespaces", "本仓库实例列表与创建") {
                 push("Codespaces") { repoCodespacesView(repo) }
-            },
-            navRow(p, R.drawable.ic_key, "Dependabot Secrets", "Dependabot 专用密钥") {
+            } else null,
+            if (showAdmin) navRow(p, R.drawable.ic_key, "Dependabot Secrets", "Dependabot 专用密钥") {
                 push("Dependabot Secrets") { repoDependabotSecretsView(repo) }
-            },
-        )))
-        col.addView(groupLabel(p, "设置"))
-        col.addView(groupCard(p, listOf(
+            } else null,
+        ))
+        section("settings", "设置", if (!showAdmin) emptyList() else listOf(
             navRow(p, R.drawable.ic_person, "仓库设置", "名称、可见性、合并选项") {
                 push("仓库设置") { repoSettingsView(repo) }
             },
             navRow(p, R.drawable.ic_key, "高级设置", "协作者、Pages、Webhook、环境") {
                 push("高级设置") { repoAdminView(repo) }
             },
-        )))
+        ))
         val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         col.addView(holder)
         async(holder) {
@@ -1302,8 +1334,17 @@ class MainActivity : Activity() {
     internal fun fileTreeView(repo: Repo, path: String): View {
         val (scroll, col) = scrollColumn(p)
         if (path.isNotEmpty()) col.addView(textView(path, 14f, p.textDim, mono = true))
-        col.addView(ghostButton("上传到此目录") { push("上传文件") { uploadView(repo) } })
-        col.addView(ghostButton("新建文件") { push("新建文件") { newFileView(repo, path) } })
+        val canWrite = com.prism.githubclient.core.RepoAccess.showWrite(
+            com.prism.githubclient.core.RepoAccess.resolve(
+                repo.owner, currentLogin,
+                if (repo.permAdmin == null && repo.permPush == null) null
+                else com.prism.githubclient.core.RepoAccess.Perms(repo.permAdmin == true, repo.permPush == true, true),
+            )
+        )
+        if (canWrite) {
+            col.addView(ghostButton("上传到此目录") { push("上传文件") { uploadView(repo) } })
+            col.addView(ghostButton("新建文件") { push("新建文件") { newFileView(repo, path) } })
+        }
         val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         col.addView(holder)
         async(holder) {

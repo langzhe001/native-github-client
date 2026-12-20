@@ -10,6 +10,7 @@ data class Repo(
     val language: String?, val stars: Long, val forks: Long,
     val defaultBranch: String, val updatedAt: String?, val htmlUrl: String?,
     val topics: List<String>, val pushedAt: String? = null,
+    val permAdmin: Boolean? = null, val permPush: Boolean? = null,
 )
 
 data class ContentItem(
@@ -61,6 +62,8 @@ object Parse {
             htmlUrl = o.str("html_url"),
             topics = o.arr("topics").mapNotNull { (it as? Json.Str)?.value },
             pushedAt = o.str("pushed_at"),
+            permAdmin = o.obj("permissions")?.bool("admin"),
+            permPush = o.obj("permissions")?.bool("push"),
         )
     }
 
