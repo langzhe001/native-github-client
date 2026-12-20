@@ -13,6 +13,7 @@ import com.prism.githubclient.R
 import com.prism.githubclient.api.GithubApi
 import com.prism.githubclient.api.notifications
 import com.prism.githubclient.auth.PageCacheStore
+import com.prism.githubclient.auth.TokenRefresher
 import com.prism.githubclient.auth.TokenStore
 import com.prism.githubclient.core.RadarEvent
 import com.prism.githubclient.core.RadarEventKind
@@ -79,7 +80,11 @@ object RadarPoller {
                 RadarStore.saveConfig(context, config.copy(lastError = "未登录，雷达暂停"))
                 return emptyList()
             }
-            val api = GithubApi(GithubHttp(tokenProvider = { token }))
+            val refresher = TokenRefresher(context)
+            val api = GithubApi(GithubHttp(
+                tokenProvider = { TokenStore(context).load()?.second },
+                authRefresher = { force, used -> refresher.ensureFresh(force, used) },
+            ))
             api.cache = PageCacheStore(context).cacheFor(token)
             val now = System.currentTimeMillis()
             var state = RadarStore.state

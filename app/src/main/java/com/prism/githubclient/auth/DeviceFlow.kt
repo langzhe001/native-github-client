@@ -1,6 +1,8 @@
 package com.prism.githubclient.auth
 
 import com.prism.githubclient.core.Json
+import com.prism.githubclient.core.RefreshLogic
+import com.prism.githubclient.core.TokenGrant
 import com.prism.githubclient.core.Whitelist
 import com.prism.githubclient.net.GithubHttp
 import java.net.URLEncoder
@@ -22,7 +24,7 @@ object DeviceFlow {
     )
 
     sealed class PollResult {
-        data class Success(val token: String) : PollResult()
+        data class Success(val grant: TokenGrant) : PollResult()
         object Pending : PollResult()
         data class SlowDown(val intervalSec: Long) : PollResult()
         data class Failed(val message: String) : PollResult()
@@ -68,7 +70,7 @@ object DeviceFlow {
         )
         val j = Json.parse(resp.bodyText()) as? Json.Obj
             ?: return PollResult.Failed("响应异常 HTTP ${resp.status}")
-        j.str("access_token")?.let { return PollResult.Success(it) }
+        RefreshLogic.parseGrant(j, System.currentTimeMillis())?.let { return PollResult.Success(it) }
         return when (j.str("error")) {
             "authorization_pending" -> PollResult.Pending
             "slow_down" -> PollResult.SlowDown(j.long("interval") ?: 10)
@@ -76,5 +78,46 @@ object DeviceFlow {
             "access_denied" -> PollResult.Failed("已在网页端拒绝授权")
             else -> PollResult.Failed(j.str("error_description") ?: j.str("error") ?: "登录失败")
         }
+    }
+
+    sealed class RefreshResult {
+        data class Success(val grant: TokenGrant) : RefreshResult()
+        /** permanent=true 表示刷新令牌已失效/被撤销，只能重新登录。 */
+        data class Failed(val message: String, val permanent: Boolean) : RefreshResult()
+    }
+
+    /**
+     * 用 refresh_token 换新 access token（OAuth App 开令牌过期时）。
+     * GitHub 可能轮换 refresh_token，响应令牌组整体保存。
+     * 调用方须用不带 Authorization 的 http，避免旧令牌附到 github.com。
+     */
+    fun refresh(http: GithubHttp, clientId: String, refreshToken: String): RefreshResult {
+        val resp = try {
+            http.request(
+                "POST", "https://github.com/login/oauth/access_token",
+                body = form(
+                    mapOf(
+                        "client_id" to clientId,
+                        "grant_type" to "refresh_token",
+                        "refresh_token" to refreshToken,
+                    )
+                ),
+                contentType = "application/x-www-form-urlencoded",
+                accept = "application/json",
+            )
+        } catch (e: Exception) {
+            return RefreshResult.Failed("续期请求失败：" + (e.message ?: "网络异常"), permanent = false)
+        }
+        val j = Json.parse(resp.bodyText()) as? Json.Obj
+            ?: return RefreshResult.Failed("续期响应异常 HTTP " + resp.status, permanent = false)
+        RefreshLogic.parseGrant(j, System.currentTimeMillis())
+            ?.let { return RefreshResult.Success(it) }
+        val error = j.str("error")
+        return RefreshResult.Failed(
+            if (RefreshLogic.isPermanentFailure(error))
+                "刷新令牌已失效或被撤销（" + error + "），请重新登录"
+            else j.str("error_description") ?: error ?: ("续期失败 HTTP " + resp.status),
+            permanent = RefreshLogic.isPermanentFailure(error),
+        )
     }
 }

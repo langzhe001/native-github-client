@@ -21,6 +21,7 @@ import com.prism.githubclient.api.Repo
 import com.prism.githubclient.auth.DeviceFlow
 import com.prism.githubclient.auth.PageCacheStore
 import com.prism.githubclient.core.PageCache
+import com.prism.githubclient.auth.TokenRefresher
 import com.prism.githubclient.auth.TokenStore
 import com.prism.githubclient.core.Markdown
 import com.prism.githubclient.net.ApiException
@@ -201,7 +202,11 @@ class MainActivity : Activity() {
         tokenStore.load()?.let { (kind, tok) -> tokenKind = kind; token = tok }
         currentLogin = tokenStore.vault().active?.login
         DownloadManager.currentAccount = currentLogin
-        http = GithubHttp(tokenProvider = { token })
+        val refresher = TokenRefresher(this) { newToken -> token = newToken }
+        http = GithubHttp(
+            tokenProvider = { token },
+            authRefresher = { force, used -> refresher.ensureFresh(force, used) },
+        )
         api = GithubApi(http)
         token?.let { api.cache = pageCacheStore.cacheFor(it) }
         if (token == null) showLogin() else showShell()
@@ -478,7 +483,7 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     container.removeAllViews()
                     val msg = when {
-                        e is ApiException && e.status == 401 -> "登录已失效，请重新登录"
+                        e is ApiException && e.status == 401 -> TokenRefresher.failureText()
                         e is ApiException && e.rateLimited -> "触发 GitHub 限流，请稍后再试"
                         else -> e?.message ?: "请求失败"
                     }
@@ -734,7 +739,7 @@ class MainActivity : Activity() {
                     when (val r = DeviceFlow.poll(http, clientId, dc.deviceCode)) {
                         is DeviceFlow.PollResult.Success -> {
                             polling.set(false)
-                            runOnUiThread { verifyAndSave(r.token, "device", status) }
+                            runOnUiThread { verifyAndSave(r.grant.accessToken, "device", status, r.grant) }
                             return@Thread
                         }
                         is DeviceFlow.PollResult.Pending -> Unit
@@ -753,7 +758,10 @@ class MainActivity : Activity() {
         }.start()
     }
 
-    private fun verifyAndSave(tok: String, kind: String, status: TextView) {
+    private fun verifyAndSave(
+        tok: String, kind: String, status: TextView,
+        grant: com.prism.githubclient.core.TokenGrant? = null,
+    ) {
         status.text = "正在验证…"
         val old = token
         token = tok
@@ -761,7 +769,7 @@ class MainActivity : Activity() {
             try {
                 api.cache = pageCacheStore.cacheFor(tok)
                 val me = api.me()
-                tokenStore.saveAccount(me.login, kind, tok)
+                tokenStore.saveAccount(me.login, kind, tok, grant)
                 tokenKind = kind
                 currentLogin = me.login
                 DownloadManager.currentAccount = me.login

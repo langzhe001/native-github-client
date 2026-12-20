@@ -10,6 +10,7 @@ import com.prism.githubclient.MainActivity
 import com.prism.githubclient.R
 import com.prism.githubclient.api.GithubApi
 import com.prism.githubclient.api.downloadSource
+import com.prism.githubclient.auth.TokenRefresher
 import com.prism.githubclient.auth.TokenStore
 import com.prism.githubclient.core.DownloadLogic
 import com.prism.githubclient.core.DownloadRecord
@@ -263,8 +264,11 @@ object DownloadManager {
 
     private fun download(record: DownloadRecord) {
         val ctx = appContext!!
-        val token = TokenStore(ctx).load()?.second
-        val api = GithubApi(GithubHttp(tokenProvider = { token }))
+        val refresher = TokenRefresher(ctx)
+        val api = GithubApi(GithubHttp(
+            tokenProvider = { TokenStore(ctx).load()?.second },
+            authRefresher = { force, used -> refresher.ensureFresh(force, used) },
+        ))
         val source = api.downloadSource(record)
         val part = partFile(record)
         val existing = part.length()

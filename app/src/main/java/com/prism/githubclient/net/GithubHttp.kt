@@ -35,7 +35,23 @@ class ApiException(val status: Int, message: String, val rateLimited: Boolean = 
 open class GithubHttp(
     private val tokenProvider: () -> String?,
     private val log: (String) -> Unit = {},
+    /**
+     * 令牌续期钩子（v0.20.1）：(force, usedToken) -> 是否已换新。
+     * 请求前 force=false 主动续（临近过期），遇 401 force=true 强制续后重试一次。
+     * 只对 api.github.com 触发；刷新请求本身不走带钩子的实例，防递归。
+     */
+    private val authRefresher: ((Boolean, String?) -> Boolean)? = null,
 ) {
+    @Volatile private var lastUsedToken: String? = null
+
+    private fun provideToken(): String? {
+        val t = tokenProvider()
+        lastUsedToken = t
+        return t
+    }
+
+    private fun isApiHost(url: String): Boolean =
+        Whitelist.check(url).host == "api.github.com"
     private val gate = Semaphore(4)
     // 下载单独限流：长下载不占 API 并发额度
     private val downloadGate = Semaphore(2)
@@ -50,11 +66,26 @@ open class GithubHttp(
         downloadContext: Boolean = false,
         maxBodyBytes: Int = 8 * 1024 * 1024,
     ): HttpResponse {
+        // 临近过期主动续期（失败不拦请求，401 时还会强制续一次）
+        if (authRefresher != null && isApiHost(url)) {
+            runCatching { authRefresher?.invoke(false, null) }
+        }
         gate.acquire()
         try {
             var attempt = 0
+            var authRetried = false
             while (true) {
                 val resp = executeOnce(method, url, body, contentType, accept, extraHeaders, downloadContext, maxBodyBytes)
+                if (resp.status == 401 && !authRetried && authRefresher != null && isApiHost(url)) {
+                    authRetried = true
+                    val refreshed = runCatching {
+                        authRefresher?.invoke(true, lastUsedToken)
+                    }.getOrDefault(false) ?: false
+                    if (refreshed) {
+                        log("401 已自动续期，重试一次 ${Redact.url(url)}")
+                        continue
+                    }
+                }
                 val delay = HttpPolicy.retryDelayMs(
                     method, resp.status, resp.headers, attempt, System.currentTimeMillis() / 1000
                 )
@@ -68,7 +99,7 @@ open class GithubHttp(
         }
     }
 
-    private fun executeOnce(
+    internal open fun executeOnce(
         method: String, startUrl: String, body: ByteArray?, contentType: String?,
         accept: String, extraHeaders: Map<String, String>, downloadContext: Boolean, maxBodyBytes: Int,
     ): HttpResponse {
@@ -90,7 +121,7 @@ open class GithubHttp(
                 setRequestProperty("User-Agent", "PrismGitHubClient/0.1.0")
                 // Token 只附官方 API 域；下载例外与图片域永不带
                 if (check.verdict == Whitelist.Verdict.OFFICIAL && Whitelist.mayAttachToken(url)) {
-                    tokenProvider()?.let { setRequestProperty("Authorization", "Bearer $it") }
+                    provideToken()?.let { setRequestProperty("Authorization", "Bearer $it") }
                 }
                 for ((k, v) in extraHeaders) setRequestProperty(k, v)
                 if (body != null) {
@@ -174,7 +205,17 @@ open class GithubHttp(
      * 不做限流退避重试：失败由下载管理器标记，用户重试/续传。
      */
     fun openDownload(url: String, accept: String, rangeStart: Long = 0): DownloadStream {
+        if (authRefresher != null && isApiHost(url)) {
+            runCatching { authRefresher?.invoke(false, null) }
+        }
+        return openDownloadOnce(url, accept, rangeStart, authRetried = false)
+    }
+
+    private fun openDownloadOnce(
+        url: String, accept: String, rangeStart: Long, authRetried: Boolean,
+    ): DownloadStream {
         downloadGate.acquire()
+        var handedOff = false // 401 续期重试已交接额度，外层 catch 不再重复释放
         try {
             var current = url
             var ctx = false
@@ -194,7 +235,7 @@ open class GithubHttp(
                     setRequestProperty("User-Agent", "PrismGitHubClient/0.10.0")
                     if (rangeStart > 0) setRequestProperty("Range", "bytes=$rangeStart-")
                     if (check.verdict == Whitelist.Verdict.OFFICIAL && Whitelist.mayAttachToken(current)) {
-                        tokenProvider()?.let { setRequestProperty("Authorization", "Bearer $it") }
+                        provideToken()?.let { setRequestProperty("Authorization", "Bearer $it") }
                     }
                 }
                 val status = conn.responseCode
@@ -223,13 +264,25 @@ open class GithubHttp(
                         continue
                     }
                 }
+                if (status == 401 && !authRetried && authRefresher != null && isApiHost(url)) {
+                    val refreshed = runCatching {
+                        authRefresher?.invoke(true, lastUsedToken)
+                    }.getOrDefault(false) ?: false
+                    if (refreshed) {
+                        conn.disconnect()
+                        handedOff = true
+                        downloadGate.release()
+                        log("下载 401 已自动续期，重试一次 ${Redact.url(url)}")
+                        return openDownloadOnce(url, accept, rangeStart, authRetried = true)
+                    }
+                }
                 val stream = (if (status >= 400) conn.errorStream else conn.inputStream)
                     ?: java.io.ByteArrayInputStream(ByteArray(0))
                 log("下载 GET ${Redact.url(current)} -> $status")
                 return DownloadStream(status, headers, stream, conn) { downloadGate.release() }
             }
         } catch (e: Exception) {
-            downloadGate.release()
+            if (!handedOff) downloadGate.release()
             throw e
         }
     }

@@ -320,7 +320,7 @@ fun MainActivity.healthBoardView(): View {
             } catch (e: ApiException) {
                 notice = when {
                     e.rateLimited -> "触发 GitHub 限流，请稍后再试（已保留缓存视图）"
-                    e.status == 401 -> "登录已失效，请重新登录"
+                    e.status == 401 -> com.prism.githubclient.auth.TokenRefresher.failureText()
                     else -> e.message ?: "请求失败"
                 }
                 progress = ""

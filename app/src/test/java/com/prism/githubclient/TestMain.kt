@@ -164,6 +164,11 @@ import com.prism.githubclient.core.PageCache
 import com.prism.githubclient.api.CacheMissException
 import com.prism.githubclient.api.GithubApi
 import com.prism.githubclient.net.GithubHttp
+import com.prism.githubclient.core.AccountLogic
+import com.prism.githubclient.core.AccountVault
+import com.prism.githubclient.core.RefreshGate
+import com.prism.githubclient.core.RefreshLogic
+import com.prism.githubclient.core.TokenGrant
 import com.prism.githubclient.net.HttpResponse
 import com.prism.githubclient.core.UserSocialLogic
 import com.prism.githubclient.api.SponsorParse
@@ -2735,6 +2740,132 @@ fun main() {
         ) }
         api.enqueuePull("P1")
         check("final gql enqueue", last().third.contains("enqueuePullRequest"))
+    }
+
+
+    // ---- 刷新令牌（v0.20.1）----
+    run {
+        val now = 1_700_000_000_000L
+        val grant = RefreshLogic.parseGrant(
+            Json.parse(
+                """{"access_token":"a1","refresh_token":"r1","expires_in":28800,""" +
+                    """"refresh_token_expires_in":15897600,"token_type":"bearer"}"""
+            ) as Json.Obj, now,
+        )
+        check("refresh parse grant", grant?.accessToken == "a1" && grant.refreshToken == "r1")
+        check("refresh parse access expiry", grant?.accessExpiresAtMs == now + 28800_000L)
+        check("refresh parse refresh expiry", grant?.refreshExpiresAtMs == now + 15897600_000L)
+        val longGrant = RefreshLogic.parseGrant(
+            Json.parse("""{"access_token":"a2"}""") as Json.Obj, now,
+        )
+        check("refresh parse long-lived", longGrant?.refreshToken == null && longGrant?.accessExpiresAtMs == 0L)
+        check("refresh parse no access null",
+            RefreshLogic.parseGrant(Json.parse("""{"error":"bad_refresh_token"}""") as Json.Obj, now) == null)
+        check("refresh needs within skew",
+            RefreshLogic.needsRefresh(now + 4 * 60_000, now) &&
+                !RefreshLogic.needsRefresh(now + 6 * 60_000, now) &&
+                RefreshLogic.needsRefresh(now - 1, now))
+        check("refresh long-lived never needs", !RefreshLogic.needsRefresh(0, now))
+        check("refresh expired judge",
+            RefreshLogic.refreshExpired(now - 1, now) && !RefreshLogic.refreshExpired(now + 1, now) &&
+                !RefreshLogic.refreshExpired(0, now))
+        check("refresh permanent failure",
+            RefreshLogic.isPermanentFailure("bad_refresh_token") &&
+                RefreshLogic.isPermanentFailure("invalid_grant") &&
+                !RefreshLogic.isPermanentFailure("temporarily_unavailable") &&
+                !RefreshLogic.isPermanentFailure(null))
+
+        // 保险库：刷新信息往返、多账号隔离、轮换、重登清理、移除清理、旧格式兼容
+        var vault = AccountVault()
+            .upsert("Alice", "device", "a1", now, TokenGrant("a1", "r1", now + 1000, now + 2000))
+            .upsert("bob", "pat", "p1", now)
+        val decoded = AccountLogic.decode(AccountLogic.encode(vault))
+        check("vault refresh roundtrip",
+            decoded.grantOf("alice")?.refreshToken == "r1" &&
+                decoded.grantOf("alice")?.accessExpiresAtMs == now + 1000 &&
+                decoded.grantOf("bob")?.refreshToken == null)
+        vault = vault.updateGrant("alice", TokenGrant("a2", "r2", now + 3000, now + 4000))
+        check("vault rotation saved",
+            vault.tokenOf("alice") == "a2" && vault.grantOf("alice")?.refreshToken == "r2" &&
+                vault.tokenOf("bob") == "p1")
+        vault = vault.updateGrant("alice", TokenGrant("a3", null, now + 5000, 0))
+        check("vault rotation keeps old refresh when absent",
+            vault.grantOf("alice")?.refreshToken == "r2" &&
+                vault.grantOf("alice")?.refreshExpiresAtMs == now + 4000)
+        val relogin = vault.upsert("alice", "pat", "p9", now)
+        check("vault relogin clears refresh", relogin.grantOf("alice")?.refreshToken == null)
+        val removed = vault.remove("alice")
+        check("vault remove clears refresh",
+            removed.grantOf("alice") == null && removed.refreshTokens.isEmpty())
+        val oldFormat = AccountLogic.decode(
+            """{"active":"alice","accounts":[{"login":"alice","kind":"device","addedAt":1,"token":"a1"}]}"""
+        )
+        check("vault old format compat",
+            oldFormat.tokenOf("alice") == "a1" && oldFormat.grantOf("alice")?.refreshToken == null)
+
+        // 并发合并：8 线程同时续期，网络刷新只执行一次
+        val gate = RefreshGate()
+        val refreshCount = java.util.concurrent.atomic.AtomicInteger(0)
+        val sharedToken = java.util.concurrent.atomic.AtomicReference("old")
+        val threads = (1..8).map {
+            Thread {
+                gate.exclusive {
+                    if (sharedToken.get() == "old") {
+                        refreshCount.incrementAndGet()
+                        Thread.sleep(30)
+                        sharedToken.set("new")
+                    }
+                }
+            }
+        }
+        threads.forEach { it.start() }
+        threads.forEach { it.join() }
+        check("refresh gate merges concurrent", refreshCount.get() == 1 && sharedToken.get() == "new")
+
+        // GithubHttp：401 自动续期重试一次；续期失败不重试；非 api 域不触发
+        var currentToken = "old"
+        var refreshCalls = 0
+        var proactiveCalls = 0
+        class AuthHttp(
+            provider: () -> String?,
+            refresher: (Boolean, String?) -> Boolean,
+        ) : GithubHttp(tokenProvider = provider, authRefresher = refresher) {
+            var calls = 0
+            var responder: () -> HttpResponse = { HttpResponse(200, emptyMap(), ByteArray(0), "") }
+            override fun executeOnce(
+                method: String, startUrl: String, body: ByteArray?, contentType: String?,
+                accept: String, extraHeaders: Map<String, String>,
+                downloadContext: Boolean, maxBodyBytes: Int,
+            ): HttpResponse {
+                calls++
+                // 模拟 executeOnce 内 provideToken 记录所用令牌
+                return responder()
+            }
+        }
+        val authHttp = AuthHttp({ currentToken }) { force, used ->
+            if (!force) { proactiveCalls++; false } else {
+                refreshCalls++
+                if (used == "old" || used == null) { currentToken = "new"; true } else false
+            }
+        }
+        authHttp.responder = {
+            if (currentToken == "old") HttpResponse(401, emptyMap(), ByteArray(0), "")
+            else HttpResponse(200, emptyMap(), "{}".toByteArray(), "")
+        }
+        // lastUsedToken 由真实 executeOnce 记录；替身不记录时 used=null，续期仍应重试
+        val resp401 = authHttp.request("GET", "https://api.github.com/user")
+        check("http 401 refresh retry", resp401.status == 200 && authHttp.calls == 2 && refreshCalls == 1)
+        check("http proactive refresh called", proactiveCalls == 1)
+        currentToken = "old"
+        val failHttp = AuthHttp({ currentToken }) { force, _ -> if (!force) false else false }
+        failHttp.responder = { HttpResponse(401, emptyMap(), ByteArray(0), "") }
+        val respFail = failHttp.request("GET", "https://api.github.com/user")
+        check("http 401 refresh fail no retry", respFail.status == 401 && failHttp.calls == 1)
+        var nonApiRefresh = 0
+        val webHttp = AuthHttp({ "old" }) { _, _ -> nonApiRefresh++; true }
+        webHttp.responder = { HttpResponse(401, emptyMap(), ByteArray(0), "") }
+        webHttp.request("POST", "https://github.com/login/oauth/access_token")
+        check("http non-api no refresh", nonApiRefresh == 0 && webHttp.calls == 1)
     }
 
     println("RESULT passed=$passed failed=$failed")

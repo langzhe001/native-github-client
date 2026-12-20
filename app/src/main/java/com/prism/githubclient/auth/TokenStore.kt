@@ -137,8 +137,16 @@ class TokenStore(context: Context) {
     }
 
     /** 登录验证成功后写入账号并设为当前。 */
-    fun saveAccount(login: String, kind: String, token: String) {
-        persistVault(vault().upsert(login, kind, token, System.currentTimeMillis()))
+    fun saveAccount(
+        login: String, kind: String, token: String,
+        grant: com.prism.githubclient.core.TokenGrant? = null,
+    ) {
+        persistVault(vault().upsert(login, kind, token, System.currentTimeMillis(), grant))
+    }
+
+    /** 续期成功后更新账号令牌组（refresh token 轮换一并保存）。 */
+    fun updateGrant(login: String, grant: com.prism.githubclient.core.TokenGrant) {
+        persistVault(vault().updateGrant(login, grant))
     }
 
     /** 切换当前账号，返回 (kind, token)；账号不存在返回 null。 */

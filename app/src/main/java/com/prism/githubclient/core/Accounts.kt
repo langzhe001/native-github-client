@@ -19,18 +19,61 @@ data class AccountVault(
     /** login(lowercase) -> token，仅内存/加密文件内存在。 */
     val tokens: Map<String, String> = emptyMap(),
     val activeId: String? = null,
+    /** login(lowercase) -> refresh token（v0.20.1，仅设备码且 OAuth App 开过期时有）。 */
+    val refreshTokens: Map<String, String> = emptyMap(),
+    /** login(lowercase) -> access token 过期时刻 ms（0/缺失 = 长期有效）。 */
+    val accessExpiresAt: Map<String, Long> = emptyMap(),
+    /** login(lowercase) -> refresh token 过期时刻 ms。 */
+    val refreshExpiresAt: Map<String, Long> = emptyMap(),
 ) {
     val active: AccountProfile? get() = accounts.firstOrNull { it.id == activeId }
     fun tokenOf(id: String): String? = tokens[id.lowercase()]
 
     /** 登录成功后写入/更新账号并设为当前（同账号重登只换令牌与方式）。 */
-    fun upsert(login: String, kind: String, token: String, now: Long): AccountVault {
+    fun upsert(
+        login: String, kind: String, token: String, now: Long,
+        grant: TokenGrant? = null,
+    ): AccountVault {
         val id = login.lowercase()
         val existing = accounts.firstOrNull { it.id == id }
         val profile = AccountProfile(login, kind, existing?.addedAt ?: now)
         val list = if (existing == null) accounts + profile
         else accounts.map { if (it.id == id) profile else it }
-        return copy(accounts = list, tokens = tokens + (id to token), activeId = id)
+        // 重登无刷新令牌（PAT/未开过期）时清掉旧刷新信息，防拿旧令牌续新登录
+        val base = copy(
+            accounts = list, tokens = tokens + (id to token), activeId = id,
+            refreshTokens = refreshTokens - id,
+            accessExpiresAt = accessExpiresAt - id,
+            refreshExpiresAt = refreshExpiresAt - id,
+        )
+        return if (grant?.refreshToken != null) base.updateGrant(id, grant) else base
+    }
+
+    /** 续期成功后写入新令牌（refresh token 可能轮换，一并保存）；账号不存在返回原样。 */
+    fun updateGrant(id: String, grant: TokenGrant): AccountVault {
+        val key = id.lowercase()
+        if (accounts.none { it.id == key }) return this
+        return copy(
+            tokens = tokens + (key to grant.accessToken),
+            refreshTokens = grant.refreshToken?.let { refreshTokens + (key to it) }
+                ?: refreshTokens,
+            accessExpiresAt = if (grant.accessExpiresAtMs > 0)
+                accessExpiresAt + (key to grant.accessExpiresAtMs) else accessExpiresAt - key,
+            refreshExpiresAt = if (grant.refreshExpiresAtMs > 0)
+                refreshExpiresAt + (key to grant.refreshExpiresAtMs) else refreshExpiresAt,
+        )
+    }
+
+    /** 取账号的令牌组（无刷新信息时 refreshToken=null、过期=0）。 */
+    fun grantOf(id: String): TokenGrant? {
+        val key = id.lowercase()
+        val token = tokens[key] ?: return null
+        return TokenGrant(
+            accessToken = token,
+            refreshToken = refreshTokens[key],
+            accessExpiresAtMs = accessExpiresAt[key] ?: 0,
+            refreshExpiresAtMs = refreshExpiresAt[key] ?: 0,
+        )
     }
 
     /** 切换当前账号；不存在返回 null。 */
@@ -45,7 +88,12 @@ data class AccountVault(
         val key = id.lowercase()
         val list = accounts.filter { it.id != key }
         val nextActive = if (activeId == key) list.firstOrNull()?.id else activeId
-        return copy(accounts = list, tokens = tokens - key, activeId = nextActive)
+        return copy(
+            accounts = list, tokens = tokens - key, activeId = nextActive,
+            refreshTokens = refreshTokens - key,
+            accessExpiresAt = accessExpiresAt - key,
+            refreshExpiresAt = refreshExpiresAt - key,
+        )
     }
 }
 
@@ -64,6 +112,9 @@ object AccountLogic {
             Json.objOf(
                 "login" to it.login, "kind" to it.kind, "addedAt" to it.addedAt,
                 "token" to vault.tokens[it.id],
+                "refreshToken" to vault.refreshTokens[it.id],
+                "accessExpiresAt" to vault.accessExpiresAt[it.id],
+                "refreshExpiresAt" to vault.refreshExpiresAt[it.id],
             )
         },
     ).render()
@@ -74,6 +125,9 @@ object AccountLogic {
             ?: return AccountVault()
         val profiles = mutableListOf<AccountProfile>()
         val tokens = mutableMapOf<String, String>()
+        val refreshTokens = mutableMapOf<String, String>()
+        val accessExpiresAt = mutableMapOf<String, Long>()
+        val refreshExpiresAt = mutableMapOf<String, Long>()
         for (item in root.arr("accounts")) {
             val o = item as? Json.Obj ?: continue
             val login = o.str("login")?.takeIf { it.isNotBlank() } ?: continue
@@ -81,10 +135,13 @@ object AccountLogic {
             val p = AccountProfile(login, o.str("kind") ?: "pat", o.long("addedAt") ?: 0)
             if (profiles.none { it.id == p.id }) profiles.add(p)
             tokens[p.id] = token
+            o.str("refreshToken")?.takeIf { it.isNotEmpty() }?.let { refreshTokens[p.id] = it }
+            o.long("accessExpiresAt")?.takeIf { it > 0 }?.let { accessExpiresAt[p.id] = it }
+            o.long("refreshExpiresAt")?.takeIf { it > 0 }?.let { refreshExpiresAt[p.id] = it }
         }
         val activeRaw = root.str("active")?.lowercase()
         val active = if (profiles.any { it.id == activeRaw }) activeRaw
         else profiles.firstOrNull()?.id
-        return AccountVault(profiles, tokens, active)
+        return AccountVault(profiles, tokens, active, refreshTokens, accessExpiresAt, refreshExpiresAt)
     }
 }
