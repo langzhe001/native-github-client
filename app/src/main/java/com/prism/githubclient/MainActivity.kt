@@ -395,6 +395,13 @@ class MainActivity : Activity() {
             bold = true).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
+        // 手动刷新（v0.27.0）：重建当前页（缓存先行+保滚动），不丢位置
+        bar.addView(textView("刷新", 13.5f, p.accent, bold = true).apply {
+            background = glass(p, Palette.R_PILL)
+            setPadding(dp(13), dp(7), dp(13), dp(7))
+            isClickable = true
+            setOnClickListener { refreshCurrentPage() }
+        })
         column.addView(bar)
         val content = entry.view!!
         (content.parent as? android.view.ViewGroup)?.removeView(content)
