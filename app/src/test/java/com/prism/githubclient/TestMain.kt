@@ -3276,6 +3276,68 @@ fun main() {
             && back.rules == setOf("max_file_size", "file_path_restriction"))
     }
 
+
+    // ---- v0.28.0 主密钥判定 + 口令加密导出导入 ----
+    run {
+        val M = com.prism.githubclient.core.MasterKeyLogic
+        check("keycount none", M.status(0) == com.prism.githubclient.core.MasterKeyLogic.Status.NONE)
+        check("keycount ok one", M.status(1) == com.prism.githubclient.core.MasterKeyLogic.Status.OK
+            && M.statusText(1).contains("1 把"))
+        check("keycount excess", M.status(4) == com.prism.githubclient.core.MasterKeyLogic.Status.EXCESS
+            && M.statusText(4).contains("超额"))
+        check("keycount guidance no delete", M.EXCESS_GUIDANCE.contains("绝不删除")
+            && M.EXCESS_GUIDANCE.contains("卸载"))
+        check("keycount master alias stable", M.MASTER_ALIAS == "github_token_key_v1"
+            && M.legacyAliases.size == 3 && M.MASTER_ALIAS !in M.legacyAliases)
+
+        val X = com.prism.githubclient.core.ExportLogic
+        val entries = mapOf(
+            "accounts-meta.json" to "{\"active\":\"lz\"}",
+            "signing/a.json" to "{\"id\":\"a\"}",
+            "templates/t.json" to "{}",
+            "radar/radar-x.json" to "{}",
+            "theme.json" to "{}",
+            "downloads-records.json" to "[]",
+            "editor-workspace/note.md" to "# hi\n中文",
+        )
+        val envelope = X.encryptExport(entries, "correct horse", 123456789L)
+        check("export envelope no plaintext", !envelope.contains("note.md")
+            && !envelope.contains("中文") && envelope.contains("prism-github-export"))
+        check("export roundtrip", X.decryptExport(envelope, "correct horse") == entries)
+        check("export wrong password", runCatching {
+            X.decryptExport(envelope, "wrong password")
+        }.isFailure)
+        check("export tamper detected", runCatching {
+            val tampered = envelope.replaceFirst(
+                Regex("\"data\":\"[A-Za-z0-9+/=]{8}"),
+                "\"data\":\"AAAAAAAA",
+            )
+            X.decryptExport(tampered, "correct horse")
+        }.isFailure)
+        check("export short password rejected", runCatching {
+            X.encryptExport(entries, "short", 0L)
+        }.isFailure)
+        check("export entry whitelist", X.validateEntryName("signing/a.json")
+            && !X.validateEntryName("../evil")
+            && !X.validateEntryName("etc/passwd")
+            && !X.validateEntryName("/abs/path"))
+        check("export pack rejects bad entry", runCatching {
+            X.packPlain(mapOf("../evil" to "x"), 0L)
+        }.isFailure)
+        val plain = X.packPlain(entries, 1L)
+        check("export unpack integrity", X.unpackPlain(plain) == entries)
+        check("export unpack tamper", runCatching {
+            X.unpackPlain(plain.replace("# hi", "# ho"))
+        }.isFailure)
+        check("export summary categories", X.summarize(entries).let {
+            it["签名档案"] == 1 && it["账号配置（不含令牌）"] == 1
+                && it["编辑器本地文件"] == 1
+        })
+        check("export random salt differs",
+            X.encryptExport(entries, "correct horse", 1L) !=
+                X.encryptExport(entries, "correct horse", 1L))
+    }
+
     println("RESULT passed=$passed failed=$failed")
     if (failed > 0) kotlin.system.exitProcess(1)
 }
