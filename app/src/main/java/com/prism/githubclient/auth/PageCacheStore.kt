@@ -1,52 +1,18 @@
 package com.prism.githubclient.auth
 
 import android.content.Context
-import android.security.keystore.KeyGenParameterSpec
-import android.security.keystore.KeyProperties
 import com.prism.githubclient.core.CacheBackend
 import com.prism.githubclient.core.PageCache
 import java.io.File
-import java.security.KeyStore
 import java.security.MessageDigest
-import javax.crypto.Cipher
-import javax.crypto.KeyGenerator
-import javax.crypto.SecretKey
-import javax.crypto.spec.GCMParameterSpec
 
 /**
- * 页面缓存加密落盘：Keystore 只存一把主密钥（进程内取一次句柄），
+ * 页面缓存加密落盘：全应用唯一主密钥（MasterKey，旧缓存密钥只读迁移），
  * 每条缓存用该密钥 AES-256-GCM 加密落 noBackupFilesDir，按账号哈希分目录隔离。
  * 解密失败视为无缓存（不回退明文），条目文件随手删除。
  */
 class PageCacheStore(context: Context) {
     private val root = File(context.noBackupFilesDir, "page-cache")
-    @Volatile private var masterKey: SecretKey? = null
-
-    private fun key(): SecretKey {
-        masterKey?.let { return it }
-        synchronized(this) {
-            masterKey?.let { return it }
-            val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-            val existing = (ks.getEntry(ALIAS, null) as? KeyStore.SecretKeyEntry)?.secretKey
-            val k = existing ?: run {
-                val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
-                fun spec(strongBox: Boolean) = KeyGenParameterSpec.Builder(
-                    ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
-                )
-                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                    .setKeySize(256)
-                    .setRandomizedEncryptionRequired(true)
-                    .apply { if (strongBox) try { setIsStrongBoxBacked(true) } catch (_: Exception) { } }
-                    .build()
-                try { gen.init(spec(true)); gen.generateKey() }
-                catch (_: Exception) { gen.init(spec(false)); gen.generateKey() }
-            }
-            masterKey = k
-            return k
-        }
-    }
-
     private fun accountDir(token: String): File {
         val id = MessageDigest.getInstance("SHA-256").digest(token.toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it) }.take(16)
@@ -68,13 +34,16 @@ class PageCacheStore(context: Context) {
             val f = file(key)
             if (!f.exists()) return null
             return try {
-                val raw = f.readBytes()
-                val ivLen = raw[0].toInt()
-                val iv = raw.copyOfRange(1, 1 + ivLen)
-                val ct = raw.copyOfRange(1 + ivLen, raw.size)
-                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-                cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, iv))
-                cipher.doFinal(ct)
+                val result = MasterKey.decrypt(f.readBytes(), LEGACY_ALIAS)
+                if (result == null) {
+                    f.delete()
+                    null
+                } else {
+                    if (result.usedLegacy) {
+                        runCatching { f.writeBytes(MasterKey.encrypt(result.plain)) }
+                    }
+                    result.plain
+                }
             } catch (_: Exception) {
                 f.delete()
                 null
@@ -83,12 +52,8 @@ class PageCacheStore(context: Context) {
 
         override fun save(key: String, data: ByteArray) {
             try {
-                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-                cipher.init(Cipher.ENCRYPT_MODE, key())
-                val iv = cipher.iv
-                val ct = cipher.doFinal(data)
                 val tmp = File(dir, "$key.tmp")
-                tmp.writeBytes(byteArrayOf(iv.size.toByte()) + iv + ct)
+                tmp.writeBytes(MasterKey.encrypt(data))
                 tmp.renameTo(file(key))
             } catch (_: Exception) { /* 缓存写失败不影响功能 */ }
         }
@@ -107,5 +72,5 @@ class PageCacheStore(context: Context) {
             dir.listFiles()?.sumOf { it.length() } ?: 0L
     }
 
-    companion object { private const val ALIAS = "page_cache_key_v1" }
+    companion object { private const val LEGACY_ALIAS = "page_cache_key_v1" }
 }

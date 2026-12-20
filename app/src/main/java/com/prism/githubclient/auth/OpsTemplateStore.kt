@@ -1,17 +1,10 @@
 package com.prism.githubclient.auth
 
 import android.content.Context
-import android.security.keystore.KeyGenParameterSpec
-import android.security.keystore.KeyProperties
 import com.prism.githubclient.core.OpsTemplate
 import com.prism.githubclient.core.OpsTemplates
 import java.io.File
-import java.security.KeyStore
 import java.security.SecureRandom
-import javax.crypto.Cipher
-import javax.crypto.KeyGenerator
-import javax.crypto.SecretKey
-import javax.crypto.spec.GCMParameterSpec
 
 /**
  * 运维模板存储：每套模板经 AndroidKeyStore AES-256-GCM 信封加密后落
@@ -22,26 +15,6 @@ import javax.crypto.spec.GCMParameterSpec
 class OpsTemplateStore(context: Context) {
     private val dir = File(context.noBackupFilesDir, "templates").apply { mkdirs() }
 
-    private fun key(): SecretKey {
-        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (ks.getEntry(ALIAS, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
-        val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
-        fun spec(strongBox: Boolean) = KeyGenParameterSpec.Builder(
-            ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
-        )
-            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-            .setKeySize(256)
-            .setRandomizedEncryptionRequired(true)
-            .apply { if (strongBox) try { setIsStrongBoxBacked(true) } catch (_: Exception) { } }
-            .build()
-        return try {
-            gen.init(spec(true)); gen.generateKey()
-        } catch (e: Exception) {
-            gen.init(spec(false)); gen.generateKey()
-        }
-    }
-
     fun newId(): String {
         val rand = ByteArray(6).also { SecureRandom().nextBytes(it) }
         return System.currentTimeMillis().toString(36) + "-" +
@@ -51,12 +24,8 @@ class OpsTemplateStore(context: Context) {
     fun save(template: OpsTemplate) {
         val plain = OpsTemplates.encode(template).toByteArray(Charsets.UTF_8)
         try {
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.ENCRYPT_MODE, key())
-            val iv = cipher.iv
-            val ct = cipher.doFinal(plain)
             val tmp = File(dir, template.id + ".bin.tmp")
-            tmp.writeBytes(byteArrayOf(iv.size.toByte()) + iv + ct)
+            tmp.writeBytes(MasterKey.encrypt(plain))
             tmp.renameTo(File(dir, template.id + ".bin"))
         } finally {
             plain.fill(0)
@@ -71,15 +40,15 @@ class OpsTemplateStore(context: Context) {
 
     private fun load(file: File): OpsTemplate? {
         return try {
-            val raw = file.readBytes()
-            val ivLen = raw[0].toInt()
-            val iv = raw.copyOfRange(1, 1 + ivLen)
-            val ct = raw.copyOfRange(1 + ivLen, raw.size)
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, iv))
-            val plain = cipher.doFinal(ct)
+            val result = MasterKey.decrypt(file.readBytes(), LEGACY_ALIAS)
+                ?: return null
+            val plain = result.plain
             try {
-                OpsTemplates.decode(plain.toString(Charsets.UTF_8))
+                val template = OpsTemplates.decode(plain.toString(Charsets.UTF_8))
+                if (result.usedLegacy && template != null) {
+                    runCatching { save(template) } // 迁入主密钥
+                }
+                template
             } finally {
                 plain.fill(0)
             }
@@ -92,5 +61,5 @@ class OpsTemplateStore(context: Context) {
         File(dir, "$id.bin").delete()
     }
 
-    companion object { private const val ALIAS = "ops_templates_key_v1" }
+    companion object { private const val LEGACY_ALIAS = "ops_templates_key_v1" }
 }
