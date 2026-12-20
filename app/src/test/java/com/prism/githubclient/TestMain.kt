@@ -2915,8 +2915,8 @@ fun main() {
         val A = com.prism.githubclient.core.RepoAccess
         check("access owner admin", A.showAdmin(A.resolve("me", "me", null)))
         check("access other readonly", !A.showAdmin(A.resolve("byJoey", "me", null)) && !A.showWrite(A.resolve("byJoey", "me", null)))
-        check("access push write not admin", A.showWrite(A.resolve("x", "me", A.Perms(false, true, true))) && !A.showAdmin(A.resolve("x", "me", A.Perms(false, true, true))))
-        check("access admin implies push", A.showWrite(A.resolve("x", "me", A.Perms(true, false, true))))
+        check("access push write not admin", A.showWrite(A.resolve("x", "me", com.prism.githubclient.core.RepoAccess.Perms(false, true, true))) && !A.showAdmin(A.resolve("x", "me", com.prism.githubclient.core.RepoAccess.Perms(false, true, true))))
+        check("access admin implies push", A.showWrite(A.resolve("x", "me", com.prism.githubclient.core.RepoAccess.Perms(true, false, true))))
         check("access case insensitive owner", A.showAdmin(A.resolve("Me", "me", null)))
     }
 
