@@ -65,7 +65,7 @@ jobs:
             app/src/main/java/com/prism/githubclient/vault/VaultLogic.kt \
             app/src/test/java/com/prism/githubclient/TestMain.kt \
             app/src/test/java/com/prism/githubclient/VaultTest.kt
-          java -jar /tmp/testout/test.jar
+          java -cp /tmp/testout/test.jar com.prism.githubclient.TestMainKt
           java -cp /tmp/testout/test.jar com.prism.githubclient.VaultTest
 
       - name: Decode keystore (if secret set)

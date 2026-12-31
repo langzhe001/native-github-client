@@ -330,7 +330,7 @@ private fun hex(s: String): ByteArray =
 
 private fun ByteArray.hex(): String = joinToString("") { "%02x".format(it) }
 
-fun main() {
+private fun testPart1() {
     // ---- 白名单 ----
     check("wl api official", Whitelist.check("https://api.github.com/user").verdict == Whitelist.Verdict.OFFICIAL)
     check("wl suffix spoof reject", Whitelist.check("https://api.github.com.evil.com/user").verdict == Whitelist.Verdict.REJECT)
@@ -767,6 +767,9 @@ fun main() {
     check("wf yaml tab blocked", WorkflowGen.validateYaml(wfYaml.replace("  push:", "\tpush:")).isNotEmpty())
 
 
+}
+
+private fun testPart2() {
     // ---- 下载管理（v0.10.0）----
     check("dl state pause", DownloadLogic.canPause(DownloadStatus.DOWNLOADING)
         && DownloadLogic.canPause(DownloadStatus.QUEUED)
@@ -1227,6 +1230,9 @@ fun main() {
     check("line of", com.prism.githubclient.core.CodeView.lineOf("a\nb\nc", 4) == 2)
 
 
+}
+
+private fun testPart3() {
     // ---- 组织域纯逻辑（v0.16.0）----
     run {
         val orig = Json.parse("""{"name":"Old","description":"d","members_can_create_repositories":true,"default_repository_permission":"read"}""") as Json.Obj
@@ -1992,6 +1998,9 @@ fun main() {
             runSource.url.endsWith("/actions/runs/9/logs"))
     }
 
+}
+
+private fun testPart4() {
     // ---- 用户与社交长尾逻辑（v0.19.0）----
     run {
         val L = UserSocialLogic
@@ -2436,6 +2445,9 @@ fun main() {
     }
 
 
+}
+
+private fun testPart5() {
     // ---- 长尾第 5 批纯逻辑（v0.20.0）----
     run {
         val L = com.prism.githubclient.core.FinalTailLogic
@@ -3064,6 +3076,9 @@ fun main() {
     }
 
 
+}
+
+private fun testPart6() {
     // ---- v0.25.0 返回体验：保留判定 / 滚动恢复 / 无变化判定 ----
     run {
         val N = com.prism.githubclient.core.NavState
@@ -3678,6 +3693,15 @@ fun main() {
             && routes.any { it.second == "showShell" })
     }
 
+}
+
+fun main() {
+    testPart1()
+    testPart2()
+    testPart3()
+    testPart4()
+    testPart5()
+    testPart6()
     println("RESULT passed=$passed failed=$failed")
     if (failed > 0) kotlin.system.exitProcess(1)
 }
