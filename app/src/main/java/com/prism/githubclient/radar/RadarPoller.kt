@@ -77,7 +77,14 @@ object RadarPoller {
             if (!config.enabled && !manual) return emptyList()
             val token = TokenStore(context).load()?.second
             if (token == null) {
-                RadarStore.saveConfig(context, config.copy(lastError = "未登录，雷达暂停"))
+                val paused = config.copy(
+                    lastError = "未登录，雷达暂停",
+                    nextCheckAt = RadarLogic.nextCheckAt(
+                        System.currentTimeMillis(), config.intervalMinutes, config.failStreak,
+                    ),
+                )
+                RadarStore.saveConfig(context, paused)
+                if (paused.enabled) schedule(context)
                 return emptyList()
             }
             val refresher = TokenRefresher(context)
@@ -99,20 +106,28 @@ object RadarPoller {
                 var releaseTag = baseline?.releaseTag ?: ""
                 var runId = baseline?.runId ?: 0
                 var runConclusion = baseline?.runConclusion ?: ""
+                // 请求失败时保留旧基线：清零会让下轮把旧 Release/失败运行误报为新事件
+                var releaseOk = !config.watchReleases
+                var runOk = !config.watchActions
                 if (config.watchReleases) {
                     try {
                         val latest = api.releases(owner, name).firstOrNull { !it.draft }
+                        releaseOk = true
                         if (latest != null) {
                             RadarLogic.decideRelease(full, baseline, latest.id, latest.tag, now)
                                 ?.let(events::add)
                             releaseId = latest.id
                             releaseTag = latest.tag
+                        } else {
+                            releaseId = 0
+                            releaseTag = ""
                         }
                     } catch (e: Exception) { if (firstError == null) firstError = e }
                 }
                 if (config.watchActions) {
                     try {
                         val run = api.workflowRuns(owner, name).firstOrNull()
+                        runOk = true
                         if (run != null) {
                             RadarLogic.decideRun(full, baseline, run.id, run.conclusion, run.name, now)
                                 ?.let(events::add)
@@ -124,11 +139,13 @@ object RadarPoller {
                         }
                     } catch (e: Exception) { if (firstError == null) firstError = e }
                 }
-                state = state.copy(
-                    baselines = state.baselines + (full to RepoBaseline(
-                        releaseId, releaseTag, runId, runConclusion,
-                    ))
-                )
+                if (baseline != null || (releaseOk && runOk)) {
+                    state = state.copy(
+                        baselines = state.baselines + (full to RepoBaseline(
+                            releaseId, releaseTag, runId, runConclusion,
+                        ))
+                    )
+                }
             }
 
             if (config.watchNotifications) {
@@ -197,6 +214,7 @@ object RadarPoller {
             .setContentTitle(event.title)
             .setContentText(event.body)
             .setContentIntent(pi)
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setAutoCancel(true)
             .build()
         runCatching { nm.notify(event.dedupeKey.hashCode(), notification) }

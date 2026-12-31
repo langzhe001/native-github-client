@@ -5,6 +5,7 @@ import com.prism.githubclient.core.DownloadRecord
 import com.prism.githubclient.core.DownloadStatus
 import com.prism.githubclient.core.OfflineLogic
 import com.prism.githubclient.core.OfflinePack
+import com.prism.githubclient.auth.TokenStore
 import com.prism.githubclient.download.DownloadManager
 import java.io.File
 import java.util.zip.ZipFile
@@ -34,9 +35,17 @@ object OfflineManager {
         }
     }
 
+    private fun activeLogin(context: Context): String? =
+        runCatching { TokenStore(context).vault().active?.login }.getOrNull()
+
     fun packs(context: Context): List<OfflinePack> {
         init(context)
-        return synchronized(lock) { packs.sortedByDescending { it.createdAt } }
+        val login = activeLogin(context)
+        return synchronized(lock) {
+            packs.filter {
+                com.prism.githubclient.core.AccountLogic.belongsTo(it.account, login)
+            }.sortedByDescending { it.createdAt }
+        }
     }
 
     /**
@@ -65,6 +74,7 @@ object OfflineManager {
             id = OfflineLogic.packId(owner, repo, version, now),
             owner = owner, repo = repo, version = version,
             createdAt = now, downloadIds = ids.distinct(),
+            account = activeLogin(context) ?: "",
         )
         synchronized(lock) {
             packs = listOf(pack) + packs
@@ -78,14 +88,35 @@ object OfflineManager {
         init(context)
         val target: OfflinePack?
         val stillUsed: Set<String>
+        val login = activeLogin(context)
         synchronized(lock) {
-            target = packs.firstOrNull { it.id == packId }
+            target = packs.firstOrNull {
+                it.id == packId &&
+                    com.prism.githubclient.core.AccountLogic.belongsTo(it.account, login)
+            }
+            if (target == null) return
             packs = packs.filterNot { it.id == packId }
             stillUsed = packs.flatMap { it.downloadIds }.toSet()
             persistLocked()
         }
         target?.downloadIds?.filterNot { it in stillUsed }
             ?.forEach { DownloadManager.delete(it) }
+    }
+
+    /** 移除账号：删其离线包及成员文件（被其他包引用时保留成员）。 */
+    fun clearAccount(context: Context, login: String) {
+        init(context)
+        val removed: List<OfflinePack>
+        val stillUsed: Set<String>
+        synchronized(lock) {
+            removed = packs.filter { it.account.equals(login, ignoreCase = true) }
+            packs = packs.filterNot { it.account.equals(login, ignoreCase = true) }
+            stillUsed = packs.flatMap { it.downloadIds }.toSet()
+            persistLocked()
+        }
+        removed.flatMap { it.downloadIds }.distinct()
+            .filterNot { it in stillUsed }
+            .forEach { DownloadManager.delete(it) }
     }
 
     fun memberRecords(pack: OfflinePack): List<DownloadRecord> {
@@ -108,7 +139,11 @@ object OfflineManager {
         val out = mutableListOf<ZipEntryInfo>()
         ZipFile(archive).use { zip ->
             val entries = zip.entries()
-            while (entries.hasMoreElements() && out.size < OfflineLogic.MAX_ZIP_ENTRIES) {
+            var scanned = 0
+            while (entries.hasMoreElements() && out.size < OfflineLogic.MAX_ZIP_ENTRIES &&
+                scanned < OfflineLogic.MAX_ZIP_ENTRIES * 4
+            ) {
+                scanned++
                 val e = entries.nextElement()
                 if (!OfflineLogic.isSafeZipEntry(e.name)) continue
                 val display = OfflineLogic.displayPath(e.name)
@@ -127,9 +162,19 @@ object OfflineManager {
             if (entry.size > OfflineLogic.MAX_TEXT_VIEW_BYTES) {
                 throw IllegalStateException("文件过大，不在应用内预览")
             }
-            val bytes = zip.getInputStream(entry).use { it.readBytes() }
-            if (bytes.size > OfflineLogic.MAX_TEXT_VIEW_BYTES) {
-                throw IllegalStateException("文件过大，不在应用内预览")
+            // 有界读：entry.size 可为 -1（未知），无界 readBytes 会被 zip 炸弹撑爆内存
+            val bytes = zip.getInputStream(entry).use { input ->
+                val buf = ByteArray(OfflineLogic.MAX_TEXT_VIEW_BYTES + 1)
+                var total = 0
+                while (total < buf.size) {
+                    val n = input.read(buf, total, buf.size - total)
+                    if (n < 0) break
+                    total += n
+                }
+                if (total > OfflineLogic.MAX_TEXT_VIEW_BYTES) {
+                    throw IllegalStateException("文件过大，不在应用内预览")
+                }
+                buf.copyOf(total)
             }
             return String(bytes, Charsets.UTF_8)
         }

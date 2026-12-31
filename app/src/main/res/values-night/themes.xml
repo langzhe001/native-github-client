@@ -1,10 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 启动/预绘制主题（深色）：与 core 令牌深色标准档对齐（底 #1C1C1C），
+     雾蓝强调色 #7AA2E0。运行时由 applySystemBars 按用户主题覆盖。 -->
 <resources>
     <style name="AppTheme" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowLightStatusBar">false</item>
-        <item name="android:statusBarColor">#181F28</item>
-        <item name="android:navigationBarColor">#181F28</item>
-        <item name="android:windowBackground">#181F28</item>
-        <item name="android:colorAccent">#0A84FF</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:statusBarColor">#1C1C1C</item>
+        <item name="android:navigationBarColor">#1C1C1C</item>
+        <item name="android:navigationBarDividerColor">#38383A</item>
+        <item name="android:windowBackground">#1C1C1C</item>
+        <item name="android:colorAccent">#7AA2E0</item>
     </style>
 </resources>

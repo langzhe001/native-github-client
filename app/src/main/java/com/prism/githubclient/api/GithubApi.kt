@@ -49,7 +49,12 @@ class GithubApi(internal val http: GithubHttp) {
     // 同 URL 并发请求合并（预取与页面撞车时只发一次）
     private val inFlight = ConcurrentHashMap<String, Any>()
 
-    internal fun enc(s: String): String = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
+    internal fun enc(s: String): String {
+        // "." / ".." 段必须编码点号，否则拼进路径会被客户端/服务端规范化
+        // 成路径穿越，跳到别的 API 端点（owner/repo 来自链接或输入时可达）。
+        if (s == "." || s == "..") return s.replace(".", "%2E")
+        return URLEncoder.encode(s, "UTF-8").replace("+", "%20")
+    }
 
     internal fun encPath(path: String): String = path.split('/').joinToString("/") { enc(it) }
 

@@ -20,7 +20,7 @@ object StartupLogic {
 
     /** 异常摘要：类名 + 消息（截断），不含堆栈与敏感数据。 */
     fun summarize(t: Throwable): String {
-        val msg = t.message?.take(120)?.replace('\n', ' ') ?: ""
+        val msg = Redact.text(t.message).take(120).replace('\n', ' ')
         return if (msg.isBlank()) t.javaClass.simpleName
         else "${t.javaClass.simpleName}: $msg"
     }

@@ -139,6 +139,8 @@ class MainActivity : Activity() {
         var builtAtMs: Long = 0L
         var writeGen: Long = -1L
         var themeGen: Long = -1L
+        /** 敏感页（Secrets/签名/账号等）构建时设 FLAG_SECURE，保留页复用时恢复。 */
+        var secure: Boolean = false
     }
 
     private val navStack = mutableListOf<NavEntry>()
@@ -174,7 +176,11 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (resultCode != RESULT_OK) { pickCallback = null; saveCallback?.invoke(null); saveCallback = null; return }
+        if (resultCode != RESULT_OK) {
+            // 取消也要回调空结果，调用方据此收尾，不留悬空等待状态
+            val cb = pickCallback; pickCallback = null; cb?.invoke(emptyList())
+            saveCallback?.invoke(null); saveCallback = null; return
+        }
         when (requestCode) {
             4101, 4102 -> {
                 val uris = mutableListOf<Uri>()
@@ -203,11 +209,13 @@ class MainActivity : Activity() {
             return
         }
         val full = intent.getStringExtra(EXTRA_OPEN_REPO) ?: return
-        val owner = full.substringBefore('/')
-        val name = full.substringAfter('/')
-        if (owner.isBlank() || name.isBlank() || owner == full) return
+        // 外部应用也可构造此 Intent，只接受严格 owner/repo 形态
+        val normalized = com.prism.githubclient.core.RadarLogic.normalizeRepoInput(full)
+            ?: return
+        val owner = normalized.substringBefore('/')
+        val name = normalized.substringAfter('/')
         val dest = intent.getStringExtra(EXTRA_OPEN_REPO_TAB)
-        push(full) {
+        push(normalized) {
             val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             val (scroll, col) = scrollColumn(p)
             col.addView(holder)
@@ -239,14 +247,22 @@ class MainActivity : Activity() {
             p = Palette(com.prism.githubclient.core.ThemeSettingsLogic.DEFAULT, false)
         }
         step("下载管理") { DownloadManager.init(this) }
+        step("保险库网关") {
+            com.prism.githubclient.ui.VaultBackupGatewayHolder.gateway =
+                com.prism.githubclient.ui.VaultGatewayAdapter(this)
+        }
         step("账号存储") {
             tokenStore = TokenStore(this)
             pageCacheStore = PageCacheStore(this)
             tokenStore.load()?.let { (kind, tok) -> tokenKind = kind; token = tok }
             currentLogin = tokenStore.vault().active?.login
         }
-        if (!::tokenStore.isInitialized) tokenStore = TokenStore(this)
-        if (!::pageCacheStore.isInitialized) pageCacheStore = PageCacheStore(this)
+        if (!::tokenStore.isInitialized) {
+            step("账号存储降级") { tokenStore = TokenStore(this) }
+        }
+        if (!::pageCacheStore.isInitialized) {
+            step("缓存存储降级") { pageCacheStore = PageCacheStore(this) }
+        }
         DownloadManager.currentAccount = currentLogin
         step("网络") {
             val refresher = TokenRefresher(this) { newToken -> token = newToken }
@@ -258,8 +274,10 @@ class MainActivity : Activity() {
             token?.let { api.cache = pageCacheStore.cacheFor(it) }
         }
         if (!::api.isInitialized) {
-            http = GithubHttp(tokenProvider = { token })
-            api = GithubApi(http)
+            step("网络降级") {
+                http = GithubHttp(tokenProvider = { token })
+                api = GithubApi(http)
+            }
         }
         val homeStep = com.prism.githubclient.core.StartupLogic.runStep("主页") {
             if (com.prism.githubclient.core.StartupLogic.destination(token) == "login") {
@@ -268,8 +286,11 @@ class MainActivity : Activity() {
         }
         steps += homeStep
         if (!homeStep.ok) {
-            // 主页构建失败：降级登录页，绝不留白屏/闪退
+            // 主页构建失败：降级登录页，绝不留白屏/闪退；账号态一并清掉防串号
             token = null
+            currentLogin = null
+            DownloadManager.currentAccount = null
+            if (::api.isInitialized) api.cache = null
             step("登录页降级") { showLogin() }
         }
         if (token != null && intent?.getBooleanExtra(EXTRA_OPEN_DOWNLOADS, false) == true) {
@@ -398,6 +419,7 @@ class MainActivity : Activity() {
 
     // ---------- 壳与导航 ----------
     private fun showShell() {
+        cancelPrefetch() // 换账号/重登后旧账号预取作废，防串号取数
         window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         navStack.clear()
         tabEntries.clear() // 换账号/重登后旧页一律作废
@@ -414,6 +436,7 @@ class MainActivity : Activity() {
     }
 
     internal fun renderTop() {
+        if (navStack.isEmpty()) return
         window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         val entry = navStack.last()
         val title = entry.title
@@ -451,6 +474,12 @@ class MainActivity : Activity() {
             entry.builtAtMs = System.currentTimeMillis()
             entry.writeGen = api.writeGeneration
             entry.themeGen = themeGeneration
+            // 敏感页在构建时同步设 FLAG_SECURE，记下供保留页复用时恢复
+            entry.secure = (window.attributes.flags and
+                WindowManager.LayoutParams.FLAG_SECURE) != 0
+        }
+        if (entry.secure) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -655,6 +684,7 @@ class MainActivity : Activity() {
         container: LinearLayout,
         work: () -> View,
     ) {
+        val startToken = token
         // 骨架延迟出现（v0.25.0）：缓存命中通常先于骨架出图，
         // 不再先闪骨架再换内容；无缓存慢请求才显示骨架
         val skeletonView = skeleton(p)
@@ -687,7 +717,7 @@ class MainActivity : Activity() {
             } finally {
                 api.fetchMode = GithubApi.FetchMode.NORMAL
             }
-            if (cacheHit) {
+            if (cacheHit && token == startToken) {
                 shownCache = buildOnMain(container, work, stamp, keepStampSlot = true)
                 if (shownCache) runOnUiThread { cancelSkeleton() }
             }
@@ -703,6 +733,7 @@ class MainActivity : Activity() {
             } finally {
                 api.fetchMode = GithubApi.FetchMode.NORMAL
             }
+            if (token != startToken) return@Thread // 已切账号，旧结果丢弃不渲染
             val changed = api.dataChanged()
             val authExpired = primeError is ApiException &&
                 AuthGuide.isAuthExpired(primeError.status)
@@ -1080,6 +1111,7 @@ class MainActivity : Activity() {
                 val tok = patInput.text.toString().trim()
                 if (tok.isEmpty()) { status.text = "请先粘贴 PAT"; return@primaryButton }
                 patInput.setText("")
+                clearClipboardIfMatches(tok)
                 verifyAndSave(tok, "pat", status)
             })
         })
@@ -1091,6 +1123,22 @@ class MainActivity : Activity() {
         setContentView(scroll)
     }
 
+    /** 剪贴板里若正是刚粘贴的令牌，提交后立即清空，不留给其他应用读。 */
+    private fun clearClipboardIfMatches(secret: String) {
+        runCatching {
+            val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                as android.content.ClipboardManager
+            val clip = cm.primaryClip
+            val text = if (clip != null && clip.itemCount > 0) {
+                clip.getItemAt(0).coerceToText(this)?.toString()?.trim()
+            } else null
+            if (text == secret) {
+                if (android.os.Build.VERSION.SDK_INT >= 28) cm.clearPrimaryClip()
+                else cm.setPrimaryClip(android.content.ClipData.newPlainText("", ""))
+            }
+        }
+    }
+
     private fun startDeviceFlow(status: TextView) {
         val clientId = BuildConfig.OAUTH_CLIENT_ID
         if (clientId.isBlank() || clientId.startsWith("REPLACE")) {
@@ -1098,19 +1146,25 @@ class MainActivity : Activity() {
             return
         }
         status.text = "正在获取设备码…"
+        // 裸 http：添加账号时不把现有账号令牌发到登录端点
+        val bareHttp = GithubHttp(tokenProvider = { null })
         Thread {
             try {
-                val dc = DeviceFlow.requestCode(http, clientId)
+                val dc = DeviceFlow.requestCode(bareHttp, clientId)
                 runOnUiThread {
                     status.text = "一次性码：${dc.userCode}\n已打开浏览器，请在官方页面输入确认（${dc.expiresInSec / 60} 分钟内有效）"
-                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(dc.verificationUri)))
+                    runCatching {
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(dc.verificationUri)))
+                    }.onFailure {
+                        status.text = "一次性码：${dc.userCode}\n未找到浏览器，请手动打开 ${dc.verificationUri} 输入确认"
+                    }
                 }
                 polling.set(true)
                 var interval = dc.intervalSec
                 val deadline = System.currentTimeMillis() + dc.expiresInSec * 1000
                 while (polling.get() && System.currentTimeMillis() < deadline) {
                     Thread.sleep(interval * 1000)
-                    when (val r = DeviceFlow.poll(http, clientId, dc.deviceCode)) {
+                    when (val r = DeviceFlow.poll(bareHttp, clientId, dc.deviceCode)) {
                         is DeviceFlow.PollResult.Success -> {
                             polling.set(false)
                             runOnUiThread { verifyAndSave(r.grant.accessToken, "device", status, r.grant) }
@@ -1148,13 +1202,16 @@ class MainActivity : Activity() {
                 currentLogin = me.login
                 DownloadManager.currentAccount = me.login
                 com.prism.githubclient.radar.RadarStore.init(this, me.login)
+                runCatching { RadarPoller.schedule(this) }
                 runOnUiThread {
                     status.text = "已登录 @${me.login}"
                     showShell()
                 }
             } catch (e: Exception) {
-                token = old
-                old?.let { api.cache = pageCacheStore.cacheFor(it) }
+                if (token == tok) {
+                    token = old
+                    old?.let { api.cache = pageCacheStore.cacheFor(it) }
+                }
                 runOnUiThread { status.text = "验证失败：${e.message}" }
             }
         }.start()
@@ -1163,7 +1220,14 @@ class MainActivity : Activity() {
 
     /** 切换当前账号：取消预取、换令牌与缓存、雷达/下载隔离跟随、回首页。 */
     internal fun switchAccount(login: String) {
-        val (kind, tok) = tokenStore.switchAccount(login) ?: run {
+        // 保险库损坏时 vaultForWrite 抛错拒覆盖（审查修复）：提示而非崩溃
+        val switched = try {
+            tokenStore.switchAccount(login)
+        } catch (e: Exception) {
+            toast("账号保险库损坏，已拒绝覆盖：${e.message}")
+            return
+        }
+        val (kind, tok) = switched ?: run {
             toast("账号不存在或令牌已失效，请重新添加")
             return
         }
@@ -1174,6 +1238,7 @@ class MainActivity : Activity() {
         DownloadManager.currentAccount = login
         api.cache = pageCacheStore.cacheFor(tok)
         com.prism.githubclient.radar.RadarStore.init(this, login)
+        runCatching { RadarPoller.schedule(this) }
         unreadCount = 0
         tab = 0
         toast("已切换到 @$login")
@@ -1184,9 +1249,15 @@ class MainActivity : Activity() {
     internal fun removeAccountFlow(login: String) {
         val wasActive = login.equals(currentLogin, ignoreCase = true)
         val removedToken = tokenStore.vault().tokenOf(login)
-        val vault = tokenStore.removeAccount(login)
+        val vault = try {
+            tokenStore.removeAccount(login)
+        } catch (e: Exception) {
+            toast("账号保险库损坏，已拒绝覆盖：${e.message}")
+            return
+        }
         removedToken?.let { pageCacheStore.clearAccount(it) }
         com.prism.githubclient.radar.RadarStore.clearAccount(this, login)
+        OfflineManager.clearAccount(this, login)
         DownloadManager.clearAccount(login)
         if (!wasActive) {
             toast("已移除 @$login")

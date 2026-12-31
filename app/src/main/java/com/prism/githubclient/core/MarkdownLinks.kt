@@ -79,7 +79,9 @@ object MarkdownLinks {
                 ?: return Target.Blocked("Issue 引用无法解析")
             val owner = m.groupValues[1].ifEmpty { ctx?.owner ?: return Target.Blocked("无仓库上下文") }
             val repo = m.groupValues[2].ifEmpty { ctx?.repo ?: return Target.Blocked("无仓库上下文") }
-            return Target.Issue(owner, repo, m.groupValues[3].toLong())
+            val num = m.groupValues[3].toLongOrNull()
+                ?: return Target.Blocked("Issue 编号超出范围")
+            return Target.Issue(owner, repo, num)
         }
         if (url.startsWith("#")) {
             val frag = urlDecode(url.drop(1))
@@ -123,7 +125,8 @@ object MarkdownLinks {
         return when {
             segs.size == 2 -> Target.RepoHome(owner, repo)
             segs.size == 4 && (segs[2] == "issues" || segs[2] == "pull") && segs[3].all { it.isDigit() } ->
-                Target.Issue(owner, repo, segs[3].toLong())
+                segs[3].toLongOrNull()?.let { Target.Issue(owner, repo, it) }
+                    ?: Target.Blocked("Issue 编号超出范围")
             segs.size >= 5 && segs[2] == "blob" ->
                 Target.RepoFile(owner, repo, segs[3], segs.drop(4).joinToString("/"), frag)
             segs.size >= 4 && segs[2] == "tree" ->

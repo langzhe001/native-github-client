@@ -39,16 +39,19 @@ class PageCacheStore(context: Context) {
         private fun file(key: String) = File(dir, "$key.bin")
 
         override fun load(key: String): ByteArray? {
+            if (runCatching { requireSafeStoreId(key) }.isFailure) return null
             val f = file(key)
             if (!f.exists()) return null
             return try {
-                val result = MasterKey.decrypt(f.readBytes(), LEGACY_ALIAS)
+                val result = MasterKey.decrypt(f.readBytes(), LEGACY_ALIAS, purpose(key))
                 if (result == null) {
                     f.delete()
                     null
                 } else {
-                    if (result.usedLegacy) {
-                        runCatching { f.writeBytes(MasterKey.encrypt(result.plain)) }
+                    if (result.needsReencrypt) {
+                        runCatching {
+                            AtomicFile.write(f, MasterKey.encrypt(result.plain, purpose(key)))
+                        }
                     }
                     result.plain
                 }
@@ -60,13 +63,16 @@ class PageCacheStore(context: Context) {
 
         override fun save(key: String, data: ByteArray) {
             try {
-                val tmp = File(dir, "$key.tmp")
-                tmp.writeBytes(MasterKey.encrypt(data))
-                tmp.renameTo(file(key))
+                requireSafeStoreId(key)
+                AtomicFile.write(file(key), MasterKey.encrypt(data, purpose(key)))
             } catch (_: Exception) { /* 缓存写失败不影响功能 */ }
         }
 
-        override fun delete(key: String) { file(key).delete() }
+        private fun purpose(key: String) = "page-cache/${dir.name}/$key"
+
+        override fun delete(key: String) {
+            if (runCatching { requireSafeStoreId(key) }.isSuccess) file(key).delete()
+        }
 
         override fun keys(): List<String> =
             dir.listFiles()?.filter { it.name.endsWith(".bin") }

@@ -60,28 +60,34 @@ object CloudRun {
         }
     }
 
+    /** 文件名进 shell 命令前引用：非常规名（空格/分号/$() 等）单引号包裹防注入。 */
+    private fun shellArg(name: String): String =
+        if (Regex("[A-Za-z0-9._/-]+").matches(name)) name
+        else "'" + name.replace("'", "'\\''") + "'"
+
     /** 单文件语言 -> 默认运行计划（编辑器当前文件一键云端运行）。 */
     fun planForFile(path: String): Plan? {
-        val name = path.substringAfterLast('/')
+        val rawName = path.substringAfterLast('/')
+        val name = shellArg(rawName)
         return when (CodeView.languageOf(path)) {
-            "javascript", "typescript" -> Plan("javascript", name, "node $name",
+            "javascript", "typescript" -> Plan("javascript", rawName, "node $name",
                 listOf("actions/setup-node@v4 with node-version 20"))
-            "python" -> Plan("python", name, "python $name",
+            "python" -> Plan("python", rawName, "python $name",
                 listOf("actions/setup-python@v5 with python-version '3.12'"))
-            "go" -> Plan("go", name, "go run $name",
+            "go" -> Plan("go", rawName, "go run $name",
                 listOf("actions/setup-go@v5 with go-version '1.22'"))
-            "rust" -> Plan("rust", name,
+            "rust" -> Plan("rust", rawName,
                 "rustc -O $name -o app && ./app",
                 listOf("dtolnay/rust-toolchain@stable"))
-            "php" -> Plan("php", name, "php $name",
+            "php" -> Plan("php", rawName, "php $name",
                 listOf("shivammathur/setup-php@v2 with php-version '8.3'"))
-            "kotlin" -> Plan("kotlin", name,
+            "kotlin" -> Plan("kotlin", rawName,
                 "kotlinc $name -include-runtime -d app.jar && java -jar app.jar",
                 listOf("actions/setup-java@v4 with java-version 17"))
-            "java" -> Plan("java", name,
-                "javac $name && java ${name.removeSuffix(".java")}",
+            "java" -> Plan("java", rawName,
+                "javac $name && java ${shellArg(rawName.removeSuffix(".java"))}",
                 listOf("actions/setup-java@v4 with java-version 17"))
-            "shell" -> Plan("shell", name, "bash $name", emptyList())
+            "shell" -> Plan("shell", rawName, "bash $name", emptyList())
             else -> null
         }
     }

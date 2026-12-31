@@ -10,18 +10,49 @@ import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * 口令加密导出/导入纯逻辑（v0.28.0，同 PixEz 口径）：
+ * 口令加密导出/导入纯逻辑（vault 切片，同 PixEz 口径并升级 v2）：
  * 全部本地数据打包为命名条目 JSON，PBKDF2-HMAC-SHA256 派生密钥 +
- * AES-256-GCM 加密，内含 SHA-256 完整性校验。令牌明文永不入包
- * （账号只导出 login/类型元信息，导入后需重新登录）。
- * 纯 JVM 可单测（Android 同算法可用）。
+ * AES-256-GCM 加密。令牌明文永不入包（账号只导出 login/类型元信息，
+ * 导入后需重新登录）。纯 JVM 可单测（Android 同算法可用）。
+ *
+ * v2 信封相对 v1 的变化（v1 只读兼容解密，永不再产出）：
+ * - KDF 迭代 210_000 -> [KDF_ITERATIONS]（600_000，OWASP 对
+ *   PBKDF2-HMAC-SHA256 的推荐量级；下限验收 310_000）；
+ * - salt 16B -> 32B，IV 恒 12B（96-bit，GCM 推荐），每次随机生成，
+ *   同一口令两次导出 salt/IV/密文必然不同；
+ * - AAD 绑定信封头（magic|版本|kdf|迭代|salt|iv），改头即解密失败，
+ *   防降迭代/换 salt 的降级篡改；
+ * - 信封内嵌密文 SHA-256（"sha256" 字段），解密前先常数时间比对，
+ *   与包内条目完整性哈希（长度前缀规范化，防拼接歧义）双重校验；
+ * - 解密严格校验 magic/版本/kdf 名/迭代区间/salt 与 IV 长度，
+ *   任一异常统一失败（fail-closed，无明文回退、不区分口令错误与损坏）。
  */
 object ExportLogic {
 
     const val MAGIC = "prism-github-export"
-    const val VERSION = 1
-    const val KDF_ITERATIONS = 210_000
-    const val MIN_PASSWORD_LEN = 8
+    const val VERSION = 2
+
+    /** 仍可解密的最旧信封版本（只读兼容）。 */
+    const val MIN_READABLE_VERSION = 1
+    const val KDF_NAME = "PBKDF2WithHmacSHA256"
+
+    /** 新导出迭代数（>=310_000 要求之上取 OWASP 推荐 600_000）。 */
+    const val KDF_ITERATIONS = 600_000
+
+    /** v2 信封验收迭代下限；低于此视为降级篡改直接拒绝。 */
+    const val KDF_MIN_ITERATIONS_V2 = 310_000
+
+    /** v1 信封验收迭代下限（v1 产出恒为 210_000）。 */
+    const val KDF_MIN_ITERATIONS_V1 = 210_000
+
+    /** 迭代上限，防恶意信封把解密拖成 DoS。 */
+    const val KDF_MAX_ITERATIONS = 2_000_000
+    const val SALT_BYTES = 32
+    const val IV_BYTES = 12
+    const val MIN_PASSWORD_LEN = 12
+    const val MAX_PASSWORD_LEN = 1024
+    const val MAX_ENTRIES = 4096
+    const val MAX_ENTRY_NAME_LEN = 512
 
     /** 条目名白名单前缀（导入防路径穿越与任意文件写入）。 */
     val allowedPrefixes = listOf(
@@ -31,15 +62,30 @@ object ExportLogic {
     )
 
     fun validateEntryName(name: String): Boolean {
-        if (name.isEmpty() || name.contains("..") || name.startsWith("/") ||
-            name.contains('\\')
-        ) return false
-        return allowedPrefixes.any { name == it || name.startsWith(it) }
+        if (name.isEmpty() || name.length > MAX_ENTRY_NAME_LEN) return false
+        if (name.startsWith("/") || name.contains('\\')) return false
+        if (name.any { it.code < 0x20 || it.code == 0x7f }) return false
+        // 逐段校验：拒绝空段、"."、".."（"a..b" 这类合法文件名放行）
+        if (name.split('/').any { it.isEmpty() || it == "." || it == ".." }) {
+            return false
+        }
+        return allowedPrefixes.any { prefix ->
+            if (prefix.endsWith("/")) {
+                name.startsWith(prefix) && name.length > prefix.length
+            } else {
+                name == prefix
+            }
+        }
     }
 
+    /**
+     * 新设口令校验（导出/备份时）；解密旧包不套用（旧口令可短于现行下限）。
+     * 返回 null 表示可用，否则为中文原因。
+     */
     fun validatePassword(password: String): String? = when {
-        password.length < MIN_PASSWORD_LEN -> "口令至少 $MIN_PASSWORD_LEN 位"
         password.isBlank() -> "口令不能为空"
+        password.length < MIN_PASSWORD_LEN -> "口令至少 $MIN_PASSWORD_LEN 位"
+        password.length > MAX_PASSWORD_LEN -> "口令过长（至多 $MAX_PASSWORD_LEN 位）"
         else -> null
     }
 
@@ -67,16 +113,51 @@ object ExportLogic {
     fun summaryText(entries: Map<String, String>): String =
         summarize(entries).entries.joinToString("\n") { "${it.key}：${it.value} 项" }
 
-    private fun canonical(entries: Map<String, String>): String =
+    fun sha256Hex(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(bytes)
+            .joinToString("") { "%02x".format(it) }
+
+    /** 常数时间哈希比对（大小写不敏感的十六进制）。 */
+    fun verifySha256Hex(bytes: ByteArray, expectedHex: String?): Boolean {
+        if (expectedHex.isNullOrBlank()) return false
+        val actual = sha256Hex(bytes).toByteArray(Charsets.UTF_8)
+        val expected = expectedHex.trim().lowercase().toByteArray(Charsets.UTF_8)
+        return MessageDigest.isEqual(actual, expected)
+    }
+
+    /**
+     * v2 规范化：长度前缀逐条拼接，杜绝 v1 "key\nvalue" 拼接歧义
+     * （value 内嵌换行+伪 key 可与另一组条目撞出同一规范串）。
+     */
+    private fun canonicalV2(entries: Map<String, String>): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        for ((k, v) in entries.toSortedMap()) {
+            val kb = k.toByteArray(Charsets.UTF_8)
+            val vb = v.toByteArray(Charsets.UTF_8)
+            out.write(kb.size.toString().toByteArray(Charsets.UTF_8))
+            out.write(':'.code)
+            out.write(kb)
+            out.write(vb.size.toString().toByteArray(Charsets.UTF_8))
+            out.write(':'.code)
+            out.write(vb)
+        }
+        return out.toByteArray()
+    }
+
+    private fun canonicalV1(entries: Map<String, String>): String =
         entries.toSortedMap().entries.joinToString("\n") { "${it.key}\n${it.value}" }
 
+    /** 当前版本（v2）条目完整性哈希。 */
     fun integrityOf(entries: Map<String, String>): String =
-        MessageDigest.getInstance("SHA-256")
-            .digest(canonical(entries).toByteArray(Charsets.UTF_8))
-            .joinToString("") { "%02x".format(it) }
+        sha256Hex(canonicalV2(entries))
+
+    private fun integrityOfVersion(entries: Map<String, String>, version: Int): String =
+        if (version >= 2) integrityOf(entries)
+        else sha256Hex(canonicalV1(entries).toByteArray(Charsets.UTF_8))
 
     /** 打包明文 JSON（加密前）；条目名先过白名单。 */
     fun packPlain(entries: Map<String, String>, createdAtMs: Long): String {
+        require(entries.size <= MAX_ENTRIES) { "条目过多" }
         for (name in entries.keys) {
             require(validateEntryName(name)) { "条目名非法：$name" }
         }
@@ -99,9 +180,13 @@ object ExportLogic {
             null
         } ?: throw IllegalArgumentException("导出包格式损坏")
         require(o.str("magic") == MAGIC) { "不是本应用的导出包" }
-        require((o.long("v") ?: 0L) <= VERSION) { "导出包版本过新，请先升级应用" }
+        val version = (o.long("v") ?: 0L).toInt()
+        require(version in MIN_READABLE_VERSION..VERSION) {
+            "导出包版本不支持，请先升级应用"
+        }
         val entriesObj = o.obj("entries")
             ?: throw IllegalArgumentException("导出包无数据条目")
+        require(entriesObj.map.size <= MAX_ENTRIES) { "导出包条目过多" }
         val entries = entriesObj.map.mapValues { (_, v) ->
             (v as? Json.Str)?.value
                 ?: throw IllegalArgumentException("导出包条目损坏")
@@ -109,23 +194,36 @@ object ExportLogic {
         for (name in entries.keys) {
             require(validateEntryName(name)) { "导出包含非法条目：$name" }
         }
-        require(o.str("sha256") == integrityOf(entries)) {
-            "完整性校验失败，导出包已损坏或被篡改"
-        }
+        val expected = o.str("sha256")
+            ?: throw IllegalArgumentException("导出包缺完整性校验")
+        val actual = integrityOfVersion(entries, version)
+            .toByteArray(Charsets.UTF_8)
+        require(
+            MessageDigest.isEqual(
+                actual, expected.lowercase().toByteArray(Charsets.UTF_8),
+            ),
+        ) { "完整性校验失败，导出包已损坏或被篡改" }
         return entries
     }
 
     private fun deriveKey(password: String, salt: ByteArray, iterations: Int): ByteArray {
         val spec = PBEKeySpec(password.toCharArray(), salt, iterations, 256)
         return try {
-            SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+            SecretKeyFactory.getInstance(KDF_NAME)
                 .generateSecret(spec).encoded
         } finally {
             spec.clearPassword()
         }
     }
 
-    /** 口令加密导出包（JSON 信封文本）。 */
+    /** v2 AAD：绑定信封头全部参数，任何改动都使 GCM 校验失败。 */
+    private fun aad(
+        version: Int, iterations: Int, saltB64: String, ivB64: String,
+    ): ByteArray =
+        "$MAGIC|v$version|$KDF_NAME|$iterations|$saltB64|$ivB64"
+            .toByteArray(Charsets.UTF_8)
+
+    /** 口令加密导出包（v2 JSON 信封文本）。 */
     fun encryptExport(
         entries: Map<String, String>,
         password: String,
@@ -133,8 +231,11 @@ object ExportLogic {
         random: SecureRandom = SecureRandom(),
     ): String {
         validatePassword(password)?.let { throw IllegalArgumentException(it) }
-        val salt = ByteArray(16).also { random.nextBytes(it) }
-        val iv = ByteArray(12).also { random.nextBytes(it) }
+        val salt = ByteArray(SALT_BYTES).also { random.nextBytes(it) }
+        val iv = ByteArray(IV_BYTES).also { random.nextBytes(it) }
+        val b64 = Base64.getEncoder()
+        val saltB64 = b64.encodeToString(salt)
+        val ivB64 = b64.encodeToString(iv)
         val key = deriveKey(password, salt, KDF_ITERATIONS)
         try {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
@@ -142,17 +243,18 @@ object ExportLogic {
                 Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"),
                 GCMParameterSpec(128, iv),
             )
+            cipher.updateAAD(aad(VERSION, KDF_ITERATIONS, saltB64, ivB64))
             val ct = cipher.doFinal(
                 packPlain(entries, createdAtMs).toByteArray(Charsets.UTF_8),
             )
-            val b64 = Base64.getEncoder()
             return Json.objOf(
                 "magic" to MAGIC,
                 "v" to VERSION,
-                "kdf" to "PBKDF2WithHmacSHA256",
+                "kdf" to KDF_NAME,
                 "iterations" to KDF_ITERATIONS,
-                "salt" to b64.encodeToString(salt),
-                "iv" to b64.encodeToString(iv),
+                "salt" to saltB64,
+                "iv" to ivB64,
+                "sha256" to sha256Hex(ct),
                 "data" to b64.encodeToString(ct),
             ).render()
         } finally {
@@ -161,8 +263,8 @@ object ExportLogic {
     }
 
     /**
-     * 口令解密导出包；口令错误/篡改/格式损坏统一抛
-     * IllegalArgumentException（不区分原因，防试探）。
+     * 口令解密导出包（v2 + v1 只读兼容）；口令错误/篡改/格式损坏统一抛
+     * IllegalArgumentException（不区分原因，防试探；无明文回退）。
      */
     fun decryptExport(envelope: String, password: String): Map<String, String> {
         val o = try {
@@ -171,18 +273,39 @@ object ExportLogic {
             null
         } ?: throw IllegalArgumentException("不是有效的导出包文件")
         require(o.str("magic") == MAGIC) { "不是本应用的导出包" }
+        val version = (o.long("v") ?: 0L).toInt()
+        require(version in MIN_READABLE_VERSION..VERSION) {
+            "导出包版本不支持，请先升级应用"
+        }
+        require(o.str("kdf") == KDF_NAME) { "导出包参数异常" }
         val iterations = (o.long("iterations") ?: 0L).toInt()
-        require(iterations in 10_000..2_000_000) { "导出包参数异常" }
+        val minIterations =
+            if (version >= 2) KDF_MIN_ITERATIONS_V2 else KDF_MIN_ITERATIONS_V1
+        require(iterations in minIterations..KDF_MAX_ITERATIONS) {
+            "导出包参数异常"
+        }
+        val saltB64 = o.str("salt") ?: throw IllegalArgumentException("导出包已损坏")
+        val ivB64 = o.str("iv") ?: throw IllegalArgumentException("导出包已损坏")
+        val dataB64 = o.str("data") ?: throw IllegalArgumentException("导出包已损坏")
         val b64 = Base64.getDecoder()
         val salt: ByteArray
         val iv: ByteArray
         val ct: ByteArray
         try {
-            salt = b64.decode(o.str("salt") ?: throw IllegalArgumentException("x"))
-            iv = b64.decode(o.str("iv") ?: throw IllegalArgumentException("x"))
-            ct = b64.decode(o.str("data") ?: throw IllegalArgumentException("x"))
+            salt = b64.decode(saltB64)
+            iv = b64.decode(ivB64)
+            ct = b64.decode(dataB64)
         } catch (_: Exception) {
             throw IllegalArgumentException("导出包已损坏")
+        }
+        require(salt.size in 16..64) { "导出包参数异常" }
+        require(iv.size == IV_BYTES) { "导出包参数异常" }
+        require(ct.size > 16) { "导出包已损坏" } // 至少 GCM tag + 1B 明文
+        if (version >= 2) {
+            // 内嵌密文哈希：解密前先验，截断/替换密文直接拒绝
+            require(verifySha256Hex(ct, o.str("sha256"))) {
+                "完整性校验失败，导出包已损坏或被篡改"
+            }
         }
         val key = deriveKey(password, salt, iterations)
         try {
@@ -191,6 +314,9 @@ object ExportLogic {
                 Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"),
                 GCMParameterSpec(128, iv),
             )
+            if (version >= 2) {
+                cipher.updateAAD(aad(version, iterations, saltB64, ivB64))
+            }
             val plain = cipher.doFinal(ct).toString(Charsets.UTF_8)
             return unpackPlain(plain)
         } catch (e: IllegalArgumentException) {
@@ -228,6 +354,18 @@ object MasterKeyLogic {
         Status.NONE -> "主密钥尚未创建（首次登录/保存时自动生成 1 把）"
         Status.OK -> "主密钥 1 把（正常）"
         Status.EXCESS -> "主密钥超额：共 $count 把（正常应为 1 把）"
+    }
+
+    /**
+     * 超额提示文案（over-quota notice path）：别名清单只用于展示残留，
+     * 应用绝不删除任何密钥；residualAliases 为主别名之外的全部别名。
+     */
+    fun excessNotice(aliases: List<String>): String? {
+        if (status(aliases.size) != Status.EXCESS) return null
+        val residual = aliases.filter { it != MASTER_ALIAS }
+        return statusText(aliases.size) +
+            if (residual.isEmpty()) "" else
+                "\n残留别名（只提示、绝不删除）：${residual.joinToString("、")}"
     }
 
     const val EXCESS_GUIDANCE =

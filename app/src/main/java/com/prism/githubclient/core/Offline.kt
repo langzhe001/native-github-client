@@ -15,11 +15,13 @@ data class OfflinePack(
     val createdAt: Long,
     /** 成员下载记录 id（首个为源码归档，其余为 Release 附件）。 */
     val downloadIds: List<String> = emptyList(),
+    /** 所属账号 login（多账号隔离）；空 = 旧版遗留，对所有账号可见。 */
+    val account: String = "",
 ) {
     val fullName: String get() = "$owner/$repo"
     fun toJson(): Json.Obj = Json.objOf(
         "id" to id, "owner" to owner, "repo" to repo, "version" to version,
-        "createdAt" to createdAt, "downloadIds" to downloadIds,
+        "createdAt" to createdAt, "downloadIds" to downloadIds, "account" to account,
     )
     companion object {
         fun fromJson(o: Json.Obj): OfflinePack? {
@@ -30,6 +32,7 @@ data class OfflinePack(
                 id, owner, repo, o.str("version") ?: "",
                 o.long("createdAt") ?: 0,
                 o.arr("downloadIds").mapNotNull { (it as? Json.Str)?.value },
+                o.str("account") ?: "",
             )
         }
     }

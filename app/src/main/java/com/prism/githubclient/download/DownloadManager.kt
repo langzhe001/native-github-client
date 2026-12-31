@@ -135,12 +135,20 @@ object DownloadManager {
         init(appContext ?: throw IllegalStateException("DownloadManager 未初始化"))
         val record: DownloadRecord
         synchronized(lock) {
-            val existing = records.firstOrNull { it.dedupeKey == draft.dedupeKey && it.isActive }
+            val account = draft.account.ifEmpty { currentAccount ?: "" }
+            val existing = records.firstOrNull {
+                it.dedupeKey == draft.dedupeKey && it.isActive &&
+                    com.prism.githubclient.core.AccountLogic.belongsTo(it.account, account)
+            }
             if (existing != null) return existing
             val now = System.currentTimeMillis()
+            var newId = UUID.randomUUID().toString().replace("-", "").take(12)
+            while (records.any { it.id == newId }) {
+                newId = UUID.randomUUID().toString().replace("-", "").take(12)
+            }
             record = draft.copy(
-                account = draft.account.ifEmpty { currentAccount ?: "" },
-                id = UUID.randomUUID().toString().take(8),
+                account = account,
+                id = newId,
                 status = DownloadStatus.QUEUED, doneBytes = 0, error = null, notice = null,
                 createdAt = now, updatedAt = now,
             )
@@ -220,9 +228,13 @@ object DownloadManager {
 
     fun clearFinished() {
         synchronized(lock) {
-            val finished = records.filter { it.isFinished }
+            // 只清当前账号的已完成记录，不连带删其他账号文件
+            val finished = records.filter {
+                it.isFinished &&
+                    com.prism.githubclient.core.AccountLogic.belongsTo(it.account, currentAccount)
+            }
             finished.forEach { fileFor(it).delete(); partFile(it).delete() }
-            records.removeAll { it.isFinished }
+            records.removeAll(finished.toSet())
             persistLocked()
         }
         notifyChanged()
@@ -242,6 +254,25 @@ object DownloadManager {
         notifyChanged()
         ensureService()
         try {
+            // 排队期间切了账号：不用新账号令牌下旧账号任务，暂停待切回继续
+            val activeLogin = runCatching {
+                TokenStore(appContext!!).vault().active?.login
+            }.getOrNull()
+            if (start.account.isNotEmpty() &&
+                !start.account.equals(activeLogin, ignoreCase = true)
+            ) {
+                synchronized(lock) {
+                    findLocked(id)?.let {
+                        updateLocked(it.copy(
+                            status = DownloadStatus.PAUSED,
+                            notice = "所属账号 @${start.account} 不是当前账号，切回后可继续下载",
+                            updatedAt = now(),
+                        ))
+                        persistLocked()
+                    }
+                }
+                return
+            }
             download(start)
         } catch (e: Exception) {
             finishWithError(id, e)
@@ -285,7 +316,16 @@ object DownloadManager {
                 }
                 DownloadLogic.ResumePlan.FAIL -> {
                     val detail = runCatching {
-                        s.input.readBytes().toString(Charsets.UTF_8).take(200)
+                        val buf = ByteArray(8192)
+                        var total = 0
+                        while (total < buf.size) {
+                            val n = s.input.read(buf, total, buf.size - total)
+                            if (n < 0) break
+                            total += n
+                        }
+                        com.prism.githubclient.core.Redact.text(
+                            String(buf, 0, total, Charsets.UTF_8)
+                        ).take(200)
                     }.getOrDefault("")
                     throw IllegalStateException(
                         "下载失败 HTTP ${s.status}" +
@@ -378,6 +418,9 @@ object DownloadManager {
                 part.delete()
             }
         }
+        if (!target.exists()) {
+            throw IllegalStateException("下载文件丢失，可重新下载")
+        }
         val finished: DownloadRecord?
         synchronized(lock) {
             val r = findLocked(record.id)
@@ -411,12 +454,15 @@ object DownloadManager {
                     ))
                 }
                 else -> {
+                    val safeError = com.prism.githubclient.core.Redact.text(
+                        e.message ?: "下载失败"
+                    )
                     updateLocked(r.copy(
                         status = DownloadStatus.FAILED,
                         doneBytes = partFile(r).length(),
-                        error = e.message ?: "下载失败", updatedAt = now(),
+                        error = safeError, updatedAt = now(),
                     ))
-                    notifyFailed(r.copy(error = e.message))
+                    notifyFailed(r.copy(error = safeError))
                 }
             }
             persistLocked()
@@ -475,6 +521,7 @@ object DownloadManager {
             .setContentTitle("下载完成")
             .setContentText(r.fileName)
             .setContentIntent(openDownloadsIntent(ctx))
+            .setVisibility(android.app.Notification.VISIBILITY_PRIVATE)
             .setAutoCancel(true)
         if (r.isApk) {
             val install = Intent(Intent.ACTION_VIEW).apply {
@@ -505,6 +552,7 @@ object DownloadManager {
             .setContentTitle("下载失败")
             .setContentText("${r.fileName}：${r.error ?: ""}")
             .setContentIntent(openDownloadsIntent(ctx))
+            .setVisibility(android.app.Notification.VISIBILITY_PRIVATE)
             .setAutoCancel(true)
             .build()
         runCatching {

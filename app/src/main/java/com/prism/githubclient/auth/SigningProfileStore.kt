@@ -23,7 +23,11 @@ data class SigningProfile(
     val keystoreBytes: ByteArray,
     val storePassword: String,
     val keyPassword: String,
-)
+) {
+    // data class 默认 toString 会打印两个密码，必须脱敏
+    override fun toString(): String =
+        "SigningProfile(id=$id, label=$label, alias=$alias, passwords=***)"
+}
 
 class SigningProfileStore(context: Context) {
     private val dir = File(context.noBackupFilesDir, "signing").apply { mkdirs() }
@@ -35,6 +39,7 @@ class SigningProfileStore(context: Context) {
     }
 
     fun save(profile: SigningProfile) {
+        requireSafeStoreId(profile.id)
         val json = Json.objOf(
             "id" to profile.id,
             "label" to profile.label,
@@ -49,9 +54,10 @@ class SigningProfileStore(context: Context) {
         ).render()
         val plain = json.toByteArray(Charsets.UTF_8)
         try {
-            val tmp = File(dir, profile.id + ".bin.tmp")
-            tmp.writeBytes(MasterKey.encrypt(plain))
-            tmp.renameTo(File(dir, profile.id + ".bin"))
+            AtomicFile.write(
+                File(dir, profile.id + ".bin"),
+                MasterKey.encrypt(plain, purpose(profile.id)),
+            )
         } finally {
             plain.fill(0)
         }
@@ -65,8 +71,9 @@ class SigningProfileStore(context: Context) {
 
     private fun load(file: File): SigningProfile? {
         return try {
-        val result = MasterKey.decrypt(file.readBytes(), LEGACY_ALIAS)
-            ?: return null
+        val result = MasterKey.decrypt(
+            file.readBytes(), LEGACY_ALIAS, purpose(file.nameWithoutExtension),
+        ) ?: return null
         val plain = result.plain
         try {
             val o = Json.parse(plain.toString(Charsets.UTF_8)) as Json.Obj
@@ -82,7 +89,7 @@ class SigningProfileStore(context: Context) {
                 storePassword = o.str("storePassword") ?: return null,
                 keyPassword = o.str("keyPassword") ?: return null,
             )
-            if (result.usedLegacy) runCatching { save(profile) } // 迁入主密钥
+            if (result.needsReencrypt) runCatching { save(profile) } // 迁入主密钥 v2 信封
             profile
         } finally {
             plain.fill(0)
@@ -93,8 +100,12 @@ class SigningProfileStore(context: Context) {
     }
 
     fun delete(id: String) {
+        requireSafeStoreId(id)
         File(dir, "$id.bin").delete()
     }
 
-    companion object { private const val LEGACY_ALIAS = "signing_profiles_key_v1" }
+    companion object {
+        private const val LEGACY_ALIAS = "signing_profiles_key_v1"
+        private fun purpose(id: String) = "signing/$id"
+    }
 }

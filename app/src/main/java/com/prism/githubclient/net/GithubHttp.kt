@@ -52,6 +52,18 @@ open class GithubHttp(
 
     private fun isApiHost(url: String): Boolean =
         Whitelist.check(url).host == "api.github.com"
+
+    /**
+     * 令牌只附首跳 host：重定向跨 host（api -> codeload/raw/下载域等）
+     * 一律剥离，落点靠签名 URL 本身授权，不把 Token 带到第二跳。
+     */
+    private fun mayAttachTokenHere(url: String, startHost: String?): Boolean =
+        Whitelist.mayAttachToken(url) && Whitelist.check(url).host == startHost
+
+    /** extraHeaders 里的敏感头只许首跳同 host 发送，重定向后剥离防泄漏。 */
+    private fun isSensitiveHeader(name: String): Boolean =
+        name.equals("Authorization", true) || name.equals("Cookie", true) ||
+            name.equals("Proxy-Authorization", true)
     private val gate = Semaphore(4)
     // 下载单独限流：长下载不占 API 并发额度
     private val downloadGate = Semaphore(2)
@@ -106,6 +118,7 @@ open class GithubHttp(
         var url = startUrl
         var ctx = downloadContext
         var hops = 0
+        val startHost = Whitelist.check(startUrl, downloadContext).host
         while (true) {
             val check = Whitelist.check(url, ctx)
             if (check.verdict == Whitelist.Verdict.REJECT) {
@@ -119,11 +132,19 @@ open class GithubHttp(
                 setRequestProperty("Accept", accept)
                 setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
                 setRequestProperty("User-Agent", "PrismGitHubClient/0.1.0")
-                // Token 只附官方 API 域；下载例外与图片域永不带
-                if (check.verdict == Whitelist.Verdict.OFFICIAL && Whitelist.mayAttachToken(url)) {
+                // Token 只附首跳官方 API 域；下载例外、图片域、跨 host 重定向永不带
+                if (check.verdict == Whitelist.Verdict.OFFICIAL &&
+                    mayAttachTokenHere(url, startHost)
+                ) {
                     provideToken()?.let { setRequestProperty("Authorization", "Bearer $it") }
                 }
-                for ((k, v) in extraHeaders) setRequestProperty(k, v)
+                for ((k, v) in extraHeaders) {
+                    if (isSensitiveHeader(k) &&
+                        !(hops == 0 && check.host == startHost &&
+                            check.verdict == Whitelist.Verdict.OFFICIAL)
+                    ) continue
+                    setRequestProperty(k, v)
+                }
                 if (body != null) {
                     doOutput = true
                     if (contentType != null) setRequestProperty("Content-Type", contentType)
@@ -220,6 +241,7 @@ open class GithubHttp(
             var current = url
             var ctx = false
             var hops = 0
+            val startHost = Whitelist.check(url).host
             while (true) {
                 val check = Whitelist.check(current, ctx)
                 if (check.verdict == Whitelist.Verdict.REJECT) {
@@ -234,7 +256,9 @@ open class GithubHttp(
                     setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
                     setRequestProperty("User-Agent", "PrismGitHubClient/0.10.0")
                     if (rangeStart > 0) setRequestProperty("Range", "bytes=$rangeStart-")
-                    if (check.verdict == Whitelist.Verdict.OFFICIAL && Whitelist.mayAttachToken(current)) {
+                    if (check.verdict == Whitelist.Verdict.OFFICIAL &&
+                        mayAttachTokenHere(current, startHost)
+                    ) {
                         provideToken()?.let { setRequestProperty("Authorization", "Bearer $it") }
                     }
                 }

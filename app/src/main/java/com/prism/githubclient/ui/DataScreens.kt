@@ -4,6 +4,7 @@ import android.app.AlertDialog
 import android.view.View
 import android.widget.LinearLayout
 import com.prism.githubclient.MainActivity
+import com.prism.githubclient.R
 import com.prism.githubclient.auth.MasterKey
 import com.prism.githubclient.auth.OpsTemplateStore
 import com.prism.githubclient.auth.SigningProfile
@@ -18,55 +19,74 @@ import java.io.File
 import java.util.Base64
 
 /**
- * 数据与密钥（v0.28.0，同 PixEz 口径）：
+ * 数据与密钥（v0.28.0，同 PixEz 口径；Slice B 加保险库/WebDAV 入口）：
  * 主密钥数量检测（正常 1 把，≥2 把提示超额、绝不删除）、
- * 口令加密导出全部本地数据、导入恢复（校验口令与完整性）。
+ * 口令加密导出全部本地数据、导入恢复（校验口令与完整性），
+ * 以及保险库状态页与 WebDAV 备份页入口（见 VaultScreens.kt）。
  * 令牌明文永不入导出包，导入后账号需重新登录。
  */
 fun MainActivity.dataKeyView(): View {
     val (scroll, col) = scrollColumn(p)
-    val status = textView("", 14f, p.textDim)
+    val status = textView("", Palette.T_LABEL, p.textDim)
     val count = MasterKey.count()
-    col.addView(card(p).apply {
-        addView(textView("主密钥", 16f, p.text, bold = true))
-        addView(textView(MasterKeyLogic.statusText(count), 14.5f,
-            if (count >= 2) p.danger else p.textDim))
+    col.addView(groupLabel(p, "主密钥", R.drawable.ic_key))
+    col.addView(sectionCard(p, "主密钥").apply {
+        addView(spacer(Palette.SPACE_XS))
+        addView(banner(
+            p, MasterKeyLogic.statusText(count),
+            when (MasterKeyLogic.status(count)) {
+                MasterKeyLogic.Status.OK -> BannerKind.SUCCESS
+                MasterKeyLogic.Status.NONE -> BannerKind.WARNING
+                MasterKeyLogic.Status.EXCESS -> BannerKind.DANGER
+            },
+        ))
         addView(textView(
             "令牌、签名档案、运维模板、页面缓存共用这把主密钥加密。" +
                 "应用绝不删除任何密钥；超额处理见下方说明。",
-            13.5f, p.textDim,
+            Palette.T_BODY_SMALL, p.textDim,
         ))
         if (count >= 2) {
-            addView(spacer(6))
-            addView(textView(MasterKeyLogic.EXCESS_GUIDANCE, 13.5f, p.danger))
+            addView(spacer(Palette.SPACE_S))
+            addView(banner(p, MasterKeyLogic.EXCESS_GUIDANCE, BannerKind.DANGER))
         }
     })
-    col.addView(card(p).apply {
-        addView(textView("导出全部数据", 16f, p.text, bold = true))
-        addView(textView(
-            "账号配置（不含令牌）、签名档案、运维模板、更新雷达、主题、" +
-                "下载记录、编辑器草稿与本地文件，口令加密（PBKDF2 + AES-GCM）。" +
-                "口令丢失无法找回，请妥善保管导出文件与口令。",
-            13.5f, p.textDim,
-        ))
-        addView(spacer(8))
+    col.addView(groupLabel(p, "保险库与备份", R.drawable.ic_offline))
+    col.addView(groupCard(p, listOf(
+        navRow(
+            p, R.drawable.ic_key, "保险库",
+            "主密钥状态 · 残留密钥警告 · 口令导出/导入",
+            trailing = MasterKeyLogic.statusText(count),
+        ) { push("保险库") { vaultView() } },
+        navRow(
+            p, R.drawable.ic_offline, "WebDAV 备份",
+            "服务器 · 自动备份 · 历史版本校验与恢复",
+            trailing = VaultUiStore.summary(this),
+        ) { push("WebDAV 备份") { webDavBackupView() } },
+    )))
+    col.addView(groupLabel(p, "本地导出与导入", R.drawable.ic_download))
+    col.addView(sectionCard(
+        p, "导出全部数据",
+        "账号配置（不含令牌）、签名档案、运维模板、更新雷达、主题、" +
+            "下载记录、编辑器草稿与本地文件，口令加密（PBKDF2 + AES-GCM）。" +
+            "口令丢失无法找回，请妥善保管导出文件与口令。",
+    ).apply {
+        addView(spacer(Palette.SPACE_S))
         addView(primaryButton("导出全部数据") { exportFlow(status) })
     })
-    col.addView(card(p).apply {
-        addView(textView("导入数据", 16f, p.text, bold = true))
-        addView(textView(
-            "选择导出包并输入口令，先校验完整性并预览内容，确认后覆盖恢复。" +
-                "账号令牌不在包内，导入后需重新登录。",
-            13.5f, p.textDim,
-        ))
-        addView(spacer(8))
-        addView(ghostButton("导入数据") { importFlow(status) })
+    col.addView(sectionCard(
+        p, "导入数据",
+        "选择导出包并输入口令，先校验完整性并预览内容，确认后覆盖恢复。" +
+            "账号令牌不在包内，导入后需重新登录。",
+    ).apply {
+        addView(spacer(Palette.SPACE_S))
+        addView(ghostButton("导入数据（校验并预览）") { importFlow(status) })
     })
     col.addView(status)
     return scroll
 }
 
-private fun MainActivity.gatherEntries(): Map<String, String> {
+/** 汇总全部本地数据条目（导出/WebDAV 备份共用，故 internal）。 */
+internal fun MainActivity.gatherEntries(): Map<String, String> {
     val entries = linkedMapOf<String, String>()
     // 账号配置（只元信息，无令牌）
     val vault = tokenStoreRef.vault()
@@ -128,9 +148,31 @@ private fun MainActivity.gatherEntries(): Map<String, String> {
     return entries
 }
 
-private fun MainActivity.exportFlow(status: android.widget.TextView) {
-    val entries = gatherEntries()
-    val pw1 = input(p, "设置导出包口令（至少 8 位）", password = true)
+/**
+ * 口令导出流程（保险库页共用，故 internal）。
+ * 汇总条目涉及文件遍历与解密读取，放后台线程（旧版在主线程同步汇总，
+ * 数据多时会卡住界面）；汇总完成回主线程弹预览+口令框。
+ */
+internal fun MainActivity.exportFlow(status: android.widget.TextView) {
+    status.text = "正在汇总本地数据…"
+    Thread {
+        try {
+            val entries = gatherEntries()
+            runOnUiThread {
+                status.text = ""
+                showExportDialog(entries, status)
+            }
+        } catch (e: Exception) {
+            runOnUiThread { status.text = "导出汇总失败：${e.message}" }
+        }
+    }.start()
+}
+
+private fun MainActivity.showExportDialog(
+    entries: Map<String, String>,
+    status: android.widget.TextView,
+) {
+    val pw1 = input(p, "设置导出包口令（至少 12 位）", password = true)
     val pw2 = input(p, "再次输入口令", password = true)
     val box = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
@@ -206,7 +248,8 @@ private fun MainActivity.exportFlow(status: android.widget.TextView) {
         .show()
 }
 
-private fun MainActivity.importFlow(status: android.widget.TextView) {
+/** 口令导入流程（保险库页共用，故 internal）：校验完整性后预览，确认才覆盖。 */
+internal fun MainActivity.importFlow(status: android.widget.TextView) {
     pickFiles(multiple = false) { uris ->
         val uri = uris.firstOrNull() ?: return@pickFiles
         val pw = input(p, "导出包口令", password = true)
@@ -221,6 +264,10 @@ private fun MainActivity.importFlow(status: android.widget.TextView) {
             .setNegativeButton("取消", null)
             .setPositiveButton("校验并预览") { _, _ ->
                 val password = pw.text.toString()
+                if (password.isEmpty()) {
+                    status.text = "请先输入导出包口令，未导入"
+                    return@setPositiveButton
+                }
                 status.text = "正在解密校验…"
                 Thread {
                     try {
@@ -250,12 +297,27 @@ private fun MainActivity.importFlow(status: android.widget.TextView) {
     }
 }
 
-private fun MainActivity.applyEntries(
+/** 应用导入/恢复条目（覆盖恢复，WebDAV 适配器共用，故 internal）。 */
+internal fun MainActivity.applyEntries(
     entries: Map<String, String>,
     status: android.widget.TextView,
 ) {
     status.text = "正在导入…"
     Thread {
+        val (done, failed) = applyEntriesSync(entries)
+        runOnUiThread {
+            status.text = "导入完成 ${done.size} 项" +
+                if (failed.isEmpty()) "。账号请重新登录。"
+                else "；失败 ${failed.size} 项：${failed.joinToString("、")}"
+            toast(status.text.toString())
+        }
+    }.start()
+}
+
+/** 同步应用条目（调用方后台线程）；返回 done/failed，WebDAV 恢复回滚共用。 */
+internal fun MainActivity.applyEntriesSync(
+    entries: Map<String, String>,
+): Pair<List<String>, List<String>> {
         val done = mutableListOf<String>()
         val failed = mutableListOf<String>()
         for ((name, text) in entries) {
@@ -334,11 +396,5 @@ private fun MainActivity.applyEntries(
                 failed.add("$name（${e.message}）")
             }
         }
-        runOnUiThread {
-            status.text = "导入完成 ${done.size} 项" +
-                if (failed.isEmpty()) "。账号请重新登录。"
-                else "；失败 ${failed.size} 项：${failed.joinToString("、")}"
-            toast(status.text.toString())
-        }
-    }.start()
+        return done to failed
 }

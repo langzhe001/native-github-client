@@ -5,6 +5,8 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
+import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -15,12 +17,16 @@ import android.widget.TextView
 import com.prism.githubclient.core.ThemeSettingsLogic
 
 /**
- * 设计令牌（v0.23.0）：按 FlClash 截图样式重做（clean-room 借鉴布局，不抄代码）——
- * 浅灰底 #F2F2F7、白色 20dp 大圆角分组卡、分区标题（小图标+灰色粗字）、
- * 行内图标+文字+右侧值/箭头/蓝色对勾、发丝分隔线左侧缩进对齐文字、
- * 悬浮胶囊底栏（白底圆角、选中浅灰胶囊+蓝色图标文字）、大标题页眉。
- * 全部令牌由 core.ThemeSettingsLogic 按用户主题设置推导（模式/纯黑/底栏/
- * 液态玻璃/字体/文本缩放/配色），全站只引用令牌，逻辑零改动。
+ * 设计令牌：dsh-Go 设计语言在本客户端的落点（Slice B 收敛，公开 API 只增不改）。
+ * - 冷静低饱和「雾蓝玻璃」：浅灰底、白色 20dp 分组卡、雾蓝强调色（柔和档
+ *   #5E8CC7/#7AA2E0 为默认气质；鲜明/黑白档仍由用户在主题页自选）；
+ * - 液态玻璃只用于悬浮层（悬浮底栏/顶栏胶囊/弹窗/悬浮按钮，见 [floatingGlass]），
+ *   内容区（页面底/分组卡/列表行）一律实底（见 [glass]/[bgGradient]），保可读性；
+ * - 分区标题（小图标+灰色粗字）、行内图标片+标题/副标题+右侧值/箭头、
+ *   发丝分隔线左侧缩进对齐文字、大标题页眉、中文文案、无 emoji。
+ * 颜色令牌由 core.ThemeSettingsLogic 按用户主题设置推导（模式/纯黑/底栏/
+ * 液态玻璃/字体/文本缩放/配色）；字阶/间距/圆角令牌见 [Palette] companion，
+ * 新代码引用令牌，不再散写魔法数。
  */
 
 /** 当前主题运行时状态：textView 等无 Palette 参数的通用件读它取字体与缩放。 */
@@ -63,6 +69,18 @@ class Palette(
     val barSelected = t.barSelected
     val iconChipBg = t.iconChipBg
 
+    // ---- 语义别名（新代码用这些名字，旧字段保留兼容） ----
+    /** 内容区实底面（分组卡/列表），永不半透明。 */
+    val contentSurface: Int = surface
+    /** 悬浮层玻璃面（底栏/顶栏胶囊/弹窗），半透明由玻璃档位决定。 */
+    val floatingBg: Int = glass
+    val floatingStroke: Int = glassStroke
+    val floatingSelected: Int = glassSelected
+    /** 行/控件按压态底色。 */
+    val pressed: Int = surfaceMuted
+    val warning: Int = amber
+    val warningSoft: Int = amberSoft
+
     /** 玻璃档位 -> 卡片阴影高度（无玻璃最扁平，极致最浮）。 */
     val cardElevationDp: Int = when (settings.glass) {
         ThemeSettingsLogic.Glass.NONE -> 1
@@ -76,14 +94,40 @@ class Palette(
     }
 
     companion object {
+        // 圆角（dp）
         const val R_CARD = 20
         const val R_ROW = 14
         const val R_INPUT = 12
+        const val R_CHIP = 9
+        const val R_BAR = 32
         const val R_BUTTON = 999
         const val R_PILL = 999
+        // 间距（dp）
         const val PAD_PAGE = 16
+        const val PAD_CARD_H = 16
+        const val PAD_CARD_TOP = 14
+        const val PAD_CARD_BOTTOM = 13
         const val GAP_CARD = 12
+        const val SPACE_XS = 4
+        const val SPACE_S = 8
+        const val SPACE_M = 12
+        const val SPACE_L = 16
+        const val SPACE_XL = 24
+        // 行与触摸目标（dp）
         const val ROW_MIN_H = 54
+        const val TOUCH_MIN_H = 48
+        const val ICON_CHIP = 32
+        const val ICON = 19
+        const val ICON_GAP = 12
+        // 字阶（sp，实际渲染再乘用户文本缩放）
+        const val T_DISPLAY = 28f
+        const val T_TITLE = 20f
+        const val T_HEADLINE = 16f
+        const val T_BODY = 15f
+        const val T_BODY_SMALL = 13.5f
+        const val T_CAPTION = 13f
+        const val T_LABEL = 14f
+        const val T_BADGE = 11f
     }
 }
 
@@ -92,10 +136,14 @@ object ThemeStore {
     private const val PREFS = "theme_settings"
 
     fun load(ctx: Context): ThemeSettingsLogic.Settings {
-        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val map = ThemeSettingsLogic.toMap(ThemeSettingsLogic.DEFAULT).keys
-            .associateWith { runCatching { prefs.getString(it, null) }.getOrNull() }
-        return ThemeSettingsLogic.fromMap(map)
+        // 主题降级误报回归防线（v0.31.2）：读取永不外抛——单键类型损坏只丢该键，
+        // 整体读取异常才回默认；调用方把系统栏与主题分开容错后，这里不再误报降级。
+        return runCatching {
+            val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val map = ThemeSettingsLogic.toMap(ThemeSettingsLogic.DEFAULT).keys
+                .associateWith { runCatching { prefs.getString(it, null) }.getOrNull() }
+            ThemeSettingsLogic.fromMap(map)
+        }.getOrDefault(ThemeSettingsLogic.DEFAULT)
     }
 
     fun save(ctx: Context, s: ThemeSettingsLogic.Settings) {
@@ -129,17 +177,61 @@ fun Context.rounded(color: Int, radiusDp: Int = Palette.R_ROW, stroke: Int? = nu
     }
 
 /**
- * 内容卡面：实底冷静配色（玻璃只用悬浮层，内容区保可读性，大王纠正）。
+ * 内容卡面：实底冷静配色（玻璃只用悬浮层，内容区保可读性）。
  * 玻璃档位不改变内容卡，只影响底栏/顶栏/弹窗等悬浮层。
+ * 名字保留兼容全站调用；新代码可用 [contentCardBg] 表意。
  */
 fun Context.glass(p: Palette, radiusDp: Int = Palette.R_CARD): GradientDrawable =
-    rounded(p.surface, radiusDp, p.divider)
+    rounded(p.contentSurface, radiusDp, p.divider)
 
-/** 页面底：无玻璃=纯色浅灰，玻璃档带极轻纵向渐变给卡面透光层次。 */
+/** 内容卡面（实底），[glass] 的表意别名。 */
+fun Context.contentCardBg(p: Palette, radiusDp: Int = Palette.R_CARD): GradientDrawable =
+    glass(p, radiusDp)
+
+/**
+ * 悬浮层液态玻璃面：半透明雾蓝白 + 顶部高光 + 高光描边，
+ * 只给悬浮底栏/顶栏胶囊/弹窗/悬浮按钮用；玻璃档「无」时退化为实底+发丝边。
+ * 协调者钩子：MainActivity.bottomBar() 可改用 floatingGlass(p, Palette.R_BAR)
+ * 替换其内联渐变（本切片不改 MainActivity）。
+ */
+fun Context.floatingGlass(p: Palette, radiusDp: Int = Palette.R_BAR): GradientDrawable {
+    val topAlpha = minOf(255, ThemeSettingsLogic.alphaOf(p.barBg) + 24)
+    val top = ThemeSettingsLogic.withAlpha(p.glassCardTop, topAlpha)
+    return GradientDrawable(
+        GradientDrawable.Orientation.TOP_BOTTOM,
+        intArrayOf(top, p.barBg),
+    ).apply {
+        cornerRadius = dp(radiusDp).toFloat()
+        if (p.settings.glass == ThemeSettingsLogic.Glass.NONE) {
+            setStroke(hairlinePx(), p.divider)
+        } else {
+            setStroke(hairlinePx(), p.floatingStroke)
+        }
+    }
+}
+
+/**
+ * 页面底：内容区实底纯色（不再铺蓝渐变洗全屏，雾蓝只留在悬浮玻璃层与强调色）。
+ * 名字保留兼容调用方；bgTop/bgBottom 令牌仍在 Palette 上供悬浮层取色。
+ */
 fun Context.bgGradient(p: Palette): GradientDrawable = GradientDrawable(
     GradientDrawable.Orientation.TOP_BOTTOM,
-    intArrayOf(p.bgTop, p.bgBottom),
+    intArrayOf(p.bg, p.bg),
 )
+
+/** 行按压态背景：常态透明、按压/聚焦雾灰，圆角与所在分组卡对齐裁剪。 */
+fun Context.rowPressedBg(p: Palette, radiusDp: Int = Palette.R_CARD): StateListDrawable =
+    StateListDrawable().apply {
+        addState(
+            intArrayOf(android.R.attr.state_pressed),
+            rounded(p.pressed, radiusDp),
+        )
+        addState(
+            intArrayOf(android.R.attr.state_focused),
+            rounded(p.pressed, radiusDp),
+        )
+        addState(intArrayOf(), rounded(Color.TRANSPARENT, radiusDp))
+    }
 
 /** 当前字体档对应的 Typeface（等宽参数优先，其次用户字体档）。 */
 fun themeTypeface(bold: Boolean, mono: Boolean, serif: Boolean): Typeface {
@@ -155,8 +247,9 @@ fun themeTypeface(bold: Boolean, mono: Boolean, serif: Boolean): Typeface {
 }
 
 fun Context.textView(
-    text: String, sizeSp: Float = 15f, color: Int, bold: Boolean = false,
+    text: String, sizeSp: Float = Palette.T_BODY, color: Int, bold: Boolean = false,
     mono: Boolean = false, gravity: Int = Gravity.START, serif: Boolean = false,
+    maxLines: Int = 0,
 ): TextView = TextView(this).apply {
     this.text = text
     setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp * ThemeRuntime.settings.textScale)
@@ -164,17 +257,25 @@ fun Context.textView(
     this.gravity = gravity
     typeface = themeTypeface(bold, mono, serif)
     setLineSpacing(0f, 1.3f)
+    if (maxLines > 0) {
+        this.maxLines = maxLines
+        ellipsize = TextUtils.TruncateAt.END
+    }
 }
 
-/** 大标题页眉：28sp 粗体（FlClash 式大标题）。 */
+/** 大标题页眉：28sp 粗体。 */
 fun Context.bigTitle(p: Palette, text: String): TextView =
-    textView(text, 28f, p.text, bold = true)
+    textView(text, Palette.T_DISPLAY, p.text, bold = true)
 
 fun Context.card(p: Palette): LinearLayout = LinearLayout(this).apply {
     orientation = LinearLayout.VERTICAL
     background = glass(p, Palette.R_CARD)
     elevation = dp(p.cardElevationDp).toFloat()
-    setPadding(dp(16), dp(14), dp(16), dp(13))
+    clipToOutline = true
+    setPadding(
+        dp(Palette.PAD_CARD_H), dp(Palette.PAD_CARD_TOP),
+        dp(Palette.PAD_CARD_H), dp(Palette.PAD_CARD_BOTTOM),
+    )
     layoutParams = LinearLayout.LayoutParams(
         LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
     ).apply { bottomMargin = dp(Palette.GAP_CARD) }
@@ -199,7 +300,7 @@ fun Context.spacer(hDp: Int): View = View(this).apply {
 
 /** 状态胶囊（私有/公开/预发布等）。 */
 fun Context.badge(p: Palette, label: String, bg: Int = p.surfaceMuted, fg: Int = p.textDim): TextView =
-    textView(label, 11f, fg).apply {
+    textView(label, Palette.T_BADGE, fg, gravity = Gravity.CENTER, maxLines = 1).apply {
         background = rounded(bg, Palette.R_PILL)
         setPadding(dp(7), dp(2), dp(7), dp(2))
     }
@@ -218,31 +319,52 @@ fun Context.navRow(
         minimumHeight = dp(Palette.ROW_MIN_H)
         setPadding(dp(16), dp(10), dp(14), dp(10))
         isClickable = true
+        isFocusable = true
+        background = rowPressedBg(p)
+        contentDescription = listOfNotNull(
+            title,
+            subtitle?.takeIf { it.isNotBlank() },
+            trailing?.takeIf { it.isNotBlank() },
+        ).joinToString("，")
         setOnClickListener { onClick() }
-        tag = if (iconRes != null) 16 + 32 + 12 else 16
+        tag = if (iconRes != null) {
+            Palette.PAD_CARD_H + Palette.ICON_CHIP + Palette.ICON_GAP
+        } else {
+            Palette.PAD_CARD_H
+        }
     }
     if (iconRes != null) {
         row.addView(LinearLayout(this).apply {
             gravity = Gravity.CENTER
-            background = rounded(if (danger) p.dangerSoft else p.iconChipBg, 9)
-            layoutParams = LinearLayout.LayoutParams(dp(32), dp(32)).apply { rightMargin = dp(12) }
+            background = rounded(if (danger) p.dangerSoft else p.iconChipBg, Palette.R_CHIP)
+            layoutParams = LinearLayout.LayoutParams(dp(Palette.ICON_CHIP), dp(Palette.ICON_CHIP))
+                .apply { rightMargin = dp(Palette.ICON_GAP) }
             addView(ImageView(this@navRow).apply {
                 setImageResource(iconRes)
                 setColorFilter(if (danger) p.danger else p.accent)
-                layoutParams = LinearLayout.LayoutParams(dp(19), dp(19))
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                layoutParams = LinearLayout.LayoutParams(dp(Palette.ICON), dp(Palette.ICON))
             })
         })
     }
     row.addView(LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        addView(textView(title, 16f, if (danger) p.danger else p.text))
-        if (!subtitle.isNullOrBlank()) addView(textView(subtitle, 13f, p.textFaint))
+        addView(textView(
+            title, Palette.T_HEADLINE, if (danger) p.danger else p.text, maxLines = 2,
+        ))
+        if (!subtitle.isNullOrBlank()) {
+            addView(textView(subtitle, Palette.T_CAPTION, p.textFaint, maxLines = 2))
+        }
     })
     if (!trailing.isNullOrBlank()) {
-        row.addView(textView(trailing, 15f, p.textFaint).apply { setPadding(dp(8), 0, dp(4), 0) })
+        row.addView(textView(
+            trailing, Palette.T_BODY, p.textFaint, maxLines = 1,
+        ).apply { setPadding(dp(8), 0, dp(4), 0) })
     }
-    row.addView(textView("›", 20f, p.textFaint))
+    row.addView(textView("›", 20f, p.textFaint).apply {
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    })
     return row
 }
 
@@ -252,13 +374,15 @@ fun Context.groupCard(p: Palette, rows: List<View>): LinearLayout {
         orientation = LinearLayout.VERTICAL
         background = glass(p, Palette.R_CARD)
         elevation = dp(p.cardElevationDp).toFloat()
+        clipToOutline = true
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { bottomMargin = dp(Palette.GAP_CARD) }
     }
     rows.forEachIndexed { i, r ->
         if (i > 0) {
-            val inset = (rows[i - 1].tag as? Int) ?: 16
+            // 分隔线缩进对齐下一行文字（旧实现取上一行 tag，混排图标/无图标行时错位）
+            val inset = (r.tag as? Int) ?: Palette.PAD_CARD_H
             box.addView(View(this).apply {
                 setBackgroundColor(p.divider)
                 layoutParams = LinearLayout.LayoutParams(
@@ -285,7 +409,7 @@ fun Context.groupLabel(p: Palette, text: String, iconRes: Int? = null): View =
                     .apply { rightMargin = dp(6) }
             })
         }
-        addView(textView(text, 14f, p.textDim, bold = true))
+        addView(textView(text, Palette.T_LABEL, p.textDim, bold = true))
     }
 
 /** 空状态：居中柔和文案。 */
@@ -293,7 +417,7 @@ fun Context.emptyState(p: Palette, text: String): View = LinearLayout(this).appl
     orientation = LinearLayout.VERTICAL
     gravity = Gravity.CENTER_HORIZONTAL
     setPadding(dp(24), dp(48), dp(24), dp(48))
-    addView(textView(text, 15f, p.textFaint, gravity = Gravity.CENTER))
+    addView(textView(text, Palette.T_BODY, p.textFaint, gravity = Gravity.CENTER))
 }
 
 /** 加载骨架：三张占位卡（无缓存首载用）。 */

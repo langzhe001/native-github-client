@@ -53,16 +53,17 @@ object UserSocialLogic {
     fun socialProviderGuess(url: String): String {
         val host = url.trim().removePrefix("https://").removePrefix("http://")
             .substringBefore('/').lowercase()
+        fun isHost(domain: String) = host == domain || host.endsWith(".$domain")
         return when {
-            host.endsWith("twitter.com") || host.endsWith("x.com") -> "twitter"
-            host.endsWith("mastodon.social") || host.contains("mastodon") -> "mastodon"
-            host.endsWith("linkedin.com") -> "linkedin"
-            host.endsWith("youtube.com") -> "youtube"
-            host.endsWith("twitch.tv") -> "twitch"
-            host.endsWith("facebook.com") -> "facebook"
-            host.endsWith("instagram.com") -> "instagram"
-            host.endsWith("reddit.com") -> "reddit"
-            host.endsWith("bsky.app") -> "bluesky"
+            isHost("twitter.com") || isHost("x.com") -> "twitter"
+            isHost("mastodon.social") || host.contains("mastodon") -> "mastodon"
+            isHost("linkedin.com") -> "linkedin"
+            isHost("youtube.com") -> "youtube"
+            isHost("twitch.tv") -> "twitch"
+            isHost("facebook.com") -> "facebook"
+            isHost("instagram.com") -> "instagram"
+            isHost("reddit.com") -> "reddit"
+            isHost("bsky.app") -> "bluesky"
             else -> "generic"
         }
     }

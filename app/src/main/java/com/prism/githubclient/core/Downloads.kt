@@ -40,8 +40,10 @@ data class DownloadRecord(
     /** 所属账号 login（v0.15.0 多账号隔离）；空 = 旧版遗留，对所有账号可见。 */
     val account: String = "",
 ) {
-    /** 本机落盘名：id 前缀防同名覆盖，文件名净化防穿越。 */
-    val localName: String get() = "$id-${Paths.safeFileName(fileName)}"
+    /** 本机落盘名：id 前缀防同名覆盖，id 与文件名都净化防穿越（记录文件被篡改也不逃目录）。 */
+    val localName: String get() =
+        "${id.filter { it.isLetterOrDigit() || it == '-' || it == '_' }.take(32).ifEmpty { "dl" }}-" +
+            Paths.safeFileName(fileName)
     val isApk: Boolean get() = fileName.endsWith(".apk", ignoreCase = true)
     val sourceLabel: String get() = "$owner/$repo"
     val isActive: Boolean get() = status == DownloadStatus.QUEUED || status == DownloadStatus.DOWNLOADING
@@ -62,7 +64,10 @@ data class DownloadRecord(
 
     companion object {
         fun fromJson(o: Json.Obj): DownloadRecord? {
-            val id = o.str("id")?.takeIf { it.isNotBlank() } ?: return null
+            val id = o.str("id")?.takeIf {
+                it.isNotBlank() && it.length <= 64 &&
+                    it.all { c -> c.isLetterOrDigit() || c == '-' || c == '_' }
+            } ?: return null
             val kind = runCatching { DownloadKind.valueOf(o.str("kind") ?: "") }.getOrNull()
                 ?: return null
             val status = runCatching { DownloadStatus.valueOf(o.str("status") ?: "") }

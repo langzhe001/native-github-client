@@ -17,9 +17,7 @@ class TokenStore(context: Context) {
     fun save(token: String, kind: String) {
         val plain = "$kind\n$token".toByteArray(Charsets.UTF_8)
         try {
-            val tmp = File(file.parentFile, "token.bin.tmp")
-            tmp.writeBytes(MasterKey.encrypt(plain))
-            tmp.renameTo(file)
+            AtomicFile.write(file, MasterKey.encrypt(plain, PURPOSE_SINGLE))
         } finally {
             plain.fill(0)
         }
@@ -31,7 +29,13 @@ class TokenStore(context: Context) {
         v.active?.let { a -> v.tokenOf(a.id)?.let { return a.kind to it } }
         if (!file.exists()) return null
         return try {
-            val result = MasterKey.decrypt(file.readBytes(), null) ?: return null
+            val result = MasterKey.decrypt(file.readBytes(), null, PURPOSE_SINGLE)
+                ?: return null
+            if (result.needsReencrypt) {
+                runCatching {
+                    AtomicFile.write(file, MasterKey.encrypt(result.plain, PURPOSE_SINGLE))
+                }
+            }
             val plain = result.plain.toString(Charsets.UTF_8)
             val kind = plain.substringBefore('\n', "pat")
             val token = plain.substringAfter('\n', "")
@@ -52,9 +56,7 @@ class TokenStore(context: Context) {
     private fun encryptTo(target: File, plainText: String) {
         val plain = plainText.toByteArray(Charsets.UTF_8)
         try {
-            val tmp = File(target.parentFile, target.name + ".tmp")
-            tmp.writeBytes(MasterKey.encrypt(plain))
-            if (!tmp.renameTo(target)) { target.writeBytes(tmp.readBytes()); tmp.delete() }
+            AtomicFile.write(target, MasterKey.encrypt(plain, PURPOSE_VAULT))
         } finally {
             plain.fill(0)
         }
@@ -63,17 +65,36 @@ class TokenStore(context: Context) {
     private fun decryptFrom(source: File): String? {
         if (!source.exists()) return null
         return try {
-            MasterKey.decrypt(source.readBytes(), null)
-                ?.plain?.toString(Charsets.UTF_8)
+            val result = MasterKey.decrypt(source.readBytes(), null, PURPOSE_VAULT)
+                ?: return null
+            if (result.needsReencrypt) {
+                runCatching {
+                    AtomicFile.write(source, MasterKey.encrypt(result.plain, PURPOSE_VAULT))
+                }
+            }
+            result.plain.toString(Charsets.UTF_8)
         } catch (e: Exception) {
             null
         }
     }
 
-    /** 读保险库；无保险库（旧版/未登录）返回空。 */
+    /** 读保险库；无保险库（旧版/未登录）返回空。解密失败也返回空（展示层）。 */
     fun vault(): com.prism.githubclient.core.AccountVault =
         decryptFrom(vaultFile)?.let { com.prism.githubclient.core.AccountLogic.decode(it) }
             ?: com.prism.githubclient.core.AccountVault()
+
+    /**
+     * 写路径专用：保险库文件存在却解密失败时 fail-closed 抛错，
+     * 绝不以空保险库覆盖损坏文件（否则其余账号令牌被静默销毁）；
+     * 用户须先显式 clear()（退出登录）才能重新写入。
+     */
+    private fun vaultForWrite(): com.prism.githubclient.core.AccountVault {
+        if (!vaultFile.exists()) return com.prism.githubclient.core.AccountVault()
+        val text = decryptFrom(vaultFile)
+            ?: throw IllegalStateException(
+                "账号保险库解密失败（密钥失效或文件损坏），已拒绝覆盖；请先退出登录清除后再登录")
+        return com.prism.githubclient.core.AccountLogic.decode(text)
+    }
 
     private fun persistVault(v: com.prism.githubclient.core.AccountVault) {
         if (v.accounts.isEmpty()) {
@@ -84,22 +105,27 @@ class TokenStore(context: Context) {
         file.delete() // 迁入保险库后旧单槽不再保留
     }
 
+    private companion object {
+        const val PURPOSE_SINGLE = "token/single-v1"
+        const val PURPOSE_VAULT = "token/accounts-v1"
+    }
+
     /** 登录验证成功后写入账号并设为当前。 */
     fun saveAccount(
         login: String, kind: String, token: String,
         grant: com.prism.githubclient.core.TokenGrant? = null,
     ) {
-        persistVault(vault().upsert(login, kind, token, System.currentTimeMillis(), grant))
+        persistVault(vaultForWrite().upsert(login, kind, token, System.currentTimeMillis(), grant))
     }
 
     /** 续期成功后更新账号令牌组（refresh token 轮换一并保存）。 */
     fun updateGrant(login: String, grant: com.prism.githubclient.core.TokenGrant) {
-        persistVault(vault().updateGrant(login, grant))
+        persistVault(vaultForWrite().updateGrant(login, grant))
     }
 
     /** 切换当前账号，返回 (kind, token)；账号不存在返回 null。 */
     fun switchAccount(login: String): Pair<String, String>? {
-        val v = vault().switchTo(login) ?: return null
+        val v = vaultForWrite().switchTo(login) ?: return null
         persistVault(v)
         val active = v.active ?: return null
         val tok = v.tokenOf(active.id) ?: return null
@@ -108,7 +134,7 @@ class TokenStore(context: Context) {
 
     /** 移除账号（令牌一并删除），返回移除后的保险库。 */
     fun removeAccount(login: String): com.prism.githubclient.core.AccountVault {
-        val v = vault().remove(login)
+        val v = vaultForWrite().remove(login)
         persistVault(v)
         return v
     }

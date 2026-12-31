@@ -178,7 +178,11 @@ private fun MainActivity.mdCodeView(block: Markdown.Block.Code): View {
         isClickable = true
         setOnClickListener {
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            cm.setPrimaryClip(ClipData.newPlainText("code", block.text))
+            cm.setPrimaryClip(ClipData.newPlainText("code", block.text).apply {
+                description.extras = android.os.PersistableBundle().apply {
+                    putBoolean("android.content.extra.IS_SENSITIVE", true)
+                }
+            })
             toast("代码已复制")
         }
     })

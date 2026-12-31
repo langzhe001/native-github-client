@@ -8,7 +8,6 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import com.prism.githubclient.core.DownloadLogic
-import com.prism.githubclient.core.Paths
 import java.io.File
 import java.io.FileNotFoundException
 
@@ -27,14 +26,21 @@ class DownloadFileProvider : ContentProvider() {
         if (segments.size != 2 || segments[0] != "downloads") {
             throw FileNotFoundException("路径不合法")
         }
-        val name = Paths.safeFileName(segments[1])
+        // 不再二次净化截断（长文件名会被截到对不上落盘名导致打不开）；
+        // 只拒绝分隔符/控制字符/点段，再以 canonical 路径兜底防穿越与软链逃逸。
+        val name = segments[1]
+        if (name.isBlank() || name == "." || name == ".." ||
+            name.any { it == '/' || it == '\\' || it.code < 0x20 || it.code == 0x7f }
+        ) {
+            throw FileNotFoundException("路径不合法")
+        }
         val dir = File(ctx.filesDir, "downloads")
         val file = File(dir, name)
         val canonicalDir = dir.canonicalPath
         if (!file.canonicalPath.startsWith(canonicalDir + File.separator)) {
             throw FileNotFoundException("路径穿越拒绝")
         }
-        if (!file.exists()) throw FileNotFoundException("文件不存在")
+        if (!file.isFile) throw FileNotFoundException("文件不存在")
         return file
     }
 

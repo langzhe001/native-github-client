@@ -100,6 +100,7 @@ object EditorLogic {
     }
 
     private fun buildPattern(query: String, opts: FindOptions): Regex? {
+        if (query.length > 500) return null // 超长正则易回溯卡死，按非法处理
         val base = if (opts.regex) query else Regex.escape(query)
         val wrapped = if (opts.wholeWord) "(?<![A-Za-z0-9_])$base(?![A-Za-z0-9_])" else base
         val options = if (opts.caseSensitive) emptySet() else setOf(RegexOption.IGNORE_CASE)

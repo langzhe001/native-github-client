@@ -7,9 +7,9 @@ import java.io.File
 import java.security.SecureRandom
 
 /**
- * 运维模板存储：每套模板经 AndroidKeyStore AES-256-GCM 信封加密后落
- * noBackupFilesDir/templates/，与 SigningProfileStore 同一路子、独立密钥别名
- * （退出登录不清模板）。模板本身只含引用与非敏感配置，加密是纵深防御；
+ * 运维模板存储：每套模板经全应用唯一主密钥（MasterKey）AES-256-GCM
+ * 信封加密后落 noBackupFilesDir/templates/（旧独立别名只读迁移、绝不
+ * 删除；退出登录不清模板）。模板只含引用与非敏感配置，加密是纵深防御；
  * 无明文回退：解密/解码失败的模板跳过不展示。
  */
 class OpsTemplateStore(context: Context) {
@@ -22,11 +22,13 @@ class OpsTemplateStore(context: Context) {
     }
 
     fun save(template: OpsTemplate) {
+        requireSafeStoreId(template.id)
         val plain = OpsTemplates.encode(template).toByteArray(Charsets.UTF_8)
         try {
-            val tmp = File(dir, template.id + ".bin.tmp")
-            tmp.writeBytes(MasterKey.encrypt(plain))
-            tmp.renameTo(File(dir, template.id + ".bin"))
+            AtomicFile.write(
+                File(dir, template.id + ".bin"),
+                MasterKey.encrypt(plain, purpose(template.id)),
+            )
         } finally {
             plain.fill(0)
         }
@@ -40,12 +42,13 @@ class OpsTemplateStore(context: Context) {
 
     private fun load(file: File): OpsTemplate? {
         return try {
-            val result = MasterKey.decrypt(file.readBytes(), LEGACY_ALIAS)
-                ?: return null
+            val result = MasterKey.decrypt(
+                file.readBytes(), LEGACY_ALIAS, purpose(file.nameWithoutExtension),
+            ) ?: return null
             val plain = result.plain
             try {
                 val template = OpsTemplates.decode(plain.toString(Charsets.UTF_8))
-                if (result.usedLegacy && template != null) {
+                if (result.needsReencrypt && template != null) {
                     runCatching { save(template) } // 迁入主密钥
                 }
                 template
@@ -58,8 +61,12 @@ class OpsTemplateStore(context: Context) {
     }
 
     fun delete(id: String) {
+        requireSafeStoreId(id)
         File(dir, "$id.bin").delete()
     }
 
-    companion object { private const val LEGACY_ALIAS = "ops_templates_key_v1" }
+    companion object {
+        private const val LEGACY_ALIAS = "ops_templates_key_v1"
+        private fun purpose(id: String) = "templates/$id"
+    }
 }

@@ -32,11 +32,14 @@ object Whitelist {
         "media.githubusercontent.com",
     )
 
-    /** 允许附 Authorization 的 host。下载/图片域永不带 Token。 */
+    /**
+     * 允许附 Authorization 的 host。下载/图片域永不带 Token；
+     * github.com 只走登录/网页跳转，永不附 Token（防旧账号令牌
+     * 随设备码/刷新请求发到登录端点）。
+     */
     val TOKEN_HOSTS: Set<String> = setOf(
         "api.github.com",
         "uploads.github.com",
-        "github.com",
         "raw.githubusercontent.com",
         "codeload.github.com",
     )

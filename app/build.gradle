@@ -5,8 +5,9 @@ plugins {
 
 android {
     namespace 'com.prism.githubclient'
-    // 定稿 compile/target 36；本地无 36 平台时可用 -PsdkOverride=34 编译检查
-    compileSdk 34
+    // 默认 compile/target 34（AGP 8.5.2 上限附近）；升 36 需先升 AGP。
+    // 本地平台不同时可用 -PsdkOverride=<api> 覆盖 compileSdk 做编译检查。
+    compileSdk((findProperty('sdkOverride') ?: '34').toString().toInteger())
 
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
@@ -18,9 +19,12 @@ android {
         applicationId "com.prism.githubclient"
         minSdk 31
         targetSdk 34
-        versionCode 38
-        versionName "0.32.0"
-        buildConfigField "String", "OAUTH_CLIENT_ID", "\"${findProperty('oauthClientId') ?: ''}\""
+        versionCode 39
+        versionName "0.33.0"
+        // 占位符不进包：未注入真实 client_id 时为空串（登录页走降级提示）
+        def oauthId = (findProperty('oauthClientId') ?: '').toString()
+        if (oauthId == 'REPLACE_ON_MAIN_SIDE') oauthId = ''
+        buildConfigField "String", "OAUTH_CLIENT_ID", "\"${oauthId}\""
     }
 
     // 独立签名钥匙：云端由 Environment Secrets 解码传入，本地无钥匙不签 release

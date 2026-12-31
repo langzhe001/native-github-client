@@ -5,6 +5,7 @@ import com.prism.githubclient.core.Json
 import com.prism.githubclient.core.RadarConfig
 import com.prism.githubclient.core.RadarEvent
 import com.prism.githubclient.core.RadarLogic
+import com.prism.githubclient.auth.TokenStore
 import com.prism.githubclient.core.RadarState
 import java.io.File
 
@@ -25,10 +26,17 @@ object RadarStore {
     var events: List<RadarEvent> = emptyList()
         private set
 
-    /** 按当前账号初始化；账号变化时重新加载该账号的雷达文件。 */
+    /**
+     * 按当前账号初始化；账号变化时重新加载该账号的雷达文件。
+     * accountLogin 为空时解析当前活跃账号（启动/开机/保存/我的页等
+     * 无参调用都落到正确账号文件，不再误读旧 radar.json 并把
+     * 配置/基线写回旧文件，导致基线永不推进、重复提醒）。
+     */
     fun init(context: Context, accountLogin: String? = null) {
         synchronized(lock) {
-            val key = accountLogin?.let {
+            val login = accountLogin
+                ?: runCatching { TokenStore(context).vault().active?.login }.getOrNull()
+            val key = login?.let {
                 com.prism.githubclient.core.AccountLogic.isolationKey(it)
             }
             if (loaded && loadedAccount == key) return

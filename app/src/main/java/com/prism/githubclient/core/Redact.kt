@@ -6,7 +6,7 @@ object Redact {
         Regex("""gh[pousr]_[A-Za-z0-9_]{20,}"""),
         Regex("""github_pat_[A-Za-z0-9_]{20,}"""),
         Regex("""(?i)(authorization\s*:\s*(bearer|token)\s+)\S+"""),
-        Regex("""(?i)(access_token|client_secret|device_code|encrypted_value|keystore_password|key_password)(["'=:\s]+)[^"'\s,}]+"""),
+        Regex("""(?i)(access_token|refresh_token|client_secret|device_code|encrypted_value|keystore_password|key_password|password|passwd|secret)(["'=:\s]+)[^"'\s,}]+"""),
     )
 
     fun text(input: String?): String {

@@ -75,6 +75,7 @@ class DownloadService : Service() {
             .setContentTitle("正在下载")
             .setContentText(text)
             .setOngoing(true)
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setOnlyAlertOnce(true)
             .setContentIntent(
                 PendingIntent.getActivity(
@@ -93,11 +94,16 @@ class DownloadService : Service() {
                 ).build()
             )
             .build()
-        if (Build.VERSION.SDK_INT >= 34) {
-            startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-        } else {
-            startForeground(NOTIF_ID, notif)
-        }
+        // 后台启动限制/dataSync 时长上限下 startForeground 可能抛异常，
+        // 降级停服务不崩进程；下载本身在管理器队列里，用户回前台可续。
+        val started = runCatching {
+            if (Build.VERSION.SDK_INT >= 34) {
+                startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+            } else {
+                startForeground(NOTIF_ID, notif)
+            }
+        }.isSuccess
+        if (!started) stopSelf()
     }
 
     companion object {
