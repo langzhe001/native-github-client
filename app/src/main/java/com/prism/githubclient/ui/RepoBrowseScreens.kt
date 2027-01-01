@@ -1,10 +1,7 @@
 package com.prism.githubclient.ui
 
 import android.app.AlertDialog
-import android.view.Gravity
 import android.view.View
-import android.widget.Button
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.prism.githubclient.MainActivity
@@ -76,55 +73,33 @@ private fun MainActivity.cyclePicker(
     label: String, options: List<Pair<String, String>>, initialIndex: Int = 0,
 ): Pair<View, () -> String> {
     var idx = if (options.isEmpty()) 0 else initialIndex.coerceIn(0, options.lastIndex)
-    val btn = ghostButton(if (options.isEmpty()) "无可选项" else options[idx].second) {}
-    btn.setOnClickListener {
-        if (options.isEmpty()) return@setOnClickListener
-        idx = (idx + 1) % options.size
-        btn.text = options[idx].second
-    }
     val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     col.addView(fieldLabel(p, label))
-    col.addView(btn)
+    if (options.size in 2..5 && options.all { it.second.length <= 8 }) {
+        col.addView(segmentedControl(p, options.map { it.second }, idx) { idx = it })
+    } else {
+        val btn = ghostButton(if (options.isEmpty()) "无可选项" else options[idx].second) {}
+        btn.setOnClickListener {
+            if (options.isEmpty()) return@setOnClickListener
+            idx = (idx + 1) % options.size
+            btn.text = options[idx].second
+        }
+        col.addView(btn)
+    }
     return col to { if (options.isEmpty()) "" else options[idx].first }
 }
 
 /** 横排分段按钮，选中项高亮，点击回调下标。 */
 private fun MainActivity.segmentRow(
     labels: List<String>, initial: Int, onPick: (Int) -> Unit,
-): View {
-    val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-    val buttons = mutableListOf<Button>()
-    fun refresh(selected: Int) {
-        buttons.forEachIndexed { i, b ->
-            b.setTextColor(if (i == selected) p.onAccent else p.textDim)
-            b.background = rounded(if (i == selected) p.accent else p.surface, Palette.R_PILL, if (i == selected) null else p.border)
-        }
-    }
-    labels.forEachIndexed { i, label ->
-        val b = Button(this).apply {
-            text = label
-            textSize = 14f * ThemeRuntime.settings.textScale
-            setPadding(dp(6), dp(8), dp(6), dp(8))
-            layoutParams = LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f,
-            ).apply { rightMargin = if (i < labels.lastIndex) dp(6) else 0 }
-            setOnClickListener { refresh(i); onPick(i) }
-        }
-        buttons.add(b)
-        row.addView(b)
-    }
-    refresh(initial)
-    return row
-}
+): View = segmentedControl(p, labels, initial, onPick)
 
-private fun MainActivity.commitCard(repo: Repo, c: CommitDetail): View = card(p).apply {
-    addView(textView(c.message.lineSequence().firstOrNull() ?: "", 15f, p.text, bold = true))
-    addView(textView(
-        "${shortSha(c.sha)} · @${c.authorName} · ${fmtBrowseDate(c.authorDate)}",
-        13f, p.textDim, mono = true,
-    ))
-    setOnClickListener { push(shortSha(c.sha)) { commitDetailView(repo, c.sha) } }
-}
+private fun MainActivity.commitCard(repo: Repo, c: CommitDetail): View = navRow(
+    p, R.drawable.ic_code,
+    c.message.lineSequence().firstOrNull() ?: "",
+    "${shortSha(c.sha)} · @${c.authorName} · ${fmtBrowseDate(c.authorDate)}",
+    trailing = shortSha(c.sha),
+) { push(shortSha(c.sha)) { commitDetailView(repo, c.sha) } }
 
 private fun MainActivity.commitFileCard(f: CommitFile): View = card(p).apply {
     addView(textView(f.filename, 14f, p.text, bold = true, mono = true))
@@ -143,12 +118,11 @@ private fun MainActivity.commitFileCard(f: CommitFile): View = card(p).apply {
 
 fun MainActivity.branchesView(repo: Repo): View {
     val (scroll, col) = scrollColumn(p)
-    col.addView(textView(
+    col.addView(pageHeader(
+        p, "分支",
         "默认分支 ${repo.defaultBranch}。点分支可只读浏览该分支文件；" +
             "上传/新建/编辑仍走默认分支的文件页。",
-        14f, p.textDim,
     ))
-    col.addView(spacer(8))
     val status = textView("", 14f, p.textDim)
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     col.addView(holder)
@@ -161,8 +135,8 @@ fun MainActivity.branchesView(repo: Repo): View {
             val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
             // 新建分支
+            inner.addView(groupLabel(p, "新建分支", R.drawable.ic_code))
             val newCard = card(p)
-            newCard.addView(textView("新建分支", 16f, p.text, bold = true))
             val nameInput = input(p, "新分支名，如 feature/login", mono = true)
             newCard.addView(fieldLabel(p, "新分支名"))
             newCard.addView(nameInput)
@@ -181,9 +155,12 @@ fun MainActivity.branchesView(repo: Repo): View {
             })
             inner.addView(newCard)
 
-            inner.addView(sectionTitle(p, "分支 ${list.size}"))
-            if (list.isEmpty()) inner.addView(textView("暂无分支（空仓库？）", 15f, p.textDim))
-            for (b in list) inner.addView(branchCard(repo, b, status) { load() })
+            if (list.isEmpty()) {
+                inner.addView(emptyState(p, "暂无分支（空仓库？）"))
+            } else {
+                inner.addView(groupLabel(p, "分支（${list.size}）", R.drawable.ic_code))
+                for (b in list) inner.addView(branchCard(repo, b, status) { load() })
+            }
             inner
         }
     }
@@ -193,18 +170,20 @@ fun MainActivity.branchesView(repo: Repo): View {
 
 private fun MainActivity.branchCard(
     repo: Repo, b: BranchInfo, status: TextView, reload: () -> Unit,
-): View = card(p).apply {
+): View {
     val isDefault = b.name == repo.defaultBranch
-    addView(textView(
-        b.name + (if (isDefault) "（默认）" else "") + (if (b.protected) "（受保护）" else ""),
-        16f, p.text, bold = true, mono = true,
+    val rows = mutableListOf<View>()
+    rows.add(keyValueRow(
+        p, "提交",
+        shortSha(b.sha) +
+            (if (isDefault) " · 默认分支" else "") +
+            (if (b.protected) " · 受保护" else ""),
+        monoValue = true,
     ))
-    addView(textView(shortSha(b.sha), 13f, p.textDim, mono = true))
-    addView(spacer(8))
-    addView(ghostButton("浏览此分支文件") {
+    rows.add(navRow(p, R.drawable.ic_folder, "浏览此分支文件", "只读浏览 ${b.name} 的文件树") {
         push(b.name) { branchFileTreeView(repo, b.name, "") }
     })
-    addView(ghostButton("重命名") {
+    rows.add(navRow(p, R.drawable.ic_text, "重命名", "把分支 ${b.name} 改名") {
         val edit = input(p, "新分支名", b.name, mono = true)
         AlertDialog.Builder(this@branchCard)
             .setTitle("重命名分支")
@@ -222,9 +201,12 @@ private fun MainActivity.branchCard(
             .show()
     })
     if (isDefault) {
-        addView(textView("默认分支不可删除；如需删除请先在仓库设置改默认分支。", 13f, p.textDim))
+        rows.add(keyValueRow(p, "删除", "默认分支不可删除；如需删除请先在仓库设置改默认分支"))
     } else {
-        addView(dangerButton(p, "删除分支") {
+        rows.add(navRow(
+            p, R.drawable.ic_note, "删除分支",
+            "该分支独有的提交将不可达，不可撤销", danger = true,
+        ) {
             confirm("删除分支", "删除分支 ${b.name}？该分支独有的提交将不可达，此操作不可撤销。", "删除") {
                 runBg(status, "正在删除 ${b.name}…", {
                     api.deleteBranch(repo.owner, repo.name, b.name)
@@ -233,42 +215,39 @@ private fun MainActivity.branchCard(
             }
         })
     }
+    return groupedSection(p, b.name, R.drawable.ic_code, rows)
 }
 
 /** 只读文件树（指定分支）：复用 api.contents 传 ref，目录下钻、文件只读查看。 */
 fun MainActivity.branchFileTreeView(repo: Repo, branch: String, path: String): View {
     val (scroll, col) = scrollColumn(p)
-    col.addView(textView(
+    col.addView(pageHeader(
+        p, if (path.isEmpty()) repo.name else path.substringAfterLast('/'),
         "分支 $branch" + (if (path.isEmpty()) "" else " · $path") + "（只读）",
-        14f, p.textDim, mono = true,
     ))
-    col.addView(spacer(8))
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     col.addView(holder)
     async(holder) {
         val items = api.contents(repo.owner, repo.name, path, branch)
         val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        if (items.isEmpty()) inner.addView(textView("空目录", 15f, p.textDim))
-        for (item in items) {
-            inner.addView(card(p).apply {
-                val row = LinearLayout(this@branchFileTreeView).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                }
-                row.addView(ImageView(this@branchFileTreeView).apply {
-                    setImageResource(if (item.type == "dir") R.drawable.ic_folder else R.drawable.ic_file)
-                    setColorFilter(if (item.type == "dir") p.accent else p.textDim)
-                })
-                row.addView(textView("  ${item.name}", 15f, p.text).apply {
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                })
-                if (item.type == "file") row.addView(textView(fmtBrowseSize(item.size), 12f, p.textDim))
-                addView(row)
-                setOnClickListener {
-                    if (item.type == "dir") push(item.name) { branchFileTreeView(repo, branch, item.path) }
-                    else push(item.name) { branchFileView(repo, branch, item.path) }
-                }
-            })
+        if (items.isEmpty()) {
+            inner.addView(emptyState(p, "空目录"))
+        } else {
+            inner.addView(groupedSection(
+                p, "文件（${items.size}）", R.drawable.ic_folder,
+                items.map { item ->
+                    navRow(
+                        p,
+                        if (item.type == "dir") R.drawable.ic_folder else R.drawable.ic_file,
+                        item.name,
+                        if (item.type == "dir") "目录" else fmtBrowseSize(item.size),
+                        trailing = if (item.type == "file") fmtBrowseSize(item.size) else null,
+                    ) {
+                        if (item.type == "dir") push(item.name) { branchFileTreeView(repo, branch, item.path) }
+                        else push(item.name) { branchFileView(repo, branch, item.path) }
+                    }
+                },
+            ))
         }
         inner
     }
@@ -278,8 +257,10 @@ fun MainActivity.branchFileTreeView(repo: Repo, branch: String, path: String): V
 /** 只读文件查看（指定分支）：.md 走 markdownView，其余等宽文本。 */
 fun MainActivity.branchFileView(repo: Repo, branch: String, path: String): View {
     val (scroll, col) = scrollColumn(p)
-    col.addView(textView("分支 $branch · $path（只读，编辑请走默认分支文件页）", 13f, p.textDim, mono = true))
-    col.addView(spacer(8))
+    col.addView(pageHeader(
+        p, path.substringAfterLast('/'),
+        "分支 $branch · $path（只读，编辑请走默认分支文件页）",
+    ))
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     col.addView(holder)
     async(holder) {
@@ -294,13 +275,14 @@ fun MainActivity.branchFileView(repo: Repo, branch: String, path: String): View 
 
 fun MainActivity.commitsView(repo: Repo): View {
     val (scroll, col) = scrollColumn(p)
+    col.addView(pageHeader(p, "提交", "${repo.fullName} 的提交历史，可按分支与路径过滤。"))
     val branchInput = input(p, "分支名或 sha", repo.defaultBranch, mono = true)
     val pathInput = input(p, "路径过滤（可空），如 app/src/Main.kt", mono = true)
-    col.addView(fieldLabel(p, "分支"))
-    col.addView(branchInput)
-    col.addView(fieldLabel(p, "路径过滤"))
-    col.addView(pathInput)
-    col.addView(spacer(8))
+    col.addView(groupLabel(p, "过滤", R.drawable.ic_search))
+    col.addView(card(p).apply {
+        addView(fieldLabel(p, "分支")); addView(branchInput)
+        addView(fieldLabel(p, "路径过滤")); addView(pathInput)
+    })
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     val listHolder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     var page = 1
@@ -316,9 +298,13 @@ fun MainActivity.commitsView(repo: Repo): View {
             val items = api.commits(repo.owner, repo.name, branch, path, cur)
             val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             if (items.isEmpty()) {
-                inner.addView(textView(if (cur == 1) "暂无提交" else "没有更多了", 15f, p.textDim))
+                inner.addView(emptyState(p, if (cur == 1) "暂无提交" else "没有更多了"))
+            } else {
+                inner.addView(groupedSection(
+                    p, "提交（第 $cur 页 · ${items.size}）", R.drawable.ic_code,
+                    items.map { c -> commitCard(repo, c) },
+                ))
             }
-            for (c in items) inner.addView(commitCard(repo, c))
             runOnUiThread { moreBtn.visibility = if (items.size >= 50) View.VISIBLE else View.GONE }
             inner
         }
@@ -340,24 +326,27 @@ fun MainActivity.commitDetailView(repo: Repo, sha: String): View {
     async(holder) {
         val c = api.commit(repo.owner, repo.name, sha)
         val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        inner.addView(card(p).apply {
-            addView(textView(c.message, 16f, p.text, bold = true))
-            addView(spacer(6))
-            addView(textView(
-                "${c.sha}\n@${c.authorName} · ${fmtBrowseDate(c.authorDate)}\n" +
-                    "文件 ${c.files.size} · +${c.additions} -${c.deletions}",
-                13f, p.textDim, mono = true,
-            ))
-        })
-        inner.addView(sectionTitle(p, "文件变更 ${c.files.size}"))
-        if (c.files.isEmpty()) inner.addView(textView("无文件变更信息", 15f, p.textDim))
+        inner.addView(pageHeader(
+            p, c.message.lineSequence().firstOrNull() ?: shortSha(c.sha),
+            "@${c.authorName} · ${fmtBrowseDate(c.authorDate)}",
+        ))
+        inner.addView(groupedSection(p, "提交概况", R.drawable.ic_code, listOf(
+            keyValueRow(p, "SHA", c.sha, monoValue = true),
+            keyValueRow(p, "完整信息", c.message),
+            keyValueRow(
+                p, "变更",
+                "文件 ${c.files.size} · +${c.additions} -${c.deletions}",
+            ),
+        )))
+        inner.addView(groupLabel(p, "文件变更 ${c.files.size}", R.drawable.ic_file))
+        if (c.files.isEmpty()) inner.addView(emptyState(p, "无文件变更信息"))
         for (f in c.files) inner.addView(commitFileCard(f))
         inner
     }
 
     // 评论
     val status = textView("", 14f, p.textDim)
-    col.addView(sectionTitle(p, "评论"))
+    col.addView(groupLabel(p, "评论", R.drawable.ic_text))
     val commentsHolder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     col.addView(commentsHolder)
     fun loadComments() {
@@ -365,13 +354,18 @@ fun MainActivity.commitDetailView(repo: Repo, sha: String): View {
         async(commentsHolder) {
             val comments = api.commitComments(repo.owner, repo.name, sha)
             val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            if (comments.isEmpty()) inner.addView(textView("暂无评论", 15f, p.textDim))
+            if (comments.isEmpty()) inner.addView(emptyState(p, "暂无评论"))
             for (cm in comments) {
-                inner.addView(card(p).apply {
-                    addView(textView("@${cm.author} · ${fmtBrowseDate(cm.createdAt)}", 14f, p.text, bold = true))
-                    if (!cm.body.isNullOrBlank()) addView(markdownView(cm.body, repo.mdCtx()))
-                    addView(spacer(6))
-                    addView(ghostButton("编辑评论") {
+                val rows = mutableListOf<View>()
+                if (!cm.body.isNullOrBlank()) {
+                    rows.add(LinearLayout(this@commitDetailView).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(dp(16), dp(10), dp(16), dp(10))
+                        tag = Palette.PAD_CARD_H
+                        addView(markdownView(cm.body, repo.mdCtx()))
+                    })
+                }
+                rows.add(navRow(p, R.drawable.ic_text, "编辑评论", "只能编辑自己的评论") {
                         val edit = input(p, "评论内容", cm.body ?: "", minLines = 3)
                         AlertDialog.Builder(this@commitDetailView)
                             .setTitle("编辑提交评论")
@@ -387,29 +381,34 @@ fun MainActivity.commitDetailView(repo: Repo, sha: String): View {
                                 }) { loadComments() }
                             }
                             .show()
-                    })
-                    addView(dangerButton(p, "删除评论") {
-                        confirm(
-                            "删除提交评论",
-                            "删除 @${cm.author} 的这条提交评论？此操作不可撤销（只能删自己的，服务端校验）。",
-                            "删除",
-                        ) {
-                            runBg(status, "正在删除评论…", {
-                                api.deleteCommitComment(repo.owner, repo.name, cm.id)
-                                "评论已删除"
-                            }) { loadComments() }
-                        }
-                    })
                 })
+                rows.add(navRow(
+                    p, R.drawable.ic_note, "删除评论",
+                    "不可撤销（只能删自己的，服务端校验）", danger = true,
+                ) {
+                    confirm(
+                        "删除提交评论",
+                        "删除 @${cm.author} 的这条提交评论？此操作不可撤销（只能删自己的，服务端校验）。",
+                        "删除",
+                    ) {
+                        runBg(status, "正在删除评论…", {
+                            api.deleteCommitComment(repo.owner, repo.name, cm.id)
+                            "评论已删除"
+                        }) { loadComments() }
+                    }
+                })
+                inner.addView(groupedSection(
+                    p, "@${cm.author} · ${fmtBrowseDate(cm.createdAt)}",
+                    R.drawable.ic_person, rows,
+                ))
             }
             inner
         }
     }
     loadComments()
     val input = input(p, "写评论…", minLines = 2)
-    col.addView(spacer(8))
-    col.addView(input)
-    col.addView(spacer(8))
+    col.addView(groupLabel(p, "发表评论", R.drawable.ic_text))
+    col.addView(card(p).apply { addView(input) })
     col.addView(primaryButton("发表评论") {
         val body = input.text.toString().trim()
         if (body.isEmpty()) return@primaryButton
@@ -427,14 +426,16 @@ fun MainActivity.commitDetailView(repo: Repo, sha: String): View {
 
 fun MainActivity.compareView(repo: Repo): View {
     val (scroll, col) = scrollColumn(p)
-    col.addView(textView("比较两个分支/标签/sha：head 相对 base 的提交与文件变更。", 14f, p.textDim))
+    col.addView(pageHeader(
+        p, "比较", "比较两个分支/标签/sha：head 相对 base 的提交与文件变更。",
+    ))
     val baseInput = input(p, "base（基准）", repo.defaultBranch, mono = true)
     val headInput = input(p, "head（对比）", repo.defaultBranch, mono = true)
-    col.addView(fieldLabel(p, "base"))
-    col.addView(baseInput)
-    col.addView(fieldLabel(p, "head"))
-    col.addView(headInput)
-    col.addView(spacer(8))
+    col.addView(groupLabel(p, "比较范围", R.drawable.ic_code))
+    col.addView(card(p).apply {
+        addView(fieldLabel(p, "base")); addView(baseInput)
+        addView(fieldLabel(p, "head")); addView(headInput)
+    })
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     col.addView(primaryButton("比较") {
         val base = baseInput.text.toString().trim()
@@ -451,18 +452,23 @@ fun MainActivity.compareView(repo: Repo): View {
                 "diverged" -> "已分叉"
                 else -> r.status
             }
-            inner.addView(card(p).apply {
-                addView(textView("$base ... $head", 15f, p.text, bold = true, mono = true))
+            inner.addView(heroCard(p).apply {
+                addView(textView("$base ... $head", 16f, p.text, bold = true, mono = true))
                 addView(textView(
                     "$statusText · 领先 ${r.aheadBy} · 落后 ${r.behindBy} · 共 ${r.totalCommits} 个提交",
                     14f, p.textDim,
                 ))
             })
-            inner.addView(sectionTitle(p, "提交 ${r.commits.size}"))
-            if (r.commits.isEmpty()) inner.addView(textView("无差异提交", 15f, p.textDim))
-            for (c in r.commits) inner.addView(commitCard(repo, c))
-            inner.addView(sectionTitle(p, "文件变更 ${r.files.size}"))
-            if (r.files.isEmpty()) inner.addView(textView("无文件变更", 15f, p.textDim))
+            if (r.commits.isEmpty()) {
+                inner.addView(emptyState(p, "无差异提交"))
+            } else {
+                inner.addView(groupedSection(
+                    p, "提交（${r.commits.size}）", R.drawable.ic_code,
+                    r.commits.map { c -> commitCard(repo, c) },
+                ))
+            }
+            inner.addView(groupLabel(p, "文件变更 ${r.files.size}", R.drawable.ic_file))
+            if (r.files.isEmpty()) inner.addView(emptyState(p, "无文件变更"))
             for (f in r.files) inner.addView(commitFileCard(f))
             inner
         }
@@ -475,6 +481,10 @@ fun MainActivity.compareView(repo: Repo): View {
 
 fun MainActivity.repoSocialView(repo: Repo): View {
     val (scroll, col) = scrollColumn(p)
+    col.addView(pageHeader(
+        p, "贡献者与社交",
+        "${repo.fullName} 的贡献者、Star 者、关注者与 Fork，每类只显示第一页。",
+    ))
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     fun load(kind: Int) {
         holder.removeAllViews()
@@ -483,29 +493,43 @@ fun MainActivity.repoSocialView(repo: Repo): View {
             when (kind) {
                 0 -> {
                     val items = api.contributors(repo.owner, repo.name)
-                    if (items.isEmpty()) inner.addView(textView("暂无贡献者数据", 15f, p.textDim))
-                    for (c in items) inner.addView(card(p).apply {
-                        addView(textView("@${c.login}", 15f, p.text, bold = true))
-                        addView(textView("贡献 ${c.contributions} 次", 13f, p.textDim))
-                    })
+                    if (items.isEmpty()) {
+                        inner.addView(emptyState(p, "暂无贡献者数据"))
+                    } else {
+                        inner.addView(groupedSection(
+                            p, "贡献者（${items.size}）", R.drawable.ic_person,
+                            items.map { c ->
+                                keyValueRow(p, "@${c.login}", "贡献 ${c.contributions} 次")
+                            },
+                        ))
+                    }
                 }
                 1 -> {
                     val items = api.stargazers(repo.owner, repo.name)
-                    if (items.isEmpty()) inner.addView(textView("暂无 Star 者", 15f, p.textDim))
-                    for (u in items) inner.addView(card(p).apply {
-                        addView(textView("@${u.login}", 15f, p.text, bold = true))
-                    })
+                    if (items.isEmpty()) {
+                        inner.addView(emptyState(p, "暂无 Star 者"))
+                    } else {
+                        inner.addView(groupedSection(
+                            p, "Star 者（${items.size}）", R.drawable.ic_person,
+                            items.map { u -> keyValueRow(p, "@${u.login}", "Star") },
+                        ))
+                    }
                 }
                 2 -> {
                     val items = api.watchers(repo.owner, repo.name)
-                    if (items.isEmpty()) inner.addView(textView("暂无关注者", 15f, p.textDim))
-                    for (u in items) inner.addView(card(p).apply {
-                        addView(textView("@${u.login}", 15f, p.text, bold = true))
-                    })
+                    if (items.isEmpty()) {
+                        inner.addView(emptyState(p, "暂无关注者"))
+                    } else {
+                        inner.addView(groupedSection(
+                            p, "关注者（${items.size}）", R.drawable.ic_person,
+                            items.map { u -> keyValueRow(p, "@${u.login}", "关注中") },
+                        ))
+                    }
                 }
                 else -> {
                     val items = api.forks(repo.owner, repo.name)
-                    if (items.isEmpty()) inner.addView(textView("暂无 Fork", 15f, p.textDim))
+                    if (items.isEmpty()) inner.addView(emptyState(p, "暂无 Fork"))
+                    else inner.addView(groupLabel(p, "Fork（${items.size}）", R.drawable.ic_repo))
                     for (r in items) inner.addView(repoCard(r))
                 }
             }
@@ -513,9 +537,9 @@ fun MainActivity.repoSocialView(repo: Repo): View {
         }
     }
     col.addView(segmentRow(listOf("贡献者", "Star 者", "关注者", "Fork"), 0) { load(it) })
-    col.addView(spacer(10))
-    col.addView(textView("每类只显示第一页（贡献者/Star/关注 100 条，Fork 50 条）。", 13f, p.textDim))
-    col.addView(spacer(8))
+    col.addView(textView(
+        "每类只显示第一页（贡献者/Star/关注 100 条，Fork 50 条）。", 13f, p.textDim,
+    ).apply { setPadding(dp(6), dp(8), dp(6), dp(8)) })
     col.addView(holder)
     load(0)
     return scroll
@@ -526,27 +550,35 @@ fun MainActivity.repoSocialView(repo: Repo): View {
 fun MainActivity.repoInsightsView(repo: Repo): View {
     val (scroll, col) = scrollColumn(p)
     val status = textView("", 14f, p.textDim)
-
-    col.addView(sectionTitle(p, "流量与仓库统计"))
-    col.addView(ghostButton("views/clones/热门/提交活动/代码频率/打卡图") {
-        push("流量与统计") { trafficStatsView(repo) }
-    })
-    col.addView(ghostButton("Check Runs 与部署记录") {
-        push("Check 与部署") { checksDeploymentsView(repo) }
-    })
+    col.addView(pageHeader(
+        p, "洞察", "${repo.fullName} 的流量、语言、社区健康与仓内代码搜索。",
+    ))
+    col.addView(groupedSection(p, "流量与仓库统计", R.drawable.ic_bar, listOf(
+        navRow(
+            p, R.drawable.ic_bar, "流量与统计",
+            "views / clones / 热门 / 提交活动 / 代码频率 / 打卡图",
+        ) { push("流量与统计") { trafficStatsView(repo) } },
+        navRow(p, R.drawable.ic_check, "Check Runs 与部署记录", "查看检查运行与部署历史") {
+            push("Check 与部署") { checksDeploymentsView(repo) }
+        },
+    )))
 
     // 语言占比
-    col.addView(sectionTitle(p, "语言占比"))
+    col.addView(groupLabel(p, "语言占比", R.drawable.ic_code))
     val langHolder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     col.addView(langHolder)
     async(langHolder) {
         val langs = api.languages(repo.owner, repo.name)
         val total = langs.values.sum().coerceAtLeast(1)
         val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        if (langs.isEmpty()) inner.addView(textView("暂无语言数据（空仓库？）", 15f, p.textDim))
+        if (langs.isEmpty()) inner.addView(emptyState(p, "暂无语言数据（空仓库？）"))
+        val langRows = mutableListOf<View>()
         for ((lang, bytes) in langs) {
             val pct = bytes * 100.0 / total
-            inner.addView(card(p).apply {
+            langRows.add(LinearLayout(this@repoInsightsView).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(16), dp(10), dp(16), dp(10))
+                tag = Palette.PAD_CARD_H
                 addView(textView(
                     "$lang · ${"%.1f".format(pct)}% · ${fmtBrowseSize(bytes)}",
                     15f, p.text, bold = true,
@@ -570,11 +602,14 @@ fun MainActivity.repoInsightsView(repo: Repo): View {
                 addView(bar)
             })
         }
+        if (langRows.isNotEmpty()) {
+            inner.addView(groupedSection(p, "语言构成", R.drawable.ic_code, langRows))
+        }
         inner
     }
 
     // 社区健康 + License
-    col.addView(sectionTitle(p, "社区健康"))
+    col.addView(groupLabel(p, "社区健康", R.drawable.ic_health))
     val communityHolder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     col.addView(communityHolder)
     async(communityHolder) {
@@ -583,36 +618,37 @@ fun MainActivity.repoInsightsView(repo: Repo): View {
         val files = profile.obj("files")
         fun has(key: String) = if (files?.obj(key) != null) "有" else "缺"
         val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        inner.addView(card(p).apply {
+        val lic = license?.obj("license")
+        inner.addView(heroCard(p).apply {
             addView(textView(
                 "健康度 ${profile.long("health_percentage") ?: 0}%",
-                16f, p.text, bold = true,
-            ))
-            addView(textView(
-                "描述 ${if (profile.str("description").isNullOrBlank()) "缺" else "有"} · " +
-                    "README ${has("readme")} · License ${has("license")} · " +
-                    "贡献指南 ${has("contributing")} · 行为准则 ${has("code_of_conduct")} · " +
-                    "Issue 模板 ${has("issue_template")} · PR 模板 ${has("pull_request_template")}",
-                14f, p.textDim,
-            ))
-            val lic = license?.obj("license")
-            addView(spacer(6))
-            addView(textView(
-                if (lic == null) "License：无（仓库根目录无 License 文件）"
-                else "License：${lic.str("name") ?: ""}（${lic.str("spdx_id") ?: "?"}）",
-                14f, p.text,
+                20f, p.text, bold = true,
             ))
         })
+        inner.addView(groupedSection(p, "社区文件", R.drawable.ic_health, listOf(
+            keyValueRow(p, "描述", if (profile.str("description").isNullOrBlank()) "缺" else "有"),
+            keyValueRow(p, "README", has("readme")),
+            keyValueRow(p, "License 文件", has("license")),
+            keyValueRow(p, "贡献指南", has("contributing")),
+            keyValueRow(p, "行为准则", has("code_of_conduct")),
+            keyValueRow(p, "Issue 模板", has("issue_template")),
+            keyValueRow(p, "PR 模板", has("pull_request_template")),
+            keyValueRow(
+                p, "License",
+                if (lic == null) "无（仓库根目录无 License 文件）"
+                else "${lic.str("name") ?: ""}（${lic.str("spdx_id") ?: "?"}）",
+            ),
+        )))
         inner
     }
 
     // 下载源码
-    col.addView(sectionTitle(p, "下载源码"))
-    val dlCard = card(p)
+    col.addView(groupLabel(p, "下载源码", R.drawable.ic_download))
     val refInput = input(p, "分支/标签/sha", repo.defaultBranch, mono = true)
-    dlCard.addView(fieldLabel(p, "版本（ref）"))
-    dlCard.addView(refInput)
-    dlCard.addView(spacer(8))
+    col.addView(card(p).apply {
+        addView(fieldLabel(p, "版本（ref）"))
+        addView(refInput)
+    })
     fun download(format: String) {
         val ref = refInput.text.toString().trim().ifEmpty { repo.defaultBranch }
         val ext = if (format == "zip") "zip" else "tar.gz"
@@ -622,16 +658,22 @@ fun MainActivity.repoInsightsView(repo: Repo): View {
             fileName = "${repo.name}-${ref.replace('/', '-')}.${ext}",
         ))
     }
-    dlCard.addView(primaryButton("下载 ZIP") { download("zip") })
-    dlCard.addView(ghostButton("下载 TAR.GZ") { download("tar") })
-    dlCard.addView(textView("进下载中心流式下载，支持暂停与断点续传。", 13f, p.textDim))
-    col.addView(dlCard)
+    col.addView(groupedSection(p, "源码归档", R.drawable.ic_download, listOf(
+        navRow(p, R.drawable.ic_download, "下载 ZIP", "进下载中心流式下载，支持暂停与断点续传") {
+            download("zip")
+        },
+        navRow(p, R.drawable.ic_download, "下载 TAR.GZ", "进下载中心流式下载，支持暂停与断点续传") {
+            download("tar")
+        },
+    )))
 
     // 仓内代码搜索
-    col.addView(sectionTitle(p, "仓内代码搜索"))
+    col.addView(groupLabel(p, "仓内代码搜索", R.drawable.ic_search))
     val searchInput = input(p, "关键词，如 fun main", mono = true)
-    col.addView(searchInput)
-    col.addView(spacer(8))
+    col.addView(card(p).apply {
+        addView(fieldLabel(p, "关键词"))
+        addView(searchInput)
+    })
     val searchHolder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     col.addView(primaryButton("搜索代码") {
         val q = searchInput.text.toString().trim()
@@ -641,17 +683,18 @@ fun MainActivity.repoInsightsView(repo: Repo): View {
             val paths = api.searchCodeInRepo(repo.owner, repo.name, q)
             val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             if (paths.isEmpty()) {
-                inner.addView(textView("无命中（代码索引有延迟，新提交可能搜不到）", 15f, p.textDim))
-            }
-            for (path in paths) {
-                inner.addView(card(p).apply {
-                    addView(textView(path, 14f, p.text, mono = true))
-                    setOnClickListener {
-                        push(path.substringAfterLast('/')) {
-                            branchFileView(repo, repo.defaultBranch, path)
+                inner.addView(emptyState(p, "无命中（代码索引有延迟，新提交可能搜不到）"))
+            } else {
+                inner.addView(groupedSection(
+                    p, "命中文件（${paths.size}）", R.drawable.ic_search,
+                    paths.map { path ->
+                        navRow(p, R.drawable.ic_file, path, "点按只读查看") {
+                            push(path.substringAfterLast('/')) {
+                                branchFileView(repo, repo.defaultBranch, path)
+                            }
                         }
-                    }
-                })
+                    },
+                ))
             }
             inner
         }
@@ -692,13 +735,14 @@ private fun alertTitleSub(kind: Int, o: Json.Obj): Pair<String, String> {
 fun MainActivity.repoSecurityView(repo: Repo): View {
     val (scroll, col) = scrollColumn(p)
     val status = textView("", 14f, p.textDim)
-    col.addView(textView(
-        "告警接口需仓库开启对应功能且令牌有权限；未开启/无权限时下方会显示失败原因。",
-        14f, p.textDim,
+    col.addView(pageHeader(
+        p, "安全",
+        "${repo.fullName} 的安全告警、开关、规则集与互动限制。" +
+            "告警接口需仓库开启对应功能且令牌有权限；未开启/无权限时下方会显示失败原因。",
     ))
 
     // 三类告警
-    col.addView(sectionTitle(p, "安全告警"))
+    col.addView(groupLabel(p, "安全告警", R.drawable.ic_health))
     var alertKind = 0
     val (stateView, stateValue) = cyclePicker(
         "状态过滤（点击切换）",
@@ -716,17 +760,21 @@ fun MainActivity.repoSecurityView(repo: Repo): View {
                 else -> api.secretScanningAlerts(repo.owner, repo.name, state)
             }
             val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            if (alerts.isEmpty()) inner.addView(textView("无告警", 15f, p.success))
-            for (a in alerts) {
-                val (title, sub) = alertTitleSub(kind, a)
-                inner.addView(card(p).apply {
-                    addView(textView(title, 15f, p.text, bold = true))
-                    addView(textView(sub, 13f, p.textDim))
-                    addView(spacer(6))
-                    addView(ghostButton("处置此告警（关闭/重开）") {
-                        push("告警处置") { alertDisposeView(repo, kind, a) { loadAlerts() } }
-                    })
-                })
+            if (alerts.isEmpty()) {
+                inner.addView(emptyState(p, "无告警"))
+            } else {
+                inner.addView(groupedSection(
+                    p, "告警（${alerts.size}）", R.drawable.ic_health,
+                    alerts.map { a ->
+                        val (title, sub) = alertTitleSub(kind, a)
+                        navRow(
+                            p, R.drawable.ic_health, title, sub,
+                            trailing = "处置",
+                        ) {
+                            push("告警处置") { alertDisposeView(repo, kind, a) { loadAlerts() } }
+                        }
+                    },
+                ))
             }
             inner
         }
@@ -736,12 +784,17 @@ fun MainActivity.repoSecurityView(repo: Repo): View {
     })
     col.addView(spacer(6))
     col.addView(stateView)
-    col.addView(ghostButton("按当前状态刷新告警") { loadAlerts() })
+    col.addView(spacer(8))
+    col.addView(groupedSection(p, "告警操作", R.drawable.ic_health, listOf(
+        navRow(p, R.drawable.ic_health, "按当前状态刷新告警", "按上方类型与状态过滤重新读取") {
+            loadAlerts()
+        },
+    )))
     col.addView(alertHolder)
     loadAlerts()
 
     // 漏洞告警 / 自动安全修复开关
-    col.addView(sectionTitle(p, "安全开关"))
+    col.addView(groupLabel(p, "安全开关", R.drawable.ic_key))
     val switchHolder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     col.addView(switchHolder)
     async(switchHolder) {
@@ -749,7 +802,6 @@ fun MainActivity.repoSecurityView(repo: Repo): View {
         val fixes = api.automatedSecurityFixes(repo.owner, repo.name)
         val fixesOn = fixes?.bool("enabled") ?: false
         val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val cardView = card(p)
         val (vulnRow, vulnSw) = switchRow(p, "漏洞告警", "Dependabot alerts", vulnOn)
         vulnSw.setOnCheckedChangeListener { _, checked ->
             runBg(status, "正在${if (checked) "开启" else "关闭"}漏洞告警…", {
@@ -768,32 +820,35 @@ fun MainActivity.repoSecurityView(repo: Repo): View {
                 "自动安全修复已${if (checked) "开启" else "关闭"}"
             })
         }
-        cardView.addView(vulnRow)
-        cardView.addView(fixRow)
-        inner.addView(cardView)
+        inner.addView(groupedSection(
+            p, "Dependabot", R.drawable.ic_key, listOf(vulnRow, fixRow),
+        ))
         inner
     }
 
     // 私密漏洞报告 / 安全公告 / Dependabot 配置
-    col.addView(sectionTitle(p, "更多安全设置"))
-    col.addView(ghostButton("私密漏洞报告开关") {
-        push("私密漏洞报告") { privateVulnView(repo) }
-    })
-    col.addView(ghostButton("安全公告列表") {
-        push("安全公告") { securityAdvisoriesView(repo) }
-    })
-    col.addView(ghostButton("Dependabot 配置（.github/dependabot.yml）") {
-        push("Dependabot 配置") { dependabotConfigView(repo) }
-    })
+    col.addView(groupedSection(p, "更多安全设置", R.drawable.ic_key, listOf(
+        navRow(p, R.drawable.ic_key, "私密漏洞报告开关", "开关私密漏洞报告入口") {
+            push("私密漏洞报告") { privateVulnView(repo) }
+        },
+        navRow(p, R.drawable.ic_note, "安全公告列表", "查看仓库安全公告") {
+            push("安全公告") { securityAdvisoriesView(repo) }
+        },
+        navRow(
+            p, R.drawable.ic_file, "Dependabot 配置",
+            ".github/dependabot.yml",
+        ) { push("Dependabot 配置") { dependabotConfigView(repo) } },
+    )))
 
     // 规则集（列表 + 详情 + 新建/编辑 + 删除）
-    col.addView(sectionTitle(p, "规则集"))
-    col.addView(ghostButton("新建规则集") {
-        push("新建规则集") { rulesetEditView(repo, null) }
-    })
-    col.addView(ghostButton("查询分支生效规则") {
-        push("分支生效规则") { branchRulesView(repo) }
-    })
+    col.addView(groupedSection(p, "规则集", R.drawable.ic_check, listOf(
+        navRow(p, R.drawable.ic_check, "新建规则集", "新建分支/标签保护规则集") {
+            push("新建规则集") { rulesetEditView(repo, null) }
+        },
+        navRow(p, R.drawable.ic_search, "查询分支生效规则", "按分支查询当前生效的规则") {
+            push("分支生效规则") { branchRulesView(repo) }
+        },
+    )))
     val rulesHolder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     col.addView(rulesHolder)
     fun loadRules() {
@@ -801,35 +856,39 @@ fun MainActivity.repoSecurityView(repo: Repo): View {
         async(rulesHolder) {
             val rules = api.rulesets(repo.owner, repo.name)
             val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            if (rules.isEmpty()) inner.addView(textView("暂无规则集", 15f, p.textDim))
+            if (rules.isEmpty()) inner.addView(emptyState(p, "暂无规则集"))
             for (r in rules) {
                 val id = r.long("id") ?: 0
-                inner.addView(card(p).apply {
-                    addView(textView(r.str("name") ?: "规则集 #$id", 15f, p.text, bold = true))
-                    addView(textView(
-                        "#$id · 目标 ${r.str("target") ?: ""} · 执行 ${r.str("enforcement") ?: ""}",
-                        13f, p.textDim,
-                    ))
-                    addView(spacer(6))
-                    addView(ghostButton("查看详情") {
-                        push(r.str("name") ?: "规则集") { rulesetDetailView(repo, id) }
-                    })
-                    addView(ghostButton("编辑规则集") {
-                        push("编辑规则集") { rulesetEditView(repo, id) }
-                    })
-                    addView(dangerButton(p, "删除规则集") {
-                        confirm(
-                            "删除规则集",
-                            "删除规则集「${r.str("name") ?: id}」？其保护规则将立即失效，此操作不可撤销。",
-                            "删除",
+                inner.addView(groupedSection(
+                    p, r.str("name") ?: "规则集 #$id", R.drawable.ic_check,
+                    listOf(
+                        keyValueRow(
+                            p, "目标 / 执行",
+                            "#$id · ${r.str("target") ?: ""} · ${r.str("enforcement") ?: ""}",
+                        ),
+                        navRow(p, R.drawable.ic_note, "查看详情", "查看规则集完整配置") {
+                            push(r.str("name") ?: "规则集") { rulesetDetailView(repo, id) }
+                        },
+                        navRow(p, R.drawable.ic_text, "编辑规则集", "修改此规则集") {
+                            push("编辑规则集") { rulesetEditView(repo, id) }
+                        },
+                        navRow(
+                            p, R.drawable.ic_note, "删除规则集",
+                            "保护规则将立即失效，不可撤销", danger = true,
                         ) {
-                            runBg(status, "正在删除规则集…", {
-                                api.deleteRuleset(repo.owner, repo.name, id)
-                                "已删除规则集"
-                            }) { loadRules() }
-                        }
-                    })
-                })
+                            confirm(
+                                "删除规则集",
+                                "删除规则集「${r.str("name") ?: id}」？其保护规则将立即失效，此操作不可撤销。",
+                                "删除",
+                            ) {
+                                runBg(status, "正在删除规则集…", {
+                                    api.deleteRuleset(repo.owner, repo.name, id)
+                                    "已删除规则集"
+                                }) { loadRules() }
+                            }
+                        },
+                    ),
+                ))
             }
             inner
         }
@@ -837,7 +896,7 @@ fun MainActivity.repoSecurityView(repo: Repo): View {
     loadRules()
 
     // 互动限制
-    col.addView(sectionTitle(p, "互动限制"))
+    col.addView(groupLabel(p, "互动限制", R.drawable.ic_person))
     val limitHolder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     col.addView(limitHolder)
     fun loadLimit() {
@@ -845,13 +904,13 @@ fun MainActivity.repoSecurityView(repo: Repo): View {
         async(limitHolder) {
             val cur = api.interactionLimit(repo.owner, repo.name)
             val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            inner.addView(card(p).apply {
-                addView(textView(
+            inner.addView(groupedSection(p, "当前状态", R.drawable.ic_person, listOf(
+                keyValueRow(
+                    p, "互动限制",
                     if (cur == null) "当前无互动限制"
-                    else "当前限制：${cur.str("limit") ?: ""}，到期 ${fmtBrowseDate(cur.str("expires_at"))}",
-                    15f, p.text,
-                ))
-            })
+                    else "${cur.str("limit") ?: ""}，到期 ${fmtBrowseDate(cur.str("expires_at"))}",
+                ),
+            )))
             inner
         }
     }
@@ -872,39 +931,52 @@ fun MainActivity.repoSecurityView(repo: Repo): View {
         ),
         initialIndex = 2,
     )
-    col.addView(limitView)
-    col.addView(expiryView)
+    col.addView(card(p).apply {
+        addView(limitView)
+        addView(expiryView)
+    })
     col.addView(primaryButton("设置互动限制") {
         runBg(status, "正在设置互动限制…", {
             api.setInteractionLimit(repo.owner, repo.name, limitValue(), expiryValue())
             "互动限制已设置"
         }) { loadLimit() }
     })
-    col.addView(ghostButton("解除互动限制") {
-        confirm("解除互动限制", "解除后所有人可正常评论与开 Issue/PR。", "解除") {
-            runBg(status, "正在解除…", {
-                api.removeInteractionLimit(repo.owner, repo.name)
-                "互动限制已解除"
-            }) { loadLimit() }
-        }
-    })
+    col.addView(groupedSection(p, "解除", R.drawable.ic_person, listOf(
+        navRow(
+            p, R.drawable.ic_person, "解除互动限制",
+            "解除后所有人可正常评论与开 Issue/PR", danger = true,
+        ) {
+            confirm("解除互动限制", "解除后所有人可正常评论与开 Issue/PR。", "解除") {
+                runBg(status, "正在解除…", {
+                    api.removeInteractionLimit(repo.owner, repo.name)
+                    "互动限制已解除"
+                }) { loadLimit() }
+            }
+        },
+    )))
     col.addView(status)
     return scroll
 }
 
 private fun MainActivity.rulesetDetailView(repo: Repo, rulesetId: Long): View {
     val (scroll, col) = scrollColumn(p)
+    col.addView(pageHeader(p, "规则集详情", "${repo.fullName} · 规则集 #$rulesetId"))
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     col.addView(holder)
     async(holder) {
         val detail = api.ruleset(repo.owner, repo.name, rulesetId)
         val raw = detail.render()
         val shown = if (raw.length > 6000) raw.take(6000) + "\n…（过长已截断）" else raw
-        card(p).apply {
-            addView(textView(detail.str("name") ?: "规则集 #$rulesetId", 16f, p.text, bold = true))
-            addView(spacer(6))
+        val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        inner.addView(groupedSection(p, "规则集", R.drawable.ic_check, listOf(
+            keyValueRow(p, "名称", detail.str("name") ?: "规则集 #$rulesetId"),
+            keyValueRow(p, "编号", "#$rulesetId"),
+        )))
+        inner.addView(groupLabel(p, "完整配置", R.drawable.ic_code))
+        inner.addView(card(p).apply {
             addView(textView(shown, 12f, p.textDim, mono = true))
-        }
+        })
+        inner
     }
     return scroll
 }

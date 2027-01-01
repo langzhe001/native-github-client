@@ -52,19 +52,20 @@ fun MainActivity.opsHomeView(): View {
     val (scroll, col) = scrollColumn(p)
     val store = OpsTemplateStore(this)
 
-    col.addView(card(p).apply {
-        addView(textView("批量运维台", 16f, p.text, bold = true))
-        addView(textView(
-            "把签名档案、工作流表单、仓库设置与 Secrets/Variables 清单打包成模板，" +
-                "选多个仓库一键下发，逐仓逐项回执。模板加密存本机，只存引用与非敏感配置；" +
-                "Secret 值下发时现填，不进模板。危险项（可见性/转移/删除等）不进模板。",
-            14f, p.textDim,
-        ))
-    })
-    col.addView(primaryButton("新建模板") { push("新建模板") { opsTemplateEditView(null) } })
-    col.addView(ghostButton("新仓向导（建仓 → 套模板 → 下发）") {
-        push("新仓向导") { opsWizardView() }
-    })
+    col.addView(pageHeader(
+        p, "批量运维台",
+        "把签名档案、工作流表单、仓库设置与 Secrets/Variables 清单打包成模板，" +
+            "选多个仓库一键下发，逐仓逐项回执。模板加密存本机，只存引用与非敏感配置；" +
+            "Secret 值下发时现填，不进模板。危险项（可见性/转移/删除等）不进模板。",
+    ))
+    col.addView(groupedSection(p, "开始", R.drawable.ic_code, listOf(
+        navRow(p, R.drawable.ic_code, "新建模板", "打包签名、工作流、设置与 Secrets/Variables 清单") {
+            push("新建模板") { opsTemplateEditView(null) }
+        },
+        navRow(p, R.drawable.ic_repo, "新仓向导", "建仓 → 套模板 → 下发") {
+            push("新仓向导") { opsWizardView() }
+        },
+    )))
 
     val status = textView("", 14f, p.textDim)
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -78,11 +79,10 @@ fun MainActivity.opsHomeView(): View {
             val templates = store.list()
             runOnUiThread {
                 holder.removeAllViews()
-                holder.addView(sectionTitle(p, "运维模板（${templates.size}）"))
+                holder.addView(groupLabel(p, "运维模板（${templates.size}）", R.drawable.ic_code))
                 if (templates.isEmpty()) {
-                    holder.addView(textView(
-                        "暂无模板，点上方「新建模板」把签名+工作流+设置打包成第一套。",
-                        15f, p.textDim,
+                    holder.addView(emptyState(
+                        p, "暂无模板，点上方「新建模板」把签名+工作流+设置打包成第一套。",
                     ))
                 }
                 for (t in templates) {
@@ -100,21 +100,17 @@ private fun MainActivity.opsTemplateCard(
     store: OpsTemplateStore,
     status: TextView,
     onChanged: () -> Unit,
-): View = card(p).apply {
-    addView(textView(t.name, 16f, p.text, bold = true))
-    addView(textView(t.summary(), 14f, p.textDim))
-    addView(textView("更新 ${TimeFmt.format(t.updatedAtMs)}", 13f, p.textFaint))
-    addView(spacer(8))
-    addView(primaryButton("下发到多仓") { push("下发模板") { opsDeployView(t) } })
-    val row = LinearLayout(this@opsTemplateCard).apply { orientation = LinearLayout.HORIZONTAL }
-    fun half(label: String, danger: Boolean = false, action: () -> Unit) =
-        (if (danger) dangerButton(p, label) {} else ghostButton(label) {}).apply {
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                .apply { bottomMargin = dp(10); rightMargin = dp(8) }
-            setOnClickListener { action() }
-        }
-    row.addView(half("编辑") { push("编辑模板") { opsTemplateEditView(t) } })
-    row.addView(half("复制") {
+): View {
+    val rows = mutableListOf<View>()
+    rows.add(keyValueRow(p, "内容", t.summary()))
+    rows.add(keyValueRow(p, "更新", TimeFmt.format(t.updatedAtMs)))
+    rows.add(navRow(p, R.drawable.ic_play, "下发到多仓", "选目标仓库一键下发，逐项回执") {
+        push("下发模板") { opsDeployView(t) }
+    })
+    rows.add(navRow(p, R.drawable.ic_text, "编辑", "修改模板打包项") {
+        push("编辑模板") { opsTemplateEditView(t) }
+    })
+    rows.add(navRow(p, R.drawable.ic_note, "复制", "复制为「${t.name} 副本」") {
         Thread {
             val now = System.currentTimeMillis()
             store.save(
@@ -131,7 +127,10 @@ private fun MainActivity.opsTemplateCard(
             }
         }.start()
     })
-    row.addView(half("删除", danger = true) {
+    rows.add(navRow(
+        p, R.drawable.ic_note, "删除",
+        "只删本机模板，已下发到仓库的签名/工作流/设置不受影响", danger = true,
+    ) {
         confirm(
             "删除模板",
             "删除模板「${t.name}」？只删本机模板，已下发到仓库的签名/工作流/设置不受影响。",
@@ -146,7 +145,7 @@ private fun MainActivity.opsTemplateCard(
             }.start()
         }
     })
-    addView(row)
+    return groupedSection(p, t.name, R.drawable.ic_code, rows)
 }
 
 // ---------- 模板编辑 ----------
@@ -161,22 +160,20 @@ fun MainActivity.opsTemplateEditView(existing: OpsTemplate?): View {
         updatedAtMs = System.currentTimeMillis(),
     )
 
-    col.addView(card(p).apply {
-        addView(textView(if (existing == null) "新建运维模板" else "编辑模板", 16f, p.text, bold = true))
-        addView(textView(
-            "勾选要打包的项；未勾选的项下发时不碰。Secrets 只填名字，值下发时现填；" +
-                "Variables 值随模板保存（非保密）。",
-            14f, p.textDim,
-        ))
-    })
+    col.addView(pageHeader(
+        p, if (existing == null) "新建运维模板" else "编辑模板",
+        "勾选要打包的项；未勾选的项下发时不碰。Secrets 只填名字，值下发时现填；" +
+            "Variables 值随模板保存（非保密）。",
+    ))
 
     val nameInput = input(p, "模板名称，如 安卓应用标准模板", initial = base.name)
+    col.addView(groupLabel(p, "模板名称", R.drawable.ic_text))
     col.addView(card(p).apply {
         addView(fieldLabel(p, "模板名称")); addView(nameInput)
     })
 
     // 签名档案（单选，含「不下发」）
-    col.addView(sectionTitle(p, "签名档案"))
+    col.addView(groupLabel(p, "签名档案", R.drawable.ic_key))
     val signingHolder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     col.addView(signingHolder)
     var selectedProfile: SigningProfile? = null
@@ -185,14 +182,16 @@ fun MainActivity.opsTemplateEditView(existing: OpsTemplate?): View {
         val profiles = SigningProfileStore(this).list()
         runOnUiThread {
             signingHolder.removeAllViews()
-            val cardView = card(p)
+            profileBoxes.clear()
+            val choiceRows = mutableListOf<View>()
             fun addChoice(profile: SigningProfile?, label: String, checked: Boolean) {
                 val box = CheckBox(this).apply {
                     text = label
                     setTextColor(p.text)
                     textSize = 15f * ThemeRuntime.settings.textScale
                     isChecked = checked
-                    setPadding(dp(8), dp(6), dp(8), dp(6))
+                    setPadding(dp(16), dp(8), dp(16), dp(8))
+                    tag = Palette.PAD_CARD_H
                 }
                 if (checked) selectedProfile = profile
                 box.setOnCheckedChangeListener { _, isChecked ->
@@ -205,7 +204,7 @@ fun MainActivity.opsTemplateEditView(existing: OpsTemplate?): View {
                     }
                 }
                 profileBoxes.add(profile to box)
-                cardView.addView(box)
+                choiceRows.add(box)
             }
             addChoice(null, "不下发签名", base.signingProfileId == null)
             for (profile in profiles) {
@@ -216,18 +215,19 @@ fun MainActivity.opsTemplateEditView(existing: OpsTemplate?): View {
                 )
             }
             if (profiles.isEmpty()) {
-                cardView.addView(textView(
-                    "暂无签名档案，先到「软件签名」生成一套再回来绑定。",
-                    13f, p.textDim,
+                choiceRows.add(keyValueRow(
+                    p, "签名档案", "暂无，先到「软件签名」生成一套再回来绑定",
                 ))
             }
             if (base.signingProfileId != null && profiles.none { it.id == base.signingProfileId }) {
-                cardView.addView(textView(
-                    "原绑定档案已不存在，下发签名将失败；请重新选择。",
-                    13f, p.danger,
+                choiceRows.add(keyValueRow(
+                    p, "原绑定档案", "已不存在，下发签名将失败；请重新选择",
+                    valueColor = p.danger,
                 ))
             }
-            signingHolder.addView(cardView)
+            signingHolder.addView(groupedSection(
+                p, "下发签名", R.drawable.ic_key, choiceRows,
+            ))
         }
     }.start()
 
@@ -250,7 +250,7 @@ fun MainActivity.opsTemplateEditView(existing: OpsTemplate?): View {
     val (publishRow, publishSwitch) = switchRow(
         p, "发布到 GitHub Release", "按 versionName 打标签上传签名包", wfDefaults.publishRelease,
     )
-    col.addView(sectionTitle(p, "工作流"))
+    col.addView(groupLabel(p, "工作流", R.drawable.ic_play))
     col.addView(card(p).apply {
         addView(wfRow)
         addView(fieldLabel(p, "触发/保存分支")); addView(branchInput)
@@ -300,22 +300,25 @@ fun MainActivity.opsTemplateEditView(existing: OpsTemplate?): View {
     val (delBranchRow, delBranchSw) = switchRow(
         p, "合并后删除分支", null, s0.deleteBranchOnMerge ?: false,
     )
-    col.addView(sectionTitle(p, "仓库设置（非危险项）"))
+    col.addView(groupLabel(p, "仓库设置（非危险项）", R.drawable.ic_repo))
     col.addView(card(p).apply {
         addView(fieldLabel(p, "描述")); addView(descInput)
         addView(fieldLabel(p, "主页")); addView(homepageInput)
         addView(fieldLabel(p, "Topics")); addView(topicsInput)
-        addView(featRow)
-        listOf(issuesRow, projectsRow, wikiRow, discRow, tplRow, signoffRow)
-            .forEach { addView(it) }
-        addView(mergeRow)
-        listOf(squashRow, mergeCommitRow, rebaseRow, autoMergeRow, delBranchRow)
-            .forEach { addView(it) }
-        addView(textView(
-            "可见性、归档、转移、删除、改名、默认分支属危险项，不进模板，仍在各仓库设置页单独操作。",
-            13f, p.textDim,
-        ))
     })
+    col.addView(groupedSection(
+        p, "功能开关", R.drawable.ic_check,
+        listOf(featRow, issuesRow, projectsRow, wikiRow, discRow, tplRow, signoffRow),
+    ))
+    col.addView(groupedSection(
+        p, "合并选项", R.drawable.ic_code,
+        listOf(mergeRow, squashRow, mergeCommitRow, rebaseRow, autoMergeRow, delBranchRow),
+    ))
+    col.addView(banner(
+        p,
+        "可见性、归档、转移、删除、改名、默认分支属危险项，不进模板，仍在各仓库设置页单独操作。",
+        BannerKind.WARNING,
+    ))
 
     // Secrets / Variables 清单
     val secretsInput = input(
@@ -328,7 +331,7 @@ fun MainActivity.opsTemplateEditView(existing: OpsTemplate?): View {
         initial = base.variables.joinToString("\n") { "${it.name}=${it.value}" },
         mono = true, minLines = 3,
     )
-    col.addView(sectionTitle(p, "Secrets / Variables 清单"))
+    col.addView(groupLabel(p, "Secrets / Variables 清单", R.drawable.ic_key))
     col.addView(card(p).apply {
         addView(fieldLabel(p, "Secrets（只存名字，值下发时现填）")); addView(secretsInput)
         addView(fieldLabel(p, "Variables（NAME=value，非保密）")); addView(variablesInput)
@@ -558,7 +561,7 @@ private fun MainActivity.secretPromptInputs(
 ): Map<String, EditText> {
     val inputs = linkedMapOf<String, EditText>()
     if (template.secrets.isEmpty()) return inputs
-    holder.addView(sectionTitle(p, "填写 Secret 值（现填，不保存）"))
+    holder.addView(groupLabel(p, "填写 Secret 值（现填，不保存）", R.drawable.ic_key))
     val cardView = card(p)
     for (s in template.secrets) {
         val input = input(p, "${s.name} 的值", password = true, mono = true)
@@ -580,11 +583,13 @@ fun MainActivity.opsDeployView(template: OpsTemplate): View {
     window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
     val (scroll, col) = scrollColumn(p)
 
-    col.addView(card(p).apply {
-        addView(textView("下发模板「${template.name}」", 16f, p.text, bold = true))
-        addView(textView(template.summary(), 14f, p.textDim))
+    col.addView(pageHeader(
+        p, "下发模板", "「${template.name}」 · ${template.summary()}",
+    ))
+    col.addView(heroCard(p).apply {
+        addView(textView("逐仓依次下发", 15f, p.text, bold = true))
         addView(textView(
-            "逐仓依次下发：签名 → 工作流 → 仓库设置 → Secrets → Variables。" +
+            "签名 → 工作流 → 仓库设置 → Secrets → Variables。" +
                 "工作流保存将覆盖各仓库现有 build.yml 并触发构建；同名 Secrets/Variables 被覆盖。",
             14f, p.textDim,
         ))
@@ -594,9 +599,10 @@ fun MainActivity.opsDeployView(template: OpsTemplate): View {
     val receipts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     val boxes = mutableListOf<Pair<String, CheckBox>>()
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-    col.addView(sectionTitle(p, "选择目标仓库（可多选）"))
+    col.addView(groupLabel(p, "选择目标仓库（可多选）", R.drawable.ic_repo))
     col.addView(holder)
     async(holder) {
+        // async 重执行 work：先清旧勾选框（原有防护，保留）
         boxes.clear()
         val repos = mutableListOf<com.prism.githubclient.api.Repo>()
         var page = 1
@@ -607,23 +613,31 @@ fun MainActivity.opsDeployView(template: OpsTemplate): View {
             page++
         }
         val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        if (repos.isEmpty()) inner.addView(textView("暂无仓库，可在下方手动填写。", 15f, p.textDim))
+        if (repos.isEmpty()) inner.addView(emptyState(p, "暂无仓库，可在下方手动填写。"))
+        val rows = mutableListOf<View>()
         for (repo in repos) {
             val box = CheckBox(this).apply {
                 text = repo.fullName + if (repo.private) "（私有）" else ""
                 setTextColor(p.text)
                 textSize = 15f * ThemeRuntime.settings.textScale
-                setPadding(dp(8), dp(6), dp(8), dp(6))
+                setPadding(dp(16), dp(8), dp(16), dp(8))
+                tag = Palette.PAD_CARD_H
             }
             boxes.add(repo.fullName to box)
-            inner.addView(box)
+            rows.add(box)
+        }
+        if (rows.isNotEmpty()) {
+            inner.addView(groupedSection(p, "我的仓库（${rows.size}）", R.drawable.ic_repo, rows))
         }
         inner
     }
 
     val manualInput = input(p, "手动补充：每行一个 owner/repo", mono = true, minLines = 3)
-    col.addView(fieldLabel(p, "手动补充仓库"))
-    col.addView(manualInput)
+    col.addView(groupLabel(p, "手动补充仓库", R.drawable.ic_text))
+    col.addView(card(p).apply {
+        addView(fieldLabel(p, "手动补充仓库（每行一个 owner/repo）"))
+        addView(manualInput)
+    })
 
     val secretHolder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     col.addView(secretHolder)
@@ -700,14 +714,11 @@ fun MainActivity.opsWizardView(): View {
     val (scroll, col) = scrollColumn(p)
     val store = OpsTemplateStore(this)
 
-    col.addView(card(p).apply {
-        addView(textView("新仓向导", 16f, p.text, bold = true))
-        addView(textView(
-            "建仓 → 套模板下发（签名/工作流/设置/Secrets/Variables）→ 可选触发首次构建，一条龙完成。" +
-                "工作流保存本身也会触发一轮构建。",
-            14f, p.textDim,
-        ))
-    })
+    col.addView(pageHeader(
+        p, "新仓向导",
+        "建仓 → 套模板下发（签名/工作流/设置/Secrets/Variables）→ 可选触发首次构建，一条龙完成。" +
+            "工作流保存本身也会触发一轮构建。",
+    ))
 
     val nameInput = input(p, "仓库名，如 my-project", mono = true)
     val descInput = input(p, "描述（可空）", minLines = 2)
@@ -715,14 +726,16 @@ fun MainActivity.opsWizardView(): View {
     val (triggerRow, triggerSw) = switchRow(
         p, "下发后触发首次构建", "手动触发 build.yml（工作流保存已触发一轮时可关）", false,
     )
+    col.addView(groupLabel(p, "新仓库", R.drawable.ic_repo))
     col.addView(card(p).apply {
         addView(fieldLabel(p, "名称")); addView(nameInput)
         addView(fieldLabel(p, "描述")); addView(descInput)
-        addView(privateRow)
-        addView(triggerRow)
     })
+    col.addView(groupedSection(
+        p, "建仓选项", R.drawable.ic_check, listOf(privateRow, triggerRow),
+    ))
 
-    col.addView(sectionTitle(p, "选择模板（可不选，只建仓）"))
+    col.addView(groupLabel(p, "选择模板（可不选，只建仓）", R.drawable.ic_code))
     val templateHolder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     col.addView(templateHolder)
     val secretHolder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -735,14 +748,16 @@ fun MainActivity.opsWizardView(): View {
         val templates = store.list()
         runOnUiThread {
             templateHolder.removeAllViews()
-            val cardView = card(p)
+            templateBoxes.clear()
+            val choiceRows = mutableListOf<View>()
             fun addChoice(t: OpsTemplate?, label: String, checked: Boolean) {
                 val box = CheckBox(this).apply {
                     text = label
                     setTextColor(p.text)
                     textSize = 15f * ThemeRuntime.settings.textScale
                     isChecked = checked
-                    setPadding(dp(8), dp(6), dp(8), dp(6))
+                    setPadding(dp(16), dp(8), dp(16), dp(8))
+                    tag = Palette.PAD_CARD_H
                 }
                 if (checked) {
                     selected = t
@@ -760,19 +775,20 @@ fun MainActivity.opsWizardView(): View {
                     }
                 }
                 templateBoxes.add(t to box)
-                cardView.addView(box)
+                choiceRows.add(box)
             }
             addChoice(null, "不套模板，只建仓", templates.isEmpty())
             for (t in templates) {
                 addChoice(t, "${t.name}（${t.summary()}）", false)
             }
             if (templates.isEmpty()) {
-                cardView.addView(textView(
-                    "暂无模板，先回运维台新建一套再来走新仓向导。",
-                    13f, p.textDim,
+                choiceRows.add(keyValueRow(
+                    p, "模板", "暂无，先回运维台新建一套再来走新仓向导",
                 ))
             }
-            templateHolder.addView(cardView)
+            templateHolder.addView(groupedSection(
+                p, "运维模板", R.drawable.ic_code, choiceRows,
+            ))
         }
     }.start()
 

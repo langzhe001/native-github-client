@@ -2,11 +2,10 @@ package com.prism.githubclient.ui
 
 import android.net.Uri
 import android.provider.OpenableColumns
-import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
-import android.widget.TextView
 import com.prism.githubclient.MainActivity
+import com.prism.githubclient.R
 import com.prism.githubclient.api.Release
 import com.prism.githubclient.api.ReleaseAsset
 import com.prism.githubclient.api.Repo
@@ -89,9 +88,14 @@ private fun MainActivity.readAssetBytes(uri: Uri, label: String): ByteArray {
 /** Releases 首页：Release 列表 + 新建入口 + 标签列表（可删 tag）。 */
 fun MainActivity.releasesHomeView(repo: Repo): View {
     val (scroll, col) = scrollColumn(p)
-    col.addView(primaryButton("新建 Release") {
-        push("新建 Release") { releaseEditView(repo, null) }
-    })
+    col.addView(pageHeader(
+        p, "Releases", "${repo.fullName} 的发布版本与标签，点版本看附件与发布说明。",
+    ))
+    col.addView(groupedSection(p, "新建", R.drawable.ic_tag, listOf(
+        navRow(p, R.drawable.ic_tag, "新建 Release", "填写标签、名称与发布说明后创建") {
+            push("新建 Release") { releaseEditView(repo, null) }
+        },
+    )))
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     col.addView(holder)
 
@@ -101,51 +105,47 @@ fun MainActivity.releasesHomeView(repo: Repo): View {
             val releases = api.releases(repo.owner, repo.name)
             val tags = api.listTags(repo.owner, repo.name)
             val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            inner.addView(sectionTitle(p, "Releases"))
-            if (releases.isEmpty()) inner.addView(textView("暂无 Release", 15f, p.textDim))
-            for (rel in releases) {
-                inner.addView(card(p).apply {
-                    addView(textView(
-                        rel.name?.takeIf { it.isNotBlank() } ?: rel.tag,
-                        16f, p.text, bold = true,
-                    ))
-                    val marks = listOfNotNull(
-                        rel.tag,
-                        if (rel.draft) "草稿" else null,
-                        if (rel.prerelease) "预发布" else null,
-                        "附件 ${rel.assets.size}",
-                        relativeTime(rel.publishedAt).takeIf { it.isNotBlank() },
-                    ).joinToString("  ·  ")
-                    addView(textView(marks, 13f, p.textDim))
-                    setOnClickListener {
-                        push(rel.name?.takeIf { it.isNotBlank() } ?: rel.tag) {
-                            releaseDetailView(repo, rel)
+            if (releases.isEmpty()) {
+                inner.addView(groupedSection(p, "Releases", R.drawable.ic_tag, listOf(
+                    navRow(p, R.drawable.ic_tag, "暂无 Release", "点上方新建第一个发布版本") {},
+                )))
+            } else {
+                inner.addView(groupedSection(
+                    p, "Releases（${releases.size}）", R.drawable.ic_tag,
+                    releases.map { rel ->
+                        val marks = listOfNotNull(
+                            rel.tag,
+                            if (rel.draft) "草稿" else null,
+                            if (rel.prerelease) "预发布" else null,
+                            "附件 ${rel.assets.size}",
+                            relativeTime(rel.publishedAt).takeIf { it.isNotBlank() },
+                        ).joinToString("  ·  ")
+                        navRow(
+                            p, R.drawable.ic_tag,
+                            rel.name?.takeIf { it.isNotBlank() } ?: rel.tag,
+                            marks,
+                            trailing = if (rel.draft) "草稿" else if (rel.prerelease) "预发布" else null,
+                        ) {
+                            push(rel.name?.takeIf { it.isNotBlank() } ?: rel.tag) {
+                                releaseDetailView(repo, rel)
+                            }
                         }
-                    }
-                })
+                    },
+                ))
             }
-            inner.addView(sectionTitle(p, "标签"))
-            if (tags.isEmpty()) inner.addView(textView("暂无标签", 15f, p.textDim))
-            for (tag in tags) {
-                inner.addView(card(p).apply {
-                    val row = LinearLayout(this@releasesHomeView).apply {
-                        orientation = LinearLayout.HORIZONTAL
-                        gravity = Gravity.CENTER_VERTICAL
-                    }
-                    val texts = LinearLayout(this@releasesHomeView).apply {
-                        orientation = LinearLayout.VERTICAL
-                        layoutParams = LinearLayout.LayoutParams(
-                            0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f,
-                        )
-                        addView(textView(tag.name, 15f, p.text, mono = true))
-                        if (tag.sha.isNotBlank()) {
-                            addView(textView(tag.sha.take(7), 12f, p.textDim, mono = true))
-                        }
-                    }
-                    row.addView(texts)
-                    row.addView(textView("删除", 14f, p.danger).apply {
-                        setPadding(dp(12), dp(8), dp(4), dp(8))
-                        setOnClickListener {
+            if (tags.isEmpty()) {
+                inner.addView(groupedSection(p, "标签", R.drawable.ic_tag, listOf(
+                    navRow(p, R.drawable.ic_tag, "暂无标签", "创建 Release 时可同时新建标签") {},
+                )))
+            } else {
+                inner.addView(groupedSection(
+                    p, "标签（${tags.size}）", R.drawable.ic_tag,
+                    tags.map { tag ->
+                        navRow(
+                            p, R.drawable.ic_tag, tag.name,
+                            if (tag.sha.isNotBlank()) tag.sha.take(7) else null,
+                            trailing = "删除", danger = true,
+                        ) {
                             confirm(
                                 "删除标签",
                                 "删除 tag「${tag.name}」？对应 Release 不会被删，但其 tag 关联会失效。此操作不可撤销。",
@@ -164,9 +164,8 @@ fun MainActivity.releasesHomeView(repo: Repo): View {
                                 }.start()
                             }
                         }
-                    })
-                    addView(row)
-                })
+                    },
+                ))
             }
             inner
         }
@@ -179,36 +178,32 @@ fun MainActivity.releasesHomeView(repo: Repo): View {
 fun MainActivity.releaseEditView(repo: Repo, existing: Release?): View {
     val (scroll, col) = scrollColumn(p)
     val isNew = existing == null
-
-    col.addView(fieldLabel(p, "标签（tag）"))
-    val tagInput = input(p, "如 v1.0.0", existing?.tag ?: "", mono = true)
-    col.addView(tagInput)
-    col.addView(textView(
-        if (isNew) "tag 不存在时将在目标提交上新建；已存在则挂到该 tag。" else "改 tag 会把 Release 挂到新 tag 上。",
-        13f, p.textDim,
+    col.addView(pageHeader(
+        p, if (isNew) "新建 Release" else "编辑 Release",
+        if (isNew) "tag 不存在时将在目标提交上新建；已存在则挂到该 tag。"
+        else "改 tag 会把 Release 挂到新 tag 上。",
     ))
 
-    col.addView(fieldLabel(p, "目标分支 / 提交（留空为默认分支 ${repo.defaultBranch}）"))
+    val tagInput = input(p, "如 v1.0.0", existing?.tag ?: "", mono = true)
     val targetInput = input(p, repo.defaultBranch, "", mono = true)
-    col.addView(targetInput)
-
-    col.addView(fieldLabel(p, "名称（留空用 tag 名）"))
     val nameInput = input(p, "Release 名称", existing?.name ?: "")
-    col.addView(nameInput)
-
-    col.addView(fieldLabel(p, "正文（Markdown）"))
     val bodyInput = input(p, "发布说明…", existing?.body ?: "", minLines = 6)
-    col.addView(bodyInput)
+    col.addView(groupLabel(p, "基本信息", R.drawable.ic_tag))
+    col.addView(card(p).apply {
+        addView(fieldLabel(p, "标签（tag）")); addView(tagInput)
+        addView(fieldLabel(p, "目标分支 / 提交（留空为默认分支 ${repo.defaultBranch}）"))
+        addView(targetInput)
+        addView(fieldLabel(p, "名称（留空用 tag 名）")); addView(nameInput)
+        addView(fieldLabel(p, "正文（Markdown）")); addView(bodyInput)
+    })
 
     val (draftRow, draftSwitch) = switchRow(
         p, "草稿", "草稿不对公众可见，附件可先上传再发布", existing?.draft ?: false,
     )
-    col.addView(draftRow)
     val (preRow, preSwitch) = switchRow(
         p, "预发布", "标记为预发布版，不算最新正式版", existing?.prerelease ?: false,
     )
-    col.addView(preRow)
-
+    val optionRows = mutableListOf<View>(draftRow, preRow)
     var generateSwitch: android.widget.Switch? = null
     if (isNew) {
         val (genRow, genSwitch) = switchRow(
@@ -217,15 +212,17 @@ fun MainActivity.releaseEditView(repo: Repo, existing: Release?): View {
             false,
         )
         generateSwitch = genSwitch
-        col.addView(genRow)
+        optionRows.add(genRow)
     }
+    col.addView(groupedSection(p, "发布选项", R.drawable.ic_check, optionRows))
 
     val status = textView("", 14f, p.textDim)
-    col.addView(ghostButton("生成说明预览") {
+    col.addView(groupedSection(p, "发布说明", R.drawable.ic_note, listOf(
+        navRow(p, R.drawable.ic_note, "生成说明预览", "按标签与目标生成并填入正文，可再编辑") {
         val tag = tagInput.text.toString().trim()
         if (tag.isEmpty()) {
             status.text = "请先填写标签，再生成说明预览"
-            return@ghostButton
+            return@navRow
         }
         val target = targetInput.text.toString().trim().takeIf { it.isNotEmpty() }
         var generated = ""
@@ -233,7 +230,8 @@ fun MainActivity.releaseEditView(repo: Repo, existing: Release?): View {
             generated = api.generateReleaseNotes(repo.owner, repo.name, tag, target, null)
             "已生成说明预览并填入正文，可再编辑"
         }, after = { bodyInput.setText(generated) })
-    })
+        },
+    )))
 
     col.addView(primaryButton(if (isNew) "创建 Release" else "保存修改") {
         val tag = tagInput.text.toString().trim()
@@ -272,9 +270,11 @@ fun MainActivity.releaseEditView(repo: Repo, existing: Release?): View {
     col.addView(status)
 
     if (!isNew) {
-        col.addView(spacer(12))
-        col.addView(sectionTitle(p, "危险区"))
-        col.addView(dangerButton(p, "删除此 Release") {
+        col.addView(groupedSection(p, "危险区", R.drawable.ic_note, listOf(
+            navRow(
+                p, R.drawable.ic_note, "删除此 Release",
+                "删除 Release 及其全部附件，tag 本身保留，不可撤销", danger = true,
+            ) {
             confirmTyped(
                 "删除 Release",
                 "删除 Release「${existing.name?.takeIf { it.isNotBlank() } ?: existing.tag}」及其全部附件？tag 本身保留。此操作不可撤销。",
@@ -293,7 +293,8 @@ fun MainActivity.releaseEditView(repo: Repo, existing: Release?): View {
                     }
                 }.start()
             }
-        })
+            },
+        )))
     }
     return scroll
 }
@@ -305,31 +306,32 @@ fun MainActivity.releaseDetailView(repo: Repo, release: Release): View {
     val headerHolder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     fun renderHeader() {
         headerHolder.removeAllViews()
-        headerHolder.addView(textView(
-            current.name?.takeIf { it.isNotBlank() } ?: current.tag, 20f, p.text, bold = true,
-        ))
         val marks = listOfNotNull(
             current.tag,
             if (current.draft) "草稿" else null,
             if (current.prerelease) "预发布" else null,
             relativeTime(current.publishedAt, withTime = true).takeIf { it.isNotBlank() },
         ).joinToString("  ·  ")
-        headerHolder.addView(textView(marks, 13f, p.textDim))
-        headerHolder.addView(spacer(8))
-        if (!current.body.isNullOrBlank()) {
-            headerHolder.addView(markdownView(current.body!!, repo.mdCtx()))
-        } else {
-            headerHolder.addView(textView("（无发布说明）", 14f, p.textDim))
-        }
+        headerHolder.addView(pageHeader(
+            p, current.name?.takeIf { it.isNotBlank() } ?: current.tag, marks,
+        ))
+        headerHolder.addView(heroCard(p).apply {
+            if (!current.body.isNullOrBlank()) {
+                addView(markdownView(current.body!!, repo.mdCtx()))
+            } else {
+                addView(textView("（无发布说明）", 14f, p.textDim))
+            }
+        })
     }
     renderHeader()
     col.addView(headerHolder)
-    col.addView(spacer(8))
-    col.addView(ghostButton("编辑 Release") {
-        push("编辑 Release") { releaseEditView(repo, current) }
-    })
+    col.addView(groupedSection(p, "操作", R.drawable.ic_tag, listOf(
+        navRow(p, R.drawable.ic_tag, "编辑 Release", "修改标签、名称、正文与发布选项") {
+            push("编辑 Release") { releaseEditView(repo, current) }
+        },
+    )))
 
-    col.addView(sectionTitle(p, "附件"))
+    col.addView(groupLabel(p, "附件", R.drawable.ic_download))
     val status = textView("", 14f, p.textDim)
     val assetsHolder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     col.addView(assetsHolder)
@@ -338,32 +340,23 @@ fun MainActivity.releaseDetailView(repo: Repo, release: Release): View {
     fun renderAssets() {
         assetsHolder.removeAllViews()
         if (assets.isEmpty()) {
-            assetsHolder.addView(textView("暂无附件", 15f, p.textDim))
+            assetsHolder.addView(emptyState(p, "暂无附件"))
             return
         }
         for (asset in assets.toList()) {
-            assetsHolder.addView(card(p).apply {
-                addView(textView(asset.name, 15f, p.text, bold = true))
-                addView(textView(
-                    "${fmtAssetSize(asset.size)}  ·  下载 ${asset.downloadCount}",
-                    13f, p.textDim,
-                ))
-                addView(spacer(6))
-                val row = LinearLayout(this@releaseDetailView).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                }
-                row.addView(ghostButton("下载") {
+            val rows = mutableListOf<View>()
+            rows.add(keyValueRow(
+                p, "大小 / 下载次数",
+                "${fmtAssetSize(asset.size)} · 下载 ${asset.downloadCount}",
+            ))
+            rows.add(navRow(p, R.drawable.ic_download, "下载", "进下载中心流式下载") {
                     enqueueDownload(DownloadRecord(
                         id = "", kind = DownloadKind.RELEASE_ASSET,
                         owner = repo.owner, repo = repo.name, refId = asset.id,
                         fileName = asset.name, totalBytes = asset.size,
                     ))
-                }.apply {
-                    layoutParams = LinearLayout.LayoutParams(
-                        0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f,
-                    ).apply { rightMargin = dp(8); bottomMargin = 0 }
-                })
-                row.addView(ghostButton("改名") {
+            })
+            rows.add(navRow(p, R.drawable.ic_text, "改名", "下载链接随之变化") {
                     val edit = input(p, "新附件名", asset.name, mono = true)
                     AlertDialog.Builder(this@releaseDetailView)
                         .setTitle("附件改名")
@@ -394,12 +387,8 @@ fun MainActivity.releaseDetailView(repo: Repo, release: Release): View {
                             }.start()
                         }
                         .show()
-                }.apply {
-                    layoutParams = LinearLayout.LayoutParams(
-                        0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f,
-                    ).apply { rightMargin = dp(8); bottomMargin = 0 }
-                })
-                row.addView(ghostButton("删除") {
+            })
+            rows.add(navRow(p, R.drawable.ic_note, "删除", "删除此附件，不可撤销", danger = true) {
                     confirm(
                         "删除附件",
                         "删除附件「${asset.name}」？此操作不可撤销。",
@@ -419,18 +408,15 @@ fun MainActivity.releaseDetailView(repo: Repo, release: Release): View {
                             }
                         }.start()
                     }
-                }.apply {
-                    layoutParams = LinearLayout.LayoutParams(
-                        0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f,
-                    ).apply { bottomMargin = 0 }
-                })
-                addView(row)
             })
+            assetsHolder.addView(groupedSection(p, asset.name, R.drawable.ic_download, rows))
         }
     }
     renderAssets()
 
-    col.addView(ghostButton("刷新详情（按 ID 单取）") {
+    val uploadStatusCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    col.addView(groupedSection(p, "附件操作", R.drawable.ic_download, listOf(
+        navRow(p, R.drawable.ic_check, "刷新详情（按 ID 单取）", "重新读取 Release 与附件列表") {
         status.text = "正在刷新 Release #${current.id}…"
         Thread {
             try {
@@ -447,11 +433,8 @@ fun MainActivity.releaseDetailView(repo: Repo, release: Release): View {
                 runOnUiThread { status.text = "刷新失败：${e.message}" }
             }
         }.start()
-    })
-
-    val uploadStatusCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-    col.addView(spacer(8))
-    col.addView(primaryButton("上传附件") {
+        },
+        navRow(p, R.drawable.ic_download, "上传附件", "可多选文件，逐个上传并显示进度") {
         pickFiles(true) { uris ->
             if (uris.isEmpty()) return@pickFiles
             uploadStatusCol.removeAllViews()
@@ -485,7 +468,8 @@ fun MainActivity.releaseDetailView(repo: Repo, release: Release): View {
                 }
             }.start()
         }
-    })
+        },
+    )))
     col.addView(uploadStatusCol)
     col.addView(status)
     return scroll

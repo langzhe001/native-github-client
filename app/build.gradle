@@ -19,8 +19,8 @@ android {
         applicationId "com.prism.githubclient"
         minSdk 31
         targetSdk 34
-        versionCode 43
-        versionName "0.33.4"
+        versionCode 44
+        versionName "0.34.0"
         // 占位符不进包：未注入真实 client_id 时为空串（登录页走降级提示）
         def oauthId = (findProperty('oauthClientId') ?: '').toString()
         if (oauthId == 'REPLACE_ON_MAIN_SIDE') oauthId = ''
@@ -60,6 +60,17 @@ android {
     }
 }
 
-// 零第三方运行时依赖：只用 Android 框架与 Kotlin 标准库（插件自带）
+// 零第三方运行时依赖：只用 Android 框架与 Kotlin 标准库（插件自带）。
+// 测试依赖仅 testImplementation，不进 APK（通知分段崩溃回归泵真实视图）。
 dependencies {
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.14.1'
+}
+
+android {
+    testOptions {
+        unitTests {
+            includeAndroidResources = true
+        }
+    }
 }

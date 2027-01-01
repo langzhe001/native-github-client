@@ -4,8 +4,8 @@ import android.view.Gravity
 import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
-import android.widget.TextView
 import com.prism.githubclient.MainActivity
+import com.prism.githubclient.R
 import com.prism.githubclient.api.CacheMissException
 import com.prism.githubclient.api.GithubApi
 import com.prism.githubclient.api.Repo
@@ -43,21 +43,23 @@ fun MainActivity.healthBoardView(): View {
     var nextPage: Int? = null
     val rows = mutableListOf<HealthRow>()
 
-    col.addView(card(p).apply {
-        addView(textView("仓库健康看板", 16f, p.text, bold = true))
-        addView(textView(
-            "红：构建失败 · 黄：运行中或有安全告警 · 绿：构建成功无告警 · 灰：无记录/未加载。" +
-                "告警未开启或无权限如实标注，不编造数字。",
-            13f, p.textDim,
-        ))
+    col.addView(pageHeader(
+        p, "仓库健康看板",
+        "红：构建失败 · 黄：运行中或有安全告警 · 绿：构建成功无告警 · 灰：无记录/未加载。" +
+            "告警未开启或无权限如实标注，不编造数字。",
+    ))
+
+    // 总览 hero：四色计数格（summaryBox 持久容器只挂一次，render 只换其子视图）
+    val summaryBox = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+    col.addView(heroCard(p).apply {
+        addView(textView("健康总览", 15f, p.text, bold = true))
+        addView(spacer(8))
+        addView(summaryBox)
     })
 
-    val summaryBox = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-    col.addView(summaryBox)
-
-    // 筛选 + 排序 chips
+    // 筛选分段 + 排序行（render 时整组新建，chipRow 先 removeAllViews）
     val chipRow = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
+        orientation = LinearLayout.VERTICAL
         setPadding(0, dp(4), 0, dp(8))
     }
     col.addView(chipRow)
@@ -111,17 +113,10 @@ fun MainActivity.healthBoardView(): View {
             } + listOf(h.actionsName, relativeTime(h.actionsAt))
                 .filter { it.isNotBlank() }
                 .let { if (it.isEmpty()) "" else it.joinToString(" · ", prefix = " · ") }
-            addView(textView(actionsText, 13f, levelColor(
-                when (h.actions) {
-                    ActionsHealth.SUCCESS -> HealthLevel.GREEN
-                    ActionsHealth.FAILURE -> HealthLevel.RED
-                    ActionsHealth.RUNNING -> HealthLevel.YELLOW
-                    else -> HealthLevel.GRAY
-                }
-            )).apply {
-                setPadding(0, dp(3), 0, dp(3))
-                setOnClickListener { push("${h.fullName} Actions") { actionsHomeView(row.repo) } }
-            })
+            addView(navRow(
+                p, R.drawable.ic_play, "Actions",
+                actionsText.removePrefix("Actions："),
+            ) { push("${h.fullName} Actions") { actionsHomeView(row.repo) } })
 
             val alertsText = when {
                 !h.loaded -> "安全告警：加载中…"
@@ -130,10 +125,10 @@ fun MainActivity.healthBoardView(): View {
                 else -> "安全告警：${h.alerts.count}${if (h.alerts.capped) "+" else ""} 个未处理" +
                     if (h.alerts.partial) "（部分未开启）" else ""
             }
-            addView(textView(
-                alertsText, 13f,
-                if ((h.alerts.count ?: 0) > 0) p.amber else p.textDim,
-            ).apply { setPadding(0, dp(3), 0, dp(3)) })
+            addView(keyValueRow(
+                p, "安全告警", alertsText.removePrefix("安全告警："),
+                valueColor = if ((h.alerts.count ?: 0) > 0) p.amber else p.textDim,
+            ))
 
             val releaseText = when {
                 !h.loaded || !h.releaseLoaded -> "最新 Release：加载中…"
@@ -141,10 +136,10 @@ fun MainActivity.healthBoardView(): View {
                 else -> "最新 Release：${h.releaseTag}" +
                     relativeTime(h.releaseAt).let { if (it.isBlank()) "" else " · $it" }
             }
-            addView(textView(releaseText, 13f, p.textDim).apply {
-                setPadding(0, dp(3), 0, dp(3))
-                setOnClickListener { push("${h.fullName} Releases") { releasesHomeView(row.repo) } }
-            })
+            addView(navRow(
+                p, R.drawable.ic_tag, "最新 Release",
+                releaseText.removePrefix("最新 Release："),
+            ) { push("${h.fullName} Releases") { releasesHomeView(row.repo) } })
 
             val meta = mutableListOf<String>()
             if (h.unread > 0) meta += "未读通知 ${h.unread}"
@@ -179,30 +174,28 @@ fun MainActivity.healthBoardView(): View {
         summaryBox.addView(sumCell("无记录（灰）", s.gray, p.textFaint, last = true))
 
         chipRow.removeAllViews()
-        fun chip(label: String, selected: Boolean, onClick: () -> Unit): TextView =
-            textView(label, 13f, if (selected) p.onAccent else p.textDim, gravity = Gravity.CENTER).apply {
-                background = rounded(
-                    if (selected) p.accent else p.surface, Palette.R_PILL,
-                    if (selected) null else p.border,
-                )
-                setPadding(dp(12), dp(6), dp(12), dp(6))
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { rightMargin = dp(8) }
-                setOnClickListener { onClick() }
+        chipRow.addView(segmentedControl(
+            p, listOf("全部", "异常", "正常"),
+            when (filter) {
+                HealthJudge.Filter.ALL -> 0
+                HealthJudge.Filter.ABNORMAL -> 1
+                HealthJudge.Filter.NORMAL -> 2
+            },
+        ) { idx ->
+            val next = when (idx) {
+                1 -> HealthJudge.Filter.ABNORMAL
+                2 -> HealthJudge.Filter.NORMAL
+                else -> HealthJudge.Filter.ALL
             }
-        chipRow.addView(chip("全部", filter == HealthJudge.Filter.ALL) {
-            filter = HealthJudge.Filter.ALL; render()
+            if (next != filter) { filter = next; render() }
         })
-        chipRow.addView(chip("异常", filter == HealthJudge.Filter.ABNORMAL) {
-            filter = HealthJudge.Filter.ABNORMAL; render()
-        })
-        chipRow.addView(chip("正常", filter == HealthJudge.Filter.NORMAL) {
-            filter = HealthJudge.Filter.NORMAL; render()
-        })
-        chipRow.addView(chip(if (abnormalFirst) "异常优先" else "最近推送", abnormalFirst) {
-            abnormalFirst = !abnormalFirst; render()
-        })
+        chipRow.addView(groupedSection(p, "排序", R.drawable.ic_health, listOf(
+            navRow(
+                p, R.drawable.ic_health, "排序方式",
+                "点按在异常优先与最近推送之间切换",
+                trailing = if (abnormalFirst) "异常优先" else "最近推送",
+            ) { abnormalFirst = !abnormalFirst; render() },
+        )))
 
         statusView.text = listOfNotNull(progress.takeIf { it.isNotBlank() }, notice)
             .joinToString(" · ")
@@ -351,8 +344,8 @@ fun MainActivity.healthBoardView(): View {
     col.addView(refreshBtn)
     moreBtn = ghostButton("加载更多仓库") { nextPage?.let { load(it) } }
     col.addView(moreBtn)
-    // 列表在按钮上方：把 listBox 移到按钮之前
-    col.removeView(listBox)
+    // 列表在按钮上方：把 listBox 移到按钮之前（持久视图移动前先 detach）
+    listBox.detachFromParent()
     col.addView(listBox, col.indexOfChild(refreshBtn))
 
     render()

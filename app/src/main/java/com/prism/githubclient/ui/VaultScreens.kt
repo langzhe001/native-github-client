@@ -193,20 +193,23 @@ fun MainActivity.vaultView(): View {
     val (scroll, col) = scrollColumn(p)
     val status = textView("", Palette.T_BODY_SMALL, p.textDim)
 
+    col.addView(pageHeader(
+        p, "保险库",
+        "主密钥状态、口令加密导出与导入、WebDAV 云端备份。",
+    ))
     col.addView(groupLabel(p, "保险库状态", R.drawable.ic_key))
     col.addView(vaultStatusCard())
-    col.addView(groupLabel(p, "口令导出与导入", R.drawable.ic_download))
-    col.addView(sectionCard(
-        p, "口令加密备份包",
-        "导出全部本地数据为口令加密包（PBKDF2 + AES-GCM，含完整性校验）；" +
-            "导入时先校验并预览内容，确认后才覆盖恢复。令牌不在包内，导入后需重新登录。",
-    ).apply {
-        addView(spacer(Palette.SPACE_S))
-        addView(primaryButton("导出全部数据") { exportFlow(status) })
-        addView(ghostButton("导入数据（校验并预览）") { importFlow(status) })
-    })
-    col.addView(groupLabel(p, "云端备份", R.drawable.ic_offline))
-    col.addView(groupCard(p, listOf(
+    col.addView(groupedSection(p, "口令导出与导入", R.drawable.ic_download, listOf(
+        navRow(
+            p, R.drawable.ic_download, "导出全部数据",
+            "导出为口令加密包（PBKDF2 + AES-GCM，含完整性校验）；令牌不在包内。",
+        ) { exportFlow(status) },
+        navRow(
+            p, R.drawable.ic_offline, "导入数据（校验并预览）",
+            "先校验并预览内容，确认后才覆盖恢复；导入后需重新登录。",
+        ) { importFlow(status) },
+    )))
+    col.addView(groupedSection(p, "云端备份", R.drawable.ic_offline, listOf(
         navRow(
             p, R.drawable.ic_offline, "WebDAV 备份",
             "服务器 · 自动备份 · 历史版本恢复",
@@ -227,7 +230,8 @@ private fun MainActivity.vaultStatusCard(): View {
         MasterKeyLogic.Status.EXCESS -> BannerKind.DANGER
     }
     val gatewayReady = VaultBackupGatewayHolder.gateway != null
-    return sectionCard(p, "主密钥").apply {
+    return heroCard(p).apply {
+        addView(textView("主密钥", Palette.T_HEADLINE, p.text, bold = true))
         addView(spacer(Palette.SPACE_S))
         addView(banner(p, MasterKeyLogic.statusText(count), kind))
         addView(groupCard(p, listOf(
@@ -295,8 +299,12 @@ fun MainActivity.webDavBackupView(): View {
         p, "密码", "WebDAV 密码", password = true,
         helper = "恒掩码显示；已保存时留空表示不修改。",
     )
+    col.addView(pageHeader(
+        p, "WebDAV 备份",
+        "服务器设置、自动备份、备份口令与历史版本校验恢复。",
+    ))
     col.addView(groupLabel(p, "WebDAV 服务器", R.drawable.ic_offline))
-    col.addView(sectionCard(p, "服务器设置").apply {
+    col.addView(card(p).apply {
         addView(addressBox)
         addView(usernameBox)
         addView(passwordBox)
@@ -306,20 +314,18 @@ fun MainActivity.webDavBackupView(): View {
     val (autoRow, autoSwitch) = switchRow(
         p, "自动备份", "开关已保存；自动触发尚未接线（口令不落盘，触发方式待定），现阶段请手动立即备份", initial.autoBackup,
     )
-    col.addView(groupLabel(p, "自动备份", R.drawable.ic_health))
-    col.addView(sectionCard(p, "自动备份设置").apply {
-        addView(groupCard(p, listOf(
-            autoRow,
-            keyValueRow(p, "自动备份间隔", "至少 24 小时"),
-            keyValueRow(p, "保留历史版本", "最近 5 份"),
-        )))
-        addView(textView(
-            "间隔与保留份数为备份服务固定策略。自动备份口令不落盘保存：" +
-                "触发时拿不到口令会跳过，绝不降级为无口令备份。" +
-                "口令变更后旧版本仍需旧口令恢复。",
-            Palette.T_BODY_SMALL, p.textDim,
-        ))
-    })
+    col.addView(groupedSection(p, "自动备份", R.drawable.ic_health, listOf(
+        autoRow,
+        keyValueRow(p, "自动备份间隔", "至少 24 小时"),
+        keyValueRow(p, "保留历史版本", "最近 5 份"),
+    )))
+    col.addView(banner(
+        p,
+        "间隔与保留份数为备份服务固定策略。自动备份口令不落盘保存：" +
+            "触发时拿不到口令会跳过，绝不降级为无口令备份。" +
+            "口令变更后旧版本仍需旧口令恢复。",
+        BannerKind.WARNING,
+    ))
 
     // ---- 备份口令 ----
     val (passphraseBox, passphraseInput) = labeledInput(
@@ -330,7 +336,7 @@ fun MainActivity.webDavBackupView(): View {
         p, "再次输入备份口令", "立即备份时校验一致", password = true,
     )
     col.addView(groupLabel(p, "备份口令", R.drawable.ic_key))
-    col.addView(sectionCard(p, "备份包加密口令").apply {
+    col.addView(card(p).apply {
         addView(passphraseBox)
         addView(passphrase2Box)
     })
@@ -437,20 +443,19 @@ fun MainActivity.webDavBackupView(): View {
             return
         }
         for (version in versions) {
-            versionsBox.addView(sectionCard(
-                p, version.label.ifBlank { "备份版本" },
-            ).apply {
-                addView(groupCard(p, listOf(
-                    keyValueRow(p, "备份时间", VaultUiLogic.formatTime(version.createdAtMs)),
-                    keyValueRow(p, "大小", if (version.sizeBytes > 0) VaultUiLogic.formatBytes(version.sizeBytes) else "未知"),
-                    keyValueRow(
-                        p, "SHA-256",
-                        if (version.sha256.isBlank()) "校验/预览时验证"
-                        else VaultUiLogic.shortHash(version.sha256),
-                        monoValue = version.sha256.isNotBlank(),
-                    ),
-                )))
-                addView(outlineButton(p, "校验哈希") {
+            val rows = mutableListOf<View>()
+            rows.add(keyValueRow(p, "备份时间", VaultUiLogic.formatTime(version.createdAtMs)))
+            rows.add(keyValueRow(
+                p, "大小",
+                if (version.sizeBytes > 0) VaultUiLogic.formatBytes(version.sizeBytes) else "未知",
+            ))
+            rows.add(keyValueRow(
+                p, "SHA-256",
+                if (version.sha256.isBlank()) "校验/预览时验证"
+                else VaultUiLogic.shortHash(version.sha256),
+                monoValue = version.sha256.isNotBlank(),
+            ))
+            rows.add(navRow(p, R.drawable.ic_check, "校验哈希", "校验此版本的 SHA-256") {
                     runAction("正在校验哈希…", requirePassphrase = true,
                         work = { gateway, _, passphrase ->
                             val result = gateway.verify(version.id, passphrase)
@@ -464,13 +469,16 @@ fun MainActivity.webDavBackupView(): View {
                             }
                             text to (if (result.ok) BannerKind.SUCCESS else BannerKind.DANGER)
                         })
-                })
-                addView(outlineButton(p, "预览恢复") {
-                    previewVersion(version, { w, work, after ->
-                        runAction(w, requirePassphrase = true, work = work, after = after)
-                    }, ::showResult)
-                })
-                addView(dangerButton(p, "恢复此版本") {
+            })
+            rows.add(navRow(p, R.drawable.ic_note, "预览恢复", "校验口令与哈希并预览内容摘要") {
+                previewVersion(version, { w, work, after ->
+                    runAction(w, requirePassphrase = true, work = work, after = after)
+                }, ::showResult)
+            })
+            rows.add(navRow(
+                p, R.drawable.ic_offline, "恢复此版本",
+                "预览校验通过后确认覆盖本机数据", danger = true,
+            ) {
                     previewVersion(version, { w, work, after ->
                         runAction(w, requirePassphrase = true, work = work, after = after)
                     }, ::showResult) { preview ->
@@ -490,13 +498,15 @@ fun MainActivity.webDavBackupView(): View {
                                 })
                         }
                     }
-                })
             })
+            versionsBox.addView(groupedSection(
+                p, version.label.ifBlank { "备份版本" }, R.drawable.ic_offline, rows,
+            ))
         }
     }
 
     col.addView(groupLabel(p, "操作", R.drawable.ic_check))
-    col.addView(sectionCard(p, "备份与连接").apply {
+    run {
         val saveButton = outlineButton(p, "保存设置") {
             val (input, error) = collectInput()
             if (input == null) {
@@ -583,13 +593,12 @@ fun MainActivity.webDavBackupView(): View {
             )
         }
         actionButtons += listOf(saveButton, testButton, backupButton, listButton)
-        addView(backupButton)
-        addView(saveButton)
-        addView(testButton)
-        addView(listButton)
-        addView(status)
-        addView(resultBox)
-    })
+        status.setPadding(dp(16), dp(8), dp(16), dp(8))
+        status.tag = Palette.PAD_CARD_H
+        col.addView(groupedSection(p, "备份与连接", R.drawable.ic_check, listOf(
+            backupButton, saveButton, testButton, listButton, status, resultBox,
+        )))
+    }
 
     col.addView(groupLabel(p, "历史版本", R.drawable.ic_note))
     if (VaultBackupGatewayHolder.gateway == null) {

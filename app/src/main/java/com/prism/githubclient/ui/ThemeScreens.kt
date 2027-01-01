@@ -20,6 +20,7 @@ fun MainActivity.themeSettingsView(): View {
     val (scroll, col) = scrollColumn(p)
     val s = p.settings
 
+    col.addView(pageHeader(p, "主题", "外观、底栏、玻璃、配色、字体与文本缩放，改动立即生效。"))
     col.addView(themePreview())
     col.addView(textView(
         "当前：${ThemeSettingsLogic.summary(s)} · 底栏${ThemeSettingsLogic.barLabel(s.bar)} · 字体${ThemeSettingsLogic.fontLabel(s.font)} · " +
@@ -28,8 +29,7 @@ fun MainActivity.themeSettingsView(): View {
     ).apply { setPadding(dp(6), dp(2), dp(6), dp(2)) })
 
     // ---- 外观 ----
-    col.addView(groupLabel(p, "外观", R.drawable.ic_theme))
-    col.addView(groupCard(p, listOf(
+    col.addView(groupedSection(p, "外观", R.drawable.ic_theme, listOf(
         optionRow(
             thumb = modeThumb(half = true), title = "自动",
             subtitle = "跟随系统深浅", selected = s.mode == ThemeSettingsLogic.Mode.AUTO,
@@ -43,7 +43,7 @@ fun MainActivity.themeSettingsView(): View {
             subtitle = "深灰底 · 深色分组卡", selected = s.mode == ThemeSettingsLogic.Mode.DARK,
         ) { applyTheme(s.copy(mode = ThemeSettingsLogic.Mode.DARK)) },
     )))
-    col.addView(groupCard(p, listOf(
+    col.addView(groupedSection(p, "深色背景", R.drawable.ic_moon, listOf(
         optionRow(
             iconRes = R.drawable.ic_circle, title = "标准深色",
             subtitle = "深灰背景（仅深色时生效）", selected = s.black == ThemeSettingsLogic.BlackMode.STANDARD,
@@ -56,8 +56,7 @@ fun MainActivity.themeSettingsView(): View {
     )))
 
     // ---- 底栏 ----
-    col.addView(groupLabel(p, "底栏", R.drawable.ic_bar))
-    col.addView(groupCard(p, listOf(
+    col.addView(groupedSection(p, "底栏", R.drawable.ic_bar, listOf(
         optionRow(
             thumb = barThumb(floating = true), title = "悬浮",
             subtitle = "悬浮胶囊，选中浅灰胶囊+蓝色图标",
@@ -71,8 +70,7 @@ fun MainActivity.themeSettingsView(): View {
     )))
 
     // ---- 液态玻璃 ----
-    col.addView(groupLabel(p, "液态玻璃", R.drawable.ic_glass))
-    col.addView(groupCard(p, listOf(
+    col.addView(groupedSection(p, "液态玻璃", R.drawable.ic_glass, listOf(
         optionRow(
             thumb = glassThumb(0), title = "无",
             subtitle = "纯色卡面，最扁平清晰", selected = s.glass == ThemeSettingsLogic.Glass.NONE,
@@ -88,8 +86,7 @@ fun MainActivity.themeSettingsView(): View {
     )))
 
     // ---- 配色风格 ----
-    col.addView(groupLabel(p, "配色风格", R.drawable.ic_drop))
-    col.addView(groupCard(p, listOf(
+    col.addView(groupedSection(p, "配色风格", R.drawable.ic_drop, listOf(
         optionRow(
             thumb = colorThumb(ThemeSettingsLogic.ColorStyle.VIVID), title = "鲜明",
             subtitle = "系统蓝主色", selected = s.color == ThemeSettingsLogic.ColorStyle.VIVID,
@@ -105,8 +102,7 @@ fun MainActivity.themeSettingsView(): View {
     )))
 
     // ---- 字体 ----
-    col.addView(groupLabel(p, "字体", R.drawable.ic_font))
-    col.addView(groupCard(p, listOf(
+    col.addView(groupedSection(p, "字体", R.drawable.ic_font, listOf(
         optionRow(
             thumb = fontThumb(ThemeSettingsLogic.Font.DEFAULT), title = "默认",
             subtitle = "系统无衬线", selected = s.font == ThemeSettingsLogic.Font.DEFAULT,
@@ -122,16 +118,18 @@ fun MainActivity.themeSettingsView(): View {
     )))
 
     // ---- 文本缩放 ----
-    col.addView(groupLabel(p, "文本缩放", R.drawable.ic_text))
-    col.addView(groupCard(p, ThemeSettingsLogic.TEXT_SCALES.map { (label, scale) ->
+    col.addView(groupedSection(p, "文本缩放", R.drawable.ic_text, ThemeSettingsLogic.TEXT_SCALES.map { (label, scale) ->
         optionRow(
             thumb = scaleThumb(scale), title = label,
             subtitle = "全站字号 ×$scale", selected = s.textScale == scale,
         ) { applyTheme(s.copy(textScale = scale)) }
     }))
 
-    col.addView(spacer(6))
-    col.addView(ghostButton("恢复默认主题") { applyTheme(ThemeSettingsLogic.DEFAULT) })
+    col.addView(groupedSection(p, "重置", R.drawable.ic_theme, listOf(
+        navRow(p, R.drawable.ic_theme, "恢复默认主题", "回到默认外观、底栏、配色与字体", danger = true) {
+            applyTheme(ThemeSettingsLogic.DEFAULT)
+        },
+    )))
     return scroll
 }
 

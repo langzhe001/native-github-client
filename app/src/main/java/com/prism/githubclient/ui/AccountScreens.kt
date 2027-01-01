@@ -4,6 +4,7 @@ import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
 import com.prism.githubclient.MainActivity
+import com.prism.githubclient.R
 import com.prism.githubclient.core.TimeFmt
 
 /**
@@ -15,20 +16,22 @@ fun MainActivity.accountsView(): View {
     window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
     val (scroll, col) = scrollColumn(p)
     val vault = tokenStoreRef.vault()
-    col.addView(card(p).apply {
-        addView(textView("账号管理", 16f, p.text, bold = true))
-        addView(textView(
-            "可保存多个账号一键切换；每个账号的页面缓存、更新雷达、下载记录互相隔离。" +
-                "令牌加密存本机，不上传任何第三方。",
-            14f, p.textDim,
-        ))
-    })
+    col.addView(pageHeader(
+        p, "账号管理",
+        "可保存多个账号一键切换；每个账号的页面缓存、更新雷达、下载记录互相隔离。" +
+            "令牌加密存本机，不上传任何第三方。",
+    ))
     if (vault.accounts.isEmpty()) {
         col.addView(emptyState(p, "暂无已保存账号"))
     }
+    // 全部账号收进一个分组：每账号一行（头像/名称/当前徽标 + 切换/移除）
+    val accountRows = mutableListOf<View>()
     for (account in vault.accounts) {
         val isActive = account.id == vault.activeId
-        col.addView(card(p).apply {
+        accountRows.add(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(12), dp(16), dp(4))
+            tag = Palette.PAD_CARD_H
             val row = LinearLayout(this@accountsView).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -71,10 +74,14 @@ fun MainActivity.accountsView(): View {
             })
         })
     }
-    col.addView(primaryButton("添加账号") { showLogin(addAccount = true) })
-    col.addView(textView(
-        "添加账号走设备码或 PAT 登录，验证成功后自动切换为当前账号；原账号保留可随时切回。",
-        13f, p.textDim,
-    ))
+    if (accountRows.isNotEmpty()) {
+        col.addView(groupedSection(p, "已保存账号（${vault.accounts.size}）", R.drawable.ic_person, accountRows))
+    }
+    col.addView(groupedSection(p, "添加", R.drawable.ic_person, listOf(
+        navRow(
+            p, R.drawable.ic_person, "添加账号",
+            "设备码或 PAT 登录，验证成功后自动切换为当前账号；原账号保留可随时切回。",
+        ) { showLogin(addAccount = true) },
+    )))
     return scroll
 }

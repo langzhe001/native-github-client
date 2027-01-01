@@ -43,36 +43,38 @@ import com.prism.githubclient.core.UserSocialLogic
  * 密钥只显指纹与必要字段；写入一律二次确认，明文不落盘。
  */
 
-/** 分段选择行（本批新屏共用；SocialScreens 的 segmentRow 为文件私有）。 */
+/**
+ * 分段选择行（本批新屏共用；IssueTailScreens 亦在用，签名保持不变）。
+ * 实现收敛到地基 segmentedControl（持久安全、自身重建）；
+ * selected=-1 表示本行无选中（多行分段时未选中行传 -1）。
+ */
 internal fun MainActivity.socialSegmentRow(
     labels: List<String>,
     selected: Int,
     onSelect: (Int) -> Unit,
-): View {
-    val row = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-        layoutParams = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
-        ).apply { bottomMargin = dp(12) }
+): View = segmentedControl(p, labels, selected, onSelect)
+
+/** 分组卡内的表单行：标签 + 输入控件（供 groupedSection 作行）。 */
+private fun MainActivity.userFieldRow(label: String, field: View): View =
+    LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(16), dp(4), dp(16), dp(10))
+        tag = Palette.PAD_CARD_H
+        addView(fieldLabel(p, label))
+        addView(field)
     }
-    labels.forEachIndexed { idx, label ->
-        val active = idx == selected
-        row.addView(android.widget.Button(this).apply {
-            text = label
-            setTextColor(if (active) p.onAccent else p.textDim)
-            background = rounded(
-                if (active) p.accent else p.surface,
-                Palette.R_PILL,
-                if (active) null else p.border,
-            )
-            setPadding(dp(8), dp(10), dp(8), dp(10))
-            layoutParams = LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f,
-            ).apply { if (idx > 0) leftMargin = dp(8) }
-            setOnClickListener { if (!active) onSelect(idx) }
-        })
+
+/** 分组卡内的信息行：标题 + 副标题（不可点，与 navRow 同缩进）。 */
+private fun MainActivity.userInfoRow(
+    title: String, subtitle: String? = null, monoSubtitle: Boolean = false,
+): View = LinearLayout(this).apply {
+    orientation = LinearLayout.VERTICAL
+    setPadding(dp(16), dp(10), dp(14), dp(10))
+    tag = Palette.PAD_CARD_H
+    addView(textView(title, Palette.T_HEADLINE, p.text, maxLines = 2))
+    if (!subtitle.isNullOrBlank()) {
+        addView(textView(subtitle, Palette.T_CAPTION, p.textFaint, mono = monoSubtitle))
     }
-    return row
 }
 
 /** 跳 github.com 官方页（系统浏览器，登录态在用户自己浏览器内，不带 Token）。 */
@@ -86,8 +88,8 @@ internal fun MainActivity.openGithubWeb(path: String) {
 /** 用户与社交枢纽（我的页入口）。 */
 fun MainActivity.userSocialHubView(login: String): View {
     val (scroll, col) = scrollColumn(p)
-    col.addView(groupLabel(p, "账号与安全"))
-    col.addView(groupCard(p, listOf(
+    col.addView(pageHeader(p, "用户与社交", "@$login · 账号、安全与发现"))
+    col.addView(groupedSection(p, "账号与安全", R.drawable.ic_key, listOf(
         navRow(p, R.drawable.ic_person, "封锁名单", "已封锁用户 · 解封") {
             push("封锁名单") { blockedUsersView() }
         },
@@ -110,8 +112,7 @@ fun MainActivity.userSocialHubView(login: String): View {
             push("撤销应用授权") { revokeAppView() }
         },
     )))
-    col.addView(groupLabel(p, "协作与用量"))
-    col.addView(groupCard(p, listOf(
+    col.addView(groupedSection(p, "协作与用量", R.drawable.ic_issue, listOf(
         navRow(p, R.drawable.ic_bell, "仓库邀请", "接受 / 拒绝别人发来的邀请") {
             push("仓库邀请") { repoInvitationsView() }
         },
@@ -131,8 +132,7 @@ fun MainActivity.userSocialHubView(login: String): View {
             push("自定义 Lists") { userListsView() }
         },
     )))
-    col.addView(groupLabel(p, "发现"))
-    col.addView(groupCard(p, listOf(
+    col.addView(groupedSection(p, "发现", R.drawable.ic_search, listOf(
         navRow(p, R.drawable.ic_search, "全站动态与 Feed", "公开事件 · Feed 类型") {
             push("全站动态") { publicEventsView() }
         },
@@ -156,6 +156,7 @@ fun MainActivity.blockedUsersView(): View {
     val (scroll, col) = scrollColumn(p)
     val status = textView("", 14f, p.textDim)
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    col.addView(pageHeader(p, "封锁名单", "已封锁用户 · 解封"))
     col.addView(status)
     col.addView(holder)
 
@@ -166,16 +167,19 @@ fun MainActivity.blockedUsersView(): View {
             val inner = LinearLayout(this@blockedUsersView).apply {
                 orientation = LinearLayout.VERTICAL
             }
-            if (users.isEmpty()) inner.addView(textView("没有封锁任何用户", 15f, p.textDim))
-            for (u in users) {
-                inner.addView(card(p).apply {
-                    addView(textView("@${u.login}", 16f, p.text, bold = true))
-                    if (!u.name.isNullOrBlank()) addView(textView(u.name, 14f, p.textDim))
-                    addView(spacer(6))
-                    addView(ghostButton("查看资料") {
-                        push("@${u.login}") { userProfileView(u.login) }
-                    })
-                    addView(ghostButton("解除封锁") {
+            if (users.isEmpty()) {
+                inner.addView(emptyState(p, "没有封锁任何用户"))
+            } else {
+                val rows = mutableListOf<View>()
+                for (u in users) {
+                    rows.add(navRow(
+                        p, R.drawable.ic_person, "@${u.login}",
+                        u.name?.takeIf { it.isNotBlank() },
+                    ) { push("@${u.login}") { userProfileView(u.login) } })
+                    rows.add(navRow(
+                        p, R.drawable.ic_person, "解除封锁 @${u.login}",
+                        "对方将可与你互动",
+                    ) {
                         confirm("解除封锁", "解除对 @${u.login} 的封锁？对方将可与你互动。", "解封") {
                             runBg(status, "处理中…", {
                                 api.unblockUser(u.login)
@@ -183,7 +187,10 @@ fun MainActivity.blockedUsersView(): View {
                             }) { load() }
                         }
                     })
-                })
+                }
+                inner.addView(groupedSection(
+                    p, "已封锁 ${users.size}", R.drawable.ic_person, rows,
+                ))
             }
             inner
         }
@@ -198,12 +205,12 @@ fun MainActivity.emailsView(): View {
     val (scroll, col) = scrollColumn(p)
     val status = textView("", 14f, p.textDim)
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-    col.addView(textView(
+    col.addView(pageHeader(p, "邮箱与可见性", "增删邮箱 · 主邮箱公开/私密"))
+    col.addView(banner(
+        p,
         "邮箱数据不进缓存、不落盘。添加后需到邮箱点验证链接；" +
             "主邮箱与已验证邮箱的删除可能被服务端拒绝，无权限时如实报错。",
-        13f, p.textDim,
     ))
-    col.addView(spacer(8))
     col.addView(status)
     col.addView(holder)
 
@@ -214,11 +221,13 @@ fun MainActivity.emailsView(): View {
             val inner = LinearLayout(this@emailsView).apply {
                 orientation = LinearLayout.VERTICAL
             }
-            if (emails.isEmpty()) inner.addView(textView("暂无邮箱", 15f, p.textDim))
-            for (e in emails) {
-                inner.addView(card(p).apply {
-                    addView(textView(e.email, 15f, p.text, bold = e.primary))
-                    addView(textView(
+            if (emails.isEmpty()) {
+                inner.addView(emptyState(p, "暂无邮箱"))
+            } else {
+                val rows = mutableListOf<View>()
+                for (e in emails) {
+                    rows.add(userInfoRow(
+                        e.email,
                         listOfNotNull(
                             if (e.primary) "主邮箱" else null,
                             if (e.verified) "已验证" else "未验证",
@@ -228,11 +237,12 @@ fun MainActivity.emailsView(): View {
                                 else -> null
                             },
                         ).joinToString("  ·  "),
-                        13f, p.textDim,
                     ))
                     if (!e.primary) {
-                        addView(spacer(6))
-                        addView(dangerButton(p, "删除此邮箱") {
+                        rows.add(navRow(
+                            p, R.drawable.ic_note, "删除此邮箱",
+                            e.email, danger = true,
+                        ) {
                             confirm(
                                 "删除邮箱",
                                 "删除 ${e.email}？删除后该邮箱不再关联此账号。",
@@ -245,33 +255,32 @@ fun MainActivity.emailsView(): View {
                             }
                         })
                     }
-                })
+                }
+                inner.addView(groupedSection(p, "邮箱", R.drawable.ic_note, rows))
             }
-            inner.addView(sectionTitle(p, "主邮箱可见性"))
-            inner.addView(textView(
-                "控制主邮箱是否在公开资料中显示。",
-                13f, p.textDim,
-            ))
-            inner.addView(ghostButton("设为公开显示") {
-                confirm("主邮箱可见性", "把主邮箱设为公开显示？任何人都能在资料页看到。", "设为公开") {
-                    runBg(status, "处理中…", {
-                        api.setEmailVisibility("public")
-                        "主邮箱已设为公开"
-                    }) { load() }
-                }
-            })
-            inner.addView(ghostButton("设为私密") {
-                confirm("主邮箱可见性", "把主邮箱设为私密？公开资料不再显示。", "设为私密") {
-                    runBg(status, "处理中…", {
-                        api.setEmailVisibility("private")
-                        "主邮箱已设为私密"
-                    }) { load() }
-                }
-            })
-            inner.addView(sectionTitle(p, "添加邮箱"))
-            val emailInput = input(p, "新邮箱地址")
-            inner.addView(emailInput)
-            inner.addView(spacer(8))
+            inner.addView(groupedSection(p, "主邮箱可见性", R.drawable.ic_note, listOf(
+                userInfoRow("公开资料显示", "控制主邮箱是否在公开资料中显示。"),
+                navRow(p, R.drawable.ic_note, "设为公开显示", "任何人都能在资料页看到") {
+                    confirm("主邮箱可见性", "把主邮箱设为公开显示？任何人都能在资料页看到。", "设为公开") {
+                        runBg(status, "处理中…", {
+                            api.setEmailVisibility("public")
+                            "主邮箱已设为公开"
+                        }) { load() }
+                    }
+                },
+                navRow(p, R.drawable.ic_note, "设为私密", "公开资料不再显示") {
+                    confirm("主邮箱可见性", "把主邮箱设为私密？公开资料不再显示。", "设为私密") {
+                        runBg(status, "处理中…", {
+                            api.setEmailVisibility("private")
+                            "主邮箱已设为私密"
+                        }) { load() }
+                    }
+                },
+            )))
+            val emailInput = input(p, "新邮箱地址", email = true)
+            inner.addView(groupedSection(p, "添加邮箱", R.drawable.ic_note, listOf(
+                userFieldRow("新邮箱地址", emailInput),
+            )))
             inner.addView(primaryButton("添加邮箱") {
                 val email = emailInput.text.toString().trim()
                 val err = UserSocialLogic.validateEmail(email)
@@ -306,6 +315,7 @@ fun MainActivity.socialAccountsView(login: String, isSelf: Boolean): View {
     val (scroll, col) = scrollColumn(p)
     val status = textView("", 14f, p.textDim)
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    col.addView(pageHeader(p, "社交账号链接", "@$login · 资料页展示的外部账号"))
     col.addView(status)
     col.addView(holder)
 
@@ -317,15 +327,16 @@ fun MainActivity.socialAccountsView(login: String, isSelf: Boolean): View {
                 orientation = LinearLayout.VERTICAL
             }
             if (accounts.isEmpty()) {
-                inner.addView(textView("暂无社交账号链接", 15f, p.textDim))
-            }
-            for (a in accounts) {
-                inner.addView(card(p).apply {
-                    addView(textView(a.provider, 15f, p.text, bold = true))
-                    addView(textView(a.url, 13f, p.textDim))
+                inner.addView(emptyState(p, "暂无社交账号链接"))
+            } else {
+                val rows = mutableListOf<View>()
+                for (a in accounts) {
+                    rows.add(userInfoRow(a.provider, a.url))
                     if (isSelf) {
-                        addView(spacer(6))
-                        addView(dangerButton(p, "删除此链接") {
+                        rows.add(navRow(
+                            p, R.drawable.ic_note, "删除此链接",
+                            a.url, danger = true,
+                        ) {
                             confirm("删除社交链接", "删除 ${a.url}？", "删除") {
                                 runBg(status, "删除中…", {
                                     api.deleteSocialAccounts(listOf(a.url))
@@ -334,17 +345,18 @@ fun MainActivity.socialAccountsView(login: String, isSelf: Boolean): View {
                             }
                         })
                     }
-                })
+                }
+                inner.addView(groupedSection(p, "已链接账号", R.drawable.ic_note, rows))
             }
             if (isSelf) {
-                inner.addView(sectionTitle(p, "添加链接"))
-                inner.addView(textView(
-                    "只接受 https 账号页链接；服务端按域名识别平台，识别不了会报错。",
-                    13f, p.textDim,
-                ))
-                val urlInput = input(p, "https://…")
-                inner.addView(urlInput)
-                inner.addView(spacer(8))
+                val urlInput = input(p, "https://…", uri = true)
+                inner.addView(groupedSection(p, "添加链接", R.drawable.ic_note, listOf(
+                    userInfoRow(
+                        "https 账号页链接",
+                        "只接受 https 账号页链接；服务端按域名识别平台，识别不了会报错。",
+                    ),
+                    userFieldRow("链接", urlInput),
+                )))
                 inner.addView(primaryButton("添加链接") {
                     val url = urlInput.text.toString().trim()
                     val err = UserSocialLogic.validateSocialUrl(url)
@@ -376,31 +388,39 @@ fun MainActivity.sshKeysView(signing: Boolean): View {
     val (scroll, col) = scrollColumn(p)
     val status = textView("", 14f, p.textDim)
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-    col.addView(textView(
+    col.addView(pageHeader(
+        p, if (signing) "SSH 签名密钥" else "SSH 认证密钥",
+        if (signing) "提交/标签签名 · 只显指纹" else "git 操作用的公钥 · 只显指纹",
+    ))
+    col.addView(banner(
+        p,
         if (signing) {
             "SSH 签名密钥用于提交/标签签名验证。只显示指纹，公钥全文不展示、不落盘；私钥绝不能粘贴到这里。"
         } else {
             "SSH 认证密钥用于 git 操作。只显示指纹，公钥全文不展示、不落盘；私钥绝不能粘贴到这里。"
         },
-        13f, p.textDim,
+        BannerKind.WARNING,
     ))
-    col.addView(spacer(8))
     col.addView(status)
     col.addView(holder)
 
-    fun keyCard(k: SshKeyInfo, reload: () -> Unit): View = card(p).apply {
-        addView(textView(k.title.ifBlank { "（无标题）" }, 16f, p.text, bold = true))
-        k.fingerprint?.let { addView(textView(it, 12f, p.textDim, mono = true)) }
-        addView(textView(
+    fun keyRows(k: SshKeyInfo, reload: () -> Unit): List<View> = listOf(
+        userInfoRow(
+            k.title.ifBlank { "（无标题）" },
             listOfNotNull(
-                k.createdAt?.let { "添加于 ${relativeTime(it)}" },
-                k.lastUsed?.let { "最近使用 ${relativeTime(it)}" },
-                if (k.readOnly == true) "只读" else null,
-            ).joinToString("  ·  "),
-            13f, p.textDim,
-        ))
-        addView(spacer(6))
-        addView(dangerButton(p, "删除此密钥") {
+                k.fingerprint,
+                listOfNotNull(
+                    k.createdAt?.let { "添加于 ${relativeTime(it)}" },
+                    k.lastUsed?.let { "最近使用 ${relativeTime(it)}" },
+                    if (k.readOnly == true) "只读" else null,
+                ).joinToString("  ·  ").takeIf { it.isNotBlank() },
+            ).joinToString("\n"),
+            monoSubtitle = true,
+        ),
+        navRow(
+            p, R.drawable.ic_key, "删除此密钥",
+            k.title.ifBlank { "（无标题）" }, danger = true,
+        ) {
             confirm(
                 "删除密钥",
                 "删除「${k.title}」？使用这把钥匙的设备将立即失去" +
@@ -412,8 +432,8 @@ fun MainActivity.sshKeysView(signing: Boolean): View {
                     "已删除密钥"
                 }) { reload() }
             }
-        })
-    }
+        },
+    )
 
     fun load() {
         holder.removeAllViews()
@@ -422,14 +442,20 @@ fun MainActivity.sshKeysView(signing: Boolean): View {
             val inner = LinearLayout(this@sshKeysView).apply {
                 orientation = LinearLayout.VERTICAL
             }
-            if (keys.isEmpty()) inner.addView(textView("暂无密钥", 15f, p.textDim))
-            for (k in keys) inner.addView(keyCard(k) { load() })
-            inner.addView(sectionTitle(p, "添加公钥"))
+            if (keys.isEmpty()) {
+                inner.addView(emptyState(p, "暂无密钥"))
+            } else {
+                inner.addView(groupedSection(
+                    p, "密钥 ${keys.size}", R.drawable.ic_key,
+                    keys.flatMap { keyRows(it) { load() } },
+                ))
+            }
             val titleInput = input(p, "标题，如 我的笔记本")
             val keyInput = input(p, "粘贴公钥（.pub 文件内容，单行）", mono = true, minLines = 3)
-            inner.addView(fieldLabel(p, "标题")); inner.addView(titleInput)
-            inner.addView(fieldLabel(p, "公钥")); inner.addView(keyInput)
-            inner.addView(spacer(8))
+            inner.addView(groupedSection(p, "添加公钥", R.drawable.ic_key, listOf(
+                userFieldRow("标题", titleInput),
+                userFieldRow("公钥", keyInput),
+            )))
             inner.addView(primaryButton("添加密钥") {
                 val title = titleInput.text.toString().trim()
                 val key = keyInput.text.toString().trim()
@@ -468,11 +494,12 @@ fun MainActivity.gpgKeysView(): View {
     val (scroll, col) = scrollColumn(p)
     val status = textView("", 14f, p.textDim)
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-    col.addView(textView(
+    col.addView(pageHeader(p, "GPG 密钥", "提交签名验证 · 只显指纹"))
+    col.addView(banner(
+        p,
         "GPG 公钥用于提交签名验证。只显示指纹与能力，公钥全文与邮箱明细不展示、不落盘；私钥绝不能粘贴到这里。",
-        13f, p.textDim,
+        BannerKind.WARNING,
     ))
-    col.addView(spacer(8))
     col.addView(status)
     col.addView(holder)
 
@@ -483,19 +510,23 @@ fun MainActivity.gpgKeysView(): View {
             val inner = LinearLayout(this@gpgKeysView).apply {
                 orientation = LinearLayout.VERTICAL
             }
-            if (keys.isEmpty()) inner.addView(textView("暂无 GPG 密钥", 15f, p.textDim))
-            for (k in keys) {
-                inner.addView(gpgKeyCard(k, status) { load() })
+            if (keys.isEmpty()) {
+                inner.addView(emptyState(p, "暂无 GPG 密钥"))
+            } else {
+                inner.addView(groupedSection(
+                    p, "密钥 ${keys.size}", R.drawable.ic_key,
+                    keys.flatMap { gpgKeyRows(it, status) { load() } },
+                ))
             }
-            inner.addView(sectionTitle(p, "添加 GPG 公钥"))
             val nameInput = input(p, "名称（可空）")
             val keyInput = input(
                 p, "粘贴 PGP 公钥块（BEGIN PGP PUBLIC KEY BLOCK）",
                 mono = true, minLines = 6,
             )
-            inner.addView(fieldLabel(p, "名称")); inner.addView(nameInput)
-            inner.addView(fieldLabel(p, "公钥块")); inner.addView(keyInput)
-            inner.addView(spacer(8))
+            inner.addView(groupedSection(p, "添加 GPG 公钥", R.drawable.ic_key, listOf(
+                userFieldRow("名称", nameInput),
+                userFieldRow("公钥块", keyInput),
+            )))
             inner.addView(primaryButton("添加 GPG 密钥") {
                 val name = nameInput.text.toString().trim()
                 val key = keyInput.text.toString().trim()
@@ -525,29 +556,30 @@ fun MainActivity.gpgKeysView(): View {
     return scroll
 }
 
-private fun MainActivity.gpgKeyCard(
+private fun MainActivity.gpgKeyRows(
     k: GpgKeyInfo,
     status: TextView,
     reload: () -> Unit,
-): View = card(p).apply {
-    addView(textView(
+): List<View> = listOf(
+    userInfoRow(
         k.name?.takeIf { it.isNotBlank() } ?: k.keyId ?: "GPG 密钥 #${k.id}",
-        16f, p.text, bold = true,
-    ))
-    k.fingerprint?.let { addView(textView(it, 12f, p.textDim, mono = true)) }
-    addView(textView(
         listOfNotNull(
-            if (k.canSign) "可签名" else null,
-            if (k.canEncryptComms) "可加密通信" else null,
-            if (k.canCertify) "可认证" else null,
-            if (k.emailCount > 0) "关联邮箱 ${k.emailCount} 个" else null,
-            k.createdAt?.let { "添加于 ${relativeTime(it)}" },
-            k.expiresAt?.let { "到期 ${relativeTime(it)}" },
-        ).joinToString("  ·  "),
-        13f, p.textDim,
-    ))
-    addView(spacer(6))
-    addView(dangerButton(p, "删除此密钥") {
+            k.fingerprint,
+            listOfNotNull(
+                if (k.canSign) "可签名" else null,
+                if (k.canEncryptComms) "可加密通信" else null,
+                if (k.canCertify) "可认证" else null,
+                if (k.emailCount > 0) "关联邮箱 ${k.emailCount} 个" else null,
+                k.createdAt?.let { "添加于 ${relativeTime(it)}" },
+                k.expiresAt?.let { "到期 ${relativeTime(it)}" },
+            ).joinToString("  ·  ").takeIf { it.isNotBlank() },
+        ).joinToString("\n"),
+        monoSubtitle = true,
+    ),
+    navRow(
+        p, R.drawable.ic_key, "删除此密钥",
+        k.name?.takeIf { it.isNotBlank() } ?: k.keyId, danger = true,
+    ) {
         confirm(
             "删除 GPG 密钥",
             "删除这把 GPG 公钥？之后用它签名的提交将不再显示已验证。",
@@ -558,8 +590,8 @@ private fun MainActivity.gpgKeyCard(
                 "已删除 GPG 密钥"
             }) { reload() }
         }
-    })
-}
+    },
+)
 
 // ---------------------------------------------------------------- 仓库邀请
 
@@ -567,6 +599,7 @@ fun MainActivity.repoInvitationsView(): View {
     val (scroll, col) = scrollColumn(p)
     val status = textView("", 14f, p.textDim)
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    col.addView(pageHeader(p, "仓库邀请", "接受 / 拒绝别人发来的邀请"))
     col.addView(status)
     col.addView(holder)
 
@@ -578,22 +611,23 @@ fun MainActivity.repoInvitationsView(): View {
                 orientation = LinearLayout.VERTICAL
             }
             if (invitations.isEmpty()) {
-                inner.addView(textView("暂无待处理的仓库邀请", 15f, p.textDim))
-            }
-            for (inv in invitations) {
-                inner.addView(card(p).apply {
-                    addView(textView(inv.repoFullName, 16f, p.text, bold = true))
-                    addView(textView(
+                inner.addView(emptyState(p, "暂无待处理的仓库邀请"))
+            } else {
+                val rows = mutableListOf<View>()
+                for (inv in invitations) {
+                    rows.add(userInfoRow(
+                        inv.repoFullName,
                         listOfNotNull(
                             inv.inviter.takeIf { it.isNotBlank() }?.let { "邀请人 @$it" },
                             "权限：${UserSocialLogic.invitationPermissionLabel(inv.permission)}",
                             inv.createdAt?.let { relativeTime(it) },
                             if (inv.expired) "已过期" else null,
                         ).joinToString("  ·  "),
-                        13f, p.textDim,
                     ))
-                    addView(spacer(6))
-                    addView(primaryButton("接受邀请") {
+                    rows.add(navRow(
+                        p, R.drawable.ic_check, "接受邀请",
+                        inv.repoFullName,
+                    ) {
                         confirm(
                             "接受邀请",
                             "接受加入 ${inv.repoFullName}（${UserSocialLogic.invitationPermissionLabel(inv.permission)}）？",
@@ -605,7 +639,10 @@ fun MainActivity.repoInvitationsView(): View {
                             }) { load() }
                         }
                     })
-                    addView(dangerButton(p, "拒绝邀请") {
+                    rows.add(navRow(
+                        p, R.drawable.ic_bell, "拒绝邀请",
+                        inv.repoFullName, danger = true,
+                    ) {
                         confirm("拒绝邀请", "拒绝加入 ${inv.repoFullName}？", "拒绝") {
                             runBg(status, "处理中…", {
                                 api.declineRepoInvitation(inv.id)
@@ -613,7 +650,10 @@ fun MainActivity.repoInvitationsView(): View {
                             }) { load() }
                         }
                     })
-                })
+                }
+                inner.addView(groupedSection(
+                    p, "待处理 ${invitations.size}", R.drawable.ic_bell, rows,
+                ))
             }
             inner
         }
@@ -639,32 +679,34 @@ fun MainActivity.myPackagesView(): View {
                 orientation = LinearLayout.VERTICAL
             }
             if (packages.isEmpty()) {
-                inner.addView(textView("暂无 $type 包", 15f, p.textDim))
-            }
-            for (pkg in packages) {
-                inner.addView(card(p).apply {
-                    addView(textView(pkg.name, 16f, p.text, bold = true))
-                    addView(textView(
-                        listOfNotNull(
-                            pkg.packageType,
-                            when (pkg.visibility) {
-                                "public" -> "公开"
-                                "private" -> "私密"
-                                else -> pkg.visibility
-                            },
-                            pkg.versionCount?.let { "版本 $it" },
-                            pkg.repoFullName,
-                            pkg.updatedAt?.let { "更新于 ${relativeTime(it)}" },
-                        ).joinToString("  ·  "),
-                        13f, p.textDim,
-                    ))
-                })
+                inner.addView(emptyState(p, "暂无 $type 包"))
+            } else {
+                inner.addView(groupedSection(
+                    p, "$type 包 ${packages.size}", R.drawable.ic_book,
+                    packages.map { pkg ->
+                        userInfoRow(
+                            pkg.name,
+                            listOfNotNull(
+                                pkg.packageType,
+                                when (pkg.visibility) {
+                                    "public" -> "公开"
+                                    "private" -> "私密"
+                                    else -> pkg.visibility
+                                },
+                                pkg.versionCount?.let { "版本 $it" },
+                                pkg.repoFullName,
+                                pkg.updatedAt?.let { "更新于 ${relativeTime(it)}" },
+                            ).joinToString("  ·  "),
+                        )
+                    },
+                ))
             }
             inner
         }
     }
 
     fun renderHead() {
+        // head 常驻、只重建子视图；类型分两行，未选中行传 -1
         head.removeAllViews()
         val types = UserSocialLogic.PACKAGE_TYPES
         for (chunkStart in types.indices step 3) {
@@ -672,7 +714,7 @@ fun MainActivity.myPackagesView(): View {
             val selectedInChunk = if (typeIdx in chunkStart until chunkStart + chunk.size) {
                 typeIdx - chunkStart
             } else -1
-            head.addView(socialSegmentRow(chunk, selectedInChunk) { idx ->
+            head.addView(segmentedControl(p, chunk, selectedInChunk) { idx ->
                 typeIdx = chunkStart + idx
                 renderHead()
                 load()
@@ -680,6 +722,7 @@ fun MainActivity.myPackagesView(): View {
         }
     }
     renderHead()
+    col.addView(pageHeader(p, "我的 Packages", "按类型查看已发布的包"))
     col.addView(head)
     col.addView(holder)
     load()
@@ -718,64 +761,80 @@ fun MainActivity.billingView(login: String): View {
                 orientation = LinearLayout.VERTICAL
             }
             if (data.map.isEmpty()) {
-                inner.addView(textView("暂无用量数据（或当前令牌无权查看）", 15f, p.textDim))
+                inner.addView(emptyState(p, "暂无用量数据（或当前令牌无权查看）"))
             }
+            val scalarRows = mutableListOf<View>()
             for ((key, value) in data.map) {
-                if (value is Json.Obj) {
-                    inner.addView(sectionTitle(p, UserSocialLogic.billingLabel(key)))
-                    for ((subKey, subValue) in value.map) {
-                        inner.addView(card(p).apply {
-                            addView(textView(subKey, 14f, p.textDim))
-                            addView(textView(renderValue(subValue), 17f, p.text, bold = true))
-                        })
-                    }
-                } else if (value is Json.Arr) {
-                    inner.addView(sectionTitle(
-                        p, "${UserSocialLogic.billingLabel(key)}（${value.items.size} 项）",
+                when (value) {
+                    is Json.Obj -> inner.addView(groupedSection(
+                        p, UserSocialLogic.billingLabel(key), R.drawable.ic_health,
+                        value.map.map { (subKey, subValue) ->
+                            keyValueRow(
+                                p, UserSocialLogic.billingLabel(subKey),
+                                renderValue(subValue),
+                            )
+                        },
                     ))
-                    for (item in value.items.take(50)) {
-                        val obj = item as? Json.Obj
-                        inner.addView(card(p).apply {
+                    is Json.Arr -> {
+                        inner.addView(groupLabel(
+                            p,
+                            "${UserSocialLogic.billingLabel(key)}（${value.items.size} 项）",
+                            R.drawable.ic_health,
+                        ))
+                        for (item in value.items.take(50)) {
+                            val obj = item as? Json.Obj
                             if (obj == null) {
-                                addView(textView(renderValue(item), 14f, p.text))
+                                inner.addView(card(p).apply {
+                                    addView(textView(renderValue(item), 14f, p.text))
+                                })
                             } else {
-                                for ((subKey, subValue) in obj.map) {
-                                    addView(textView(
-                                        "${UserSocialLogic.billingLabel(subKey)}：${renderValue(subValue)}",
-                                        14f, p.text,
-                                    ))
-                                }
+                                inner.addView(groupedSection(
+                                    p, UserSocialLogic.billingLabel(key),
+                                    R.drawable.ic_health,
+                                    obj.map.map { (subKey, subValue) ->
+                                        keyValueRow(
+                                            p,
+                                            UserSocialLogic.billingLabel(subKey),
+                                            renderValue(subValue),
+                                        )
+                                    },
+                                ))
                             }
-                        })
+                        }
                     }
-                } else {
-                    inner.addView(card(p).apply {
-                        addView(textView(UserSocialLogic.billingLabel(key), 14f, p.textDim))
-                        addView(textView(renderValue(value), 17f, p.text, bold = true))
-                    })
+                    else -> scalarRows.add(keyValueRow(
+                        p, UserSocialLogic.billingLabel(key), renderValue(value),
+                    ))
                 }
             }
-            inner.addView(textView(
-                "只读用量，不进缓存。付款方式、套餐变更无公开 API，需到网页处理。",
-                13f, p.textDim,
+            if (scalarRows.isNotEmpty()) {
+                inner.addView(groupedSection(
+                    p, "用量", R.drawable.ic_health, scalarRows,
+                ))
+            }
+            inner.addView(banner(
+                p, "只读用量，不进缓存。付款方式、套餐变更无公开 API，需到网页处理。",
             ))
-            inner.addView(spacer(6))
-            inner.addView(ghostButton("到网页管理账单") {
-                openGithubWeb("settings/billing")
-            })
+            inner.addView(groupedSection(p, "网页管理", R.drawable.ic_health, listOf(
+                navRow(p, R.drawable.ic_health, "到网页管理账单") {
+                    openGithubWeb("settings/billing")
+                },
+            )))
             inner
         }
     }
 
     fun renderHead() {
+        // head 常驻、只重建子视图，holder 不参与重挂
         head.removeAllViews()
-        head.addView(socialSegmentRow(kinds.map { it.second }, kindIdx) { idx ->
+        head.addView(segmentedControl(p, kinds.map { it.second }, kindIdx) { idx ->
             kindIdx = idx
             renderHead()
             load()
         })
     }
     renderHead()
+    col.addView(pageHeader(p, "账单用量", "@$login · Actions / Packages / 存储只读"))
     col.addView(head)
     col.addView(holder)
     load()

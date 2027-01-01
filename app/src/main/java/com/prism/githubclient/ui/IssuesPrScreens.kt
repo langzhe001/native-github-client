@@ -8,6 +8,7 @@ import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.prism.githubclient.MainActivity
+import com.prism.githubclient.R
 import com.prism.githubclient.api.Issue
 import com.prism.githubclient.api.Label
 import com.prism.githubclient.api.Milestone
@@ -88,7 +89,10 @@ fun MainActivity.issuesHomeView(repo: Repo): View {
     var tab = 0 // 0=Issue 1=PR
     var state = "open"
 
-    val tabRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+    col.addView(pageHeader(
+        p, "Issue 与 PR", "${repo.fullName} 的 Issue、PR、标签与里程碑。",
+    ))
+    val tabRow = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
     fun load() {
@@ -97,66 +101,78 @@ fun MainActivity.issuesHomeView(repo: Repo): View {
             val inner = LinearLayout(this@issuesHomeView).apply { orientation = LinearLayout.VERTICAL }
             if (tab == 0) {
                 val items = api.issues(repo.owner, repo.name, state).filter { !it.isPullRequest }
-                if (items.isEmpty()) inner.addView(textView("暂无 $state Issue", 15f, p.textDim))
-                for (issue in items) {
-                    inner.addView(card(p).apply {
-                        addView(textView("#${issue.number}  ${issue.title}", 15f, p.text, bold = true))
-                        addView(textView(
-                            "@${issue.author} · ${issue.state} · 评论 ${issue.comments} · ${relativeTime(issue.createdAt)}" +
-                                if (issue.labels.isEmpty()) "" else " · " + issue.labels.joinToString(" "),
-                            13f, p.textDim,
-                        ))
-                        setOnClickListener {
-                            push("#${issue.number}") { issueDetailPlusView(repo, issue) }
-                        }
-                    })
+                if (items.isEmpty()) {
+                    inner.addView(emptyState(p, "暂无 $state Issue"))
+                } else {
+                    inner.addView(groupedSection(
+                        p, "Issue（${items.size}）", R.drawable.ic_issue,
+                        items.map { issue ->
+                            navRow(
+                                p, R.drawable.ic_issue,
+                                "#${issue.number}  ${issue.title}",
+                                "@${issue.author} · ${issue.state} · 评论 ${issue.comments} · ${relativeTime(issue.createdAt)}" +
+                                    if (issue.labels.isEmpty()) "" else " · " + issue.labels.joinToString(" "),
+                                trailing = issue.state,
+                            ) {
+                                push("#${issue.number}") { issueDetailPlusView(repo, issue) }
+                            }
+                        },
+                    ))
                 }
             } else {
                 val items = api.pulls(repo.owner, repo.name, state)
-                if (items.isEmpty()) inner.addView(textView("暂无 $state PR", 15f, p.textDim))
-                for (pr in items) {
-                    inner.addView(card(p).apply {
-                        addView(textView("#${pr.number}  ${pr.title}", 15f, p.text, bold = true))
-                        addView(textView(
-                            "@${pr.author} · ${pr.state}${if (pr.draft) " · 草稿" else ""} · ${pr.headRef} → ${pr.baseRef} · ${relativeTime(pr.createdAt)}",
-                            13f, p.textDim,
-                        ))
-                        setOnClickListener { push("#${pr.number}") { pullDetailView(repo, pr) } }
-                    })
+                if (items.isEmpty()) {
+                    inner.addView(emptyState(p, "暂无 $state PR"))
+                } else {
+                    inner.addView(groupedSection(
+                        p, "PR（${items.size}）", R.drawable.ic_code,
+                        items.map { pr ->
+                            navRow(
+                                p, R.drawable.ic_code,
+                                "#${pr.number}  ${pr.title}",
+                                "@${pr.author} · ${pr.state}${if (pr.draft) " · 草稿" else ""} · ${pr.headRef} → ${pr.baseRef} · ${relativeTime(pr.createdAt)}",
+                                trailing = pr.state,
+                            ) { push("#${pr.number}") { pullDetailView(repo, pr) } }
+                        },
+                    ))
                 }
             }
             inner
         }
     }
 
+    // 分段控件每次 renderTabs 新建（tabRow 先 removeAllViews），不复用持久子视图
     fun renderTabs() {
         tabRow.removeAllViews()
-        val issueBtn = if (tab == 0) primaryButton("Issue") {} else ghostButton("Issue") {
-            tab = 0; renderTabs(); load()
-        }
-        val prBtn = if (tab == 1) primaryButton("PR") {} else ghostButton("PR") {
-            tab = 1; renderTabs(); load()
-        }
-        for (b in listOf(issueBtn, prBtn)) {
-            b.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                .apply { rightMargin = dp(8); bottomMargin = dp(10) }
-            tabRow.addView(b)
-        }
+        tabRow.addView(segmentedControl(p, listOf("Issue", "PR"), tab) { idx ->
+            if (idx != tab) { tab = idx; renderTabs(); load() }
+        })
+        tabRow.addView(spacer(8))
+        tabRow.addView(segmentedControl(
+            p, listOf("open", "closed", "all"),
+            when (state) { "open" -> 0; "closed" -> 1; else -> 2 },
+        ) { idx ->
+            val next = when (idx) { 0 -> "open"; 1 -> "closed"; else -> "all" }
+            if (next != state) { state = next; renderTabs(); load() }
+        })
     }
     renderTabs()
     col.addView(tabRow)
-
-    val stateBtn = ghostButton("状态：open（点按切换）") {}
-    stateBtn.setOnClickListener {
-        state = when (state) { "open" -> "closed"; "closed" -> "all"; else -> "open" }
-        stateBtn.text = "状态：$state（点按切换）"
-        load()
-    }
-    col.addView(stateBtn)
-    col.addView(primaryButton("新建 Issue") { push("新建 Issue") { createIssueView(repo) } })
-    col.addView(primaryButton("新建 PR") { push("新建 PR") { createPullView(repo) } })
-    col.addView(ghostButton("标签管理") { push("标签") { labelsView(repo) } })
-    col.addView(ghostButton("里程碑") { push("里程碑") { milestonesView(repo) } })
+    col.addView(spacer(10))
+    col.addView(groupedSection(p, "新建与管理", R.drawable.ic_issue, listOf(
+        navRow(p, R.drawable.ic_issue, "新建 Issue", "填写标题、正文、标签与指派人") {
+            push("新建 Issue") { createIssueView(repo) }
+        },
+        navRow(p, R.drawable.ic_code, "新建 PR", "填写标题、正文与 head/base 分支") {
+            push("新建 PR") { createPullView(repo) }
+        },
+        navRow(p, R.drawable.ic_tag, "标签管理", "新建、搜索、编辑与删除标签") {
+            push("标签") { labelsView(repo) }
+        },
+        navRow(p, R.drawable.ic_note, "里程碑", "新建、编辑、关闭与删除里程碑") {
+            push("里程碑") { milestonesView(repo) }
+        },
+    )))
     col.addView(holder)
     load()
     return scroll
@@ -184,46 +200,56 @@ fun MainActivity.issueDetailPlusView(repo: Repo, issue: Issue): View {
             val inner = LinearLayout(this@issueDetailPlusView).apply {
                 orientation = LinearLayout.VERTICAL
             }
-            inner.addView(textView(fresh.title, 20f, p.text, bold = true))
-            inner.addView(textView(
+            inner.addView(pageHeader(
+                p, fresh.title,
                 "@${fresh.author} · ${fresh.state} · #${fresh.number} · ${relativeTime(fresh.createdAt, withTime = true)}" +
                     if (meta.locked) " · 已锁定" else "",
-                14f, p.textDim,
             ))
-            inner.addView(spacer(8))
-            if (!fresh.body.isNullOrBlank()) inner.addView(markdownView(fresh.body, repo.mdCtx()))
+            if (!fresh.body.isNullOrBlank()) {
+                inner.addView(heroCard(p).apply {
+                    addView(markdownView(fresh.body, repo.mdCtx()))
+                })
+            }
 
             inner.addView(issueHierarchyCard(repo, fresh.number))
 
-            inner.addView(sectionTitle(p, "标签"))
-            inner.addView(chipsRow(fresh.labels, "无标签（点按添加）") {
-                push("选择标签") { labelSelectView(repo, fresh.number, fresh.labels) }
-            })
-            inner.addView(spacer(6))
-            inner.addView(ghostButton("管理标签") {
-                push("选择标签") { labelSelectView(repo, fresh.number, fresh.labels) }
-            })
+            inner.addView(groupedSection(p, "标签", R.drawable.ic_tag, listOf(
+                LinearLayout(this@issueDetailPlusView).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(16), dp(10), dp(16), dp(10))
+                    tag = Palette.PAD_CARD_H
+                    addView(chipsRow(fresh.labels, "无标签（点按添加）") {
+                        push("选择标签") { labelSelectView(repo, fresh.number, fresh.labels) }
+                    })
+                },
+                navRow(p, R.drawable.ic_tag, "管理标签", "勾选此 Issue 的标签") {
+                    push("选择标签") { labelSelectView(repo, fresh.number, fresh.labels) }
+                },
+            )))
+            inner.addView(groupedSection(p, "指派人", R.drawable.ic_person, listOf(
+                LinearLayout(this@issueDetailPlusView).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(16), dp(10), dp(16), dp(10))
+                    tag = Palette.PAD_CARD_H
+                    addView(chipsRow(meta.assignees.map { "@$it" }, "未指派（点按指派）") {
+                        push("选择指派人") { assigneeSelectView(repo, fresh.number, meta.assignees) }
+                    })
+                },
+                navRow(p, R.drawable.ic_person, "管理指派人", "勾选此 Issue 的指派人") {
+                    push("选择指派人") { assigneeSelectView(repo, fresh.number, meta.assignees) }
+                },
+            )))
+            inner.addView(groupedSection(p, "里程碑", R.drawable.ic_note, listOf(
+                keyValueRow(
+                    p, "当前里程碑",
+                    meta.milestoneTitle?.let { "$it（#${meta.milestoneNumber}）" } ?: "未设置",
+                ),
+                navRow(p, R.drawable.ic_note, "设置里程碑", "选择或清除里程碑") {
+                    push("选择里程碑") { milestoneSelectView(repo, fresh.number, meta.milestoneNumber) }
+                },
+            )))
 
-            inner.addView(sectionTitle(p, "指派人"))
-            inner.addView(chipsRow(meta.assignees.map { "@$it" }, "未指派（点按指派）") {
-                push("选择指派人") { assigneeSelectView(repo, fresh.number, meta.assignees) }
-            })
-            inner.addView(spacer(6))
-            inner.addView(ghostButton("管理指派人") {
-                push("选择指派人") { assigneeSelectView(repo, fresh.number, meta.assignees) }
-            })
-
-            inner.addView(sectionTitle(p, "里程碑"))
-            inner.addView(textView(
-                meta.milestoneTitle?.let { "$it（#${meta.milestoneNumber}）" } ?: "未设置",
-                15f, p.text,
-            ))
-            inner.addView(spacer(6))
-            inner.addView(ghostButton("设置里程碑") {
-                push("选择里程碑") { milestoneSelectView(repo, fresh.number, meta.milestoneNumber) }
-            })
-
-            inner.addView(sectionTitle(p, "反应"))
+            inner.addView(groupLabel(p, "反应", R.drawable.ic_check))
             for (chunk in REACTIONS.chunked(4)) {
                 val row = LinearLayout(this@issueDetailPlusView).apply {
                     orientation = LinearLayout.HORIZONTAL
@@ -244,25 +270,31 @@ fun MainActivity.issueDetailPlusView(repo: Repo, issue: Issue): View {
                 inner.addView(row)
             }
 
-            inner.addView(sectionTitle(p, "评论 ${comments.size}"))
+            inner.addView(groupLabel(p, "评论 ${comments.size}", R.drawable.ic_note))
+            if (comments.isEmpty()) inner.addView(emptyState(p, "暂无评论"))
             for (c in comments) {
                 inner.addView(issueCommentCard(repo, c, meLogin, status) { load() })
             }
 
-            inner.addView(sectionTitle(p, "操作"))
-            inner.addView(ghostButton("高级操作（转移/置顶/类型/关联分支/依赖/删除）") {
-                push("Issue 高级操作") { issueAdvancedView(repo, fresh) }
-            })
-            inner.addView(ghostButton("时间线 / 事件") {
+            val opRows = mutableListOf<View>()
+            opRows.add(navRow(
+                p, R.drawable.ic_code, "高级操作",
+                "转移 / 置顶 / 类型 / 关联分支 / 依赖 / 删除",
+            ) { push("Issue 高级操作") { issueAdvancedView(repo, fresh) } })
+            opRows.add(navRow(p, R.drawable.ic_note, "时间线 / 事件", "查看此 Issue 的事件记录") {
                 push("时间线") { issueTimelineView(repo, fresh.number) }
             })
-            inner.addView(ghostButton("撤销我的反应") {
+            opRows.add(navRow(p, R.drawable.ic_check, "撤销我的反应", "撤销你在此 Issue 的反应") {
                 push("撤销反应") { issueReactionUndoView(repo, fresh.number, meLogin) }
             })
-            inner.addView(ghostButton("编辑标题与正文") {
+            opRows.add(navRow(p, R.drawable.ic_text, "编辑标题与正文", "修改 Issue 标题与 Markdown 正文") {
                 push("编辑 Issue") { editIssueView(repo, fresh) }
             })
-            inner.addView(ghostButton(if (fresh.state == "open") "关闭 Issue" else "重新打开 Issue") {
+            opRows.add(navRow(
+                p, R.drawable.ic_issue,
+                if (fresh.state == "open") "关闭 Issue" else "重新打开 Issue",
+                if (fresh.state == "open") "关闭后仍可重新打开" else "重新打开此 Issue",
+            ) {
                 runBg(status, "处理中…", {
                     val target = if (fresh.state == "open") "closed" else "open"
                     api.updateIssue(repo.owner, repo.name, fresh.number, state = target)
@@ -270,26 +302,26 @@ fun MainActivity.issueDetailPlusView(repo: Repo, issue: Issue): View {
                 }) { load() }
             })
             if (meta.locked) {
-                inner.addView(ghostButton("解锁对话") {
+                opRows.add(navRow(p, R.drawable.ic_key, "解锁对话", "恢复所有人评论权限") {
                     runBg(status, "处理中…", {
                         api.unlockIssue(repo.owner, repo.name, fresh.number)
                         "已解锁"
                     }) { load() }
                 })
             } else {
-                inner.addView(ghostButton("锁定对话") {
+                opRows.add(navRow(p, R.drawable.ic_key, "锁定对话", "锁定后只有有写权限的人能评论") {
                     push("锁定对话") { lockIssueView(repo, fresh.number) }
                 })
             }
+            inner.addView(groupedSection(p, "操作", R.drawable.ic_issue, opRows))
             inner
         }
     }
     load()
 
     val commentInput = input(p, "写评论…", minLines = 2)
-    col.addView(spacer(8))
-    col.addView(commentInput)
-    col.addView(spacer(8))
+    col.addView(groupLabel(p, "发表评论", R.drawable.ic_text))
+    col.addView(card(p).apply { addView(commentInput) })
     col.addView(primaryButton("发表评论") {
         val body = commentInput.text.toString().trim()
         if (body.isEmpty()) { status.text = "评论不能为空"; return@primaryButton }
@@ -307,13 +339,14 @@ fun MainActivity.issueDetailPlusView(repo: Repo, issue: Issue): View {
 private fun MainActivity.editIssueView(repo: Repo, issue: Issue): View {
     val (scroll, col) = scrollColumn(p)
     val status = textView("", 14f, p.textDim)
-    col.addView(fieldLabel(p, "标题"))
+    col.addView(pageHeader(p, "编辑 Issue", "#${issue.number} · ${repo.fullName}"))
     val titleInput = input(p, "标题", issue.title)
-    col.addView(titleInput)
-    col.addView(fieldLabel(p, "正文（Markdown）"))
     val bodyInput = input(p, "正文", issue.body ?: "", minLines = 6)
-    col.addView(bodyInput)
-    col.addView(spacer(12))
+    col.addView(groupLabel(p, "标题与正文", R.drawable.ic_text))
+    col.addView(card(p).apply {
+        addView(fieldLabel(p, "标题")); addView(titleInput)
+        addView(fieldLabel(p, "正文（Markdown）")); addView(bodyInput)
+    })
     col.addView(primaryButton("保存") {
         val title = titleInput.text.toString().trim()
         if (title.isEmpty()) { status.text = "标题不能为空"; return@primaryButton }
@@ -332,8 +365,9 @@ private fun MainActivity.editIssueView(repo: Repo, issue: Issue): View {
 private fun MainActivity.lockIssueView(repo: Repo, number: Long): View {
     val (scroll, col) = scrollColumn(p)
     val status = textView("", 14f, p.textDim)
-    col.addView(textView("锁定后只有有写权限的人能评论。选择锁定原因：", 15f, p.text))
-    col.addView(spacer(10))
+    col.addView(pageHeader(
+        p, "锁定对话", "锁定后只有有写权限的人能评论。选择锁定原因：",
+    ))
     val reasons = listOf(
         "无原因" to null,
         "偏离主题（off-topic）" to "off-topic",
@@ -341,14 +375,17 @@ private fun MainActivity.lockIssueView(repo: Repo, number: Long): View {
         "已解决（resolved）" to "resolved",
         "垃圾信息（spam）" to "spam",
     )
-    for ((label, reason) in reasons) {
-        col.addView(ghostButton(label) {
-            runBg(status, "锁定中…", {
-                api.lockIssue(repo.owner, repo.name, number, reason)
-                "已锁定"
-            }) { onBackPressed() }
-        })
-    }
+    col.addView(groupedSection(
+        p, "锁定原因", R.drawable.ic_key,
+        reasons.map { (label, reason) ->
+            navRow(p, R.drawable.ic_key, label, "点按即锁定对话") {
+                runBg(status, "锁定中…", {
+                    api.lockIssue(repo.owner, repo.name, number, reason)
+                    "已锁定"
+                }) { onBackPressed() }
+            }
+        },
+    ))
     col.addView(status)
     return scroll
 }
@@ -358,13 +395,18 @@ private fun MainActivity.lockIssueView(repo: Repo, number: Long): View {
 private fun MainActivity.labelSelectView(repo: Repo, number: Long, current: List<String>): View {
     val (scroll, col) = scrollColumn(p)
     val status = textView("", 14f, p.textDim)
+    col.addView(pageHeader(p, "选择标签", "勾选后点保存标签，整组覆盖此 Issue 的标签。"))
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     col.addView(holder)
     val boxes = mutableListOf<Pair<String, CheckBox>>()
     async(holder) {
+        // async 会重执行 work（缓存/预热/主线程建视图）：先清旧勾选框，
+        // 否则持久 boxes 累积已脱离视图的 CheckBox，保存时重复/带旧状态。
+        boxes.clear()
         val all = api.labels(repo.owner, repo.name)
         val inner = LinearLayout(this@labelSelectView).apply { orientation = LinearLayout.VERTICAL }
-        if (all.isEmpty()) inner.addView(textView("仓库暂无标签，先到标签管理新建", 15f, p.textDim))
+        if (all.isEmpty()) inner.addView(emptyState(p, "仓库暂无标签，先到标签管理新建"))
+        val rows = mutableListOf<View>()
         for (label in all) {
             val row = LinearLayout(this@labelSelectView).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -387,13 +429,17 @@ private fun MainActivity.labelSelectView(repo: Repo, number: Long, current: List
             }
             boxes.add(label.name to box)
             row.addView(box)
-            inner.addView(row)
+            row.setPadding(dp(16), dp(4), dp(16), dp(4))
+            row.tag = Palette.PAD_CARD_H
+            rows.add(row)
+        }
+        if (rows.isNotEmpty()) {
+            inner.addView(groupedSection(p, "全部标签（${rows.size}）", R.drawable.ic_tag, rows))
         }
         inner
     }
-    col.addView(spacer(12))
     col.addView(primaryButton("保存标签") {
-        val selected = boxes.filter { it.second.isChecked }.map { it.first }
+        val selected = boxes.filter { it.second.isChecked }.map { it.first }.distinct()
         runBg(status, "保存中…", {
             api.setIssueLabels(repo.owner, repo.name, number, selected)
             "已保存 ${selected.size} 个标签"
@@ -406,28 +452,35 @@ private fun MainActivity.labelSelectView(repo: Repo, number: Long, current: List
 private fun MainActivity.assigneeSelectView(repo: Repo, number: Long, current: List<String>): View {
     val (scroll, col) = scrollColumn(p)
     val status = textView("", 14f, p.textDim)
+    col.addView(pageHeader(p, "选择指派人", "勾选后点保存指派人，整组覆盖此 Issue 的指派人。"))
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     col.addView(holder)
     val boxes = mutableListOf<Pair<String, CheckBox>>()
     async(holder) {
+        // 同标签选择：async 重执行 work 前清旧勾选框，防持久 boxes 累积
+        boxes.clear()
         val all = api.assignees(repo.owner, repo.name)
         val inner = LinearLayout(this@assigneeSelectView).apply { orientation = LinearLayout.VERTICAL }
-        if (all.isEmpty()) inner.addView(textView("无可指派用户", 15f, p.textDim))
+        if (all.isEmpty()) inner.addView(emptyState(p, "无可指派用户"))
+        val rows = mutableListOf<View>()
         for (login in all) {
             val box = CheckBox(this@assigneeSelectView).apply {
                 text = "@$login"
                 setTextColor(p.text)
                 isChecked = login in current
-                setPadding(0, dp(4), 0, dp(4))
+                setPadding(dp(16), dp(8), dp(16), dp(8))
+                tag = Palette.PAD_CARD_H
             }
             boxes.add(login to box)
-            inner.addView(box)
+            rows.add(box)
+        }
+        if (rows.isNotEmpty()) {
+            inner.addView(groupedSection(p, "可指派用户（${rows.size}）", R.drawable.ic_person, rows))
         }
         inner
     }
-    col.addView(spacer(12))
     col.addView(primaryButton("保存指派人") {
-        val selected = boxes.filter { it.second.isChecked }.map { it.first }
+        val selected = boxes.filter { it.second.isChecked }.map { it.first }.distinct()
         runBg(status, "保存中…", {
             api.updateIssue(repo.owner, repo.name, number, assignees = selected)
             "已保存 ${selected.size} 位指派人"
@@ -440,6 +493,7 @@ private fun MainActivity.assigneeSelectView(repo: Repo, number: Long, current: L
 private fun MainActivity.milestoneSelectView(repo: Repo, number: Long, current: Long?): View {
     val (scroll, col) = scrollColumn(p)
     val status = textView("", 14f, p.textDim)
+    col.addView(pageHeader(p, "选择里程碑", "点按里程碑即设置，点清除则不挂里程碑。"))
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     col.addView(holder)
     async(holder) {
@@ -447,32 +501,35 @@ private fun MainActivity.milestoneSelectView(repo: Repo, number: Long, current: 
         val inner = LinearLayout(this@milestoneSelectView).apply {
             orientation = LinearLayout.VERTICAL
         }
-        inner.addView(ghostButton(if (current == null) "无里程碑（当前）" else "清除里程碑") {
+        val rows = mutableListOf<View>()
+        rows.add(navRow(
+            p, R.drawable.ic_note,
+            if (current == null) "无里程碑（当前）" else "清除里程碑",
+            "此 Issue 不挂任何里程碑",
+        ) {
             runBg(status, "保存中…", {
                 api.updateIssue(repo.owner, repo.name, number, clearMilestone = true)
                 "已清除里程碑"
             }) { onBackPressed() }
         })
-        if (all.isEmpty()) inner.addView(textView("暂无开放里程碑", 15f, p.textDim))
         for (m in all) {
-            inner.addView(card(p).apply {
-                addView(textView(
-                    "${m.title}${if (m.number == current) "（当前）" else ""}",
-                    15f, p.text, bold = true,
-                ))
-                addView(textView(
-                    "#${m.number} · 开放 ${m.openIssues} · 已关闭 ${m.closedIssues}" +
-                        (m.dueOn?.let { " · 截止 ${relativeTime(it)}" } ?: ""),
-                    13f, p.textDim,
-                ))
-                setOnClickListener {
-                    runBg(status, "保存中…", {
-                        api.updateIssue(repo.owner, repo.name, number, milestone = m.number)
-                        "已设置里程碑 ${m.title}"
-                    }) { onBackPressed() }
-                }
+            rows.add(navRow(
+                p, R.drawable.ic_note,
+                "${m.title}${if (m.number == current) "（当前）" else ""}",
+                "#${m.number} · 开放 ${m.openIssues} · 已关闭 ${m.closedIssues}" +
+                    (m.dueOn?.let { " · 截止 ${relativeTime(it)}" } ?: ""),
+                trailing = if (m.number == current) "当前" else null,
+            ) {
+                runBg(status, "保存中…", {
+                    api.updateIssue(repo.owner, repo.name, number, milestone = m.number)
+                    "已设置里程碑 ${m.title}"
+                }) { onBackPressed() }
             })
         }
+        if (all.isEmpty()) {
+            inner.addView(emptyState(p, "暂无开放里程碑"))
+        }
+        inner.addView(groupedSection(p, "开放里程碑", R.drawable.ic_note, rows))
         inner
     }
     col.addView(status)
@@ -484,22 +541,23 @@ private fun MainActivity.milestoneSelectView(repo: Repo, number: Long, current: 
 fun MainActivity.createIssueView(repo: Repo): View {
     val (scroll, col) = scrollColumn(p)
     val status = textView("", 14f, p.textDim)
-    col.addView(fieldLabel(p, "标题"))
+    col.addView(pageHeader(p, "新建 Issue", "在 ${repo.fullName} 创建 Issue，标签/指派人/里程碑可空。"))
     val titleInput = input(p, "Issue 标题")
-    col.addView(titleInput)
-    col.addView(fieldLabel(p, "正文（Markdown）"))
     val bodyInput = input(p, "描述问题…", minLines = 6)
-    col.addView(bodyInput)
-    col.addView(fieldLabel(p, "标签（逗号分隔，可空）"))
+    col.addView(groupLabel(p, "标题与正文", R.drawable.ic_issue))
+    col.addView(card(p).apply {
+        addView(fieldLabel(p, "标题")); addView(titleInput)
+        addView(fieldLabel(p, "正文（Markdown）")); addView(bodyInput)
+    })
     val labelsInput = input(p, "如 bug, help wanted")
-    col.addView(labelsInput)
-    col.addView(fieldLabel(p, "指派人（逗号分隔，可空）"))
     val assigneesInput = input(p, "如 octocat, hubot")
-    col.addView(assigneesInput)
-    col.addView(fieldLabel(p, "里程碑编号（可空）"))
     val milestoneInput = input(p, "如 3")
-    col.addView(milestoneInput)
-    col.addView(spacer(12))
+    col.addView(groupLabel(p, "归类（可空）", R.drawable.ic_tag))
+    col.addView(card(p).apply {
+        addView(fieldLabel(p, "标签（逗号分隔，可空）")); addView(labelsInput)
+        addView(fieldLabel(p, "指派人（逗号分隔，可空）")); addView(assigneesInput)
+        addView(fieldLabel(p, "里程碑编号（可空）")); addView(milestoneInput)
+    })
     col.addView(primaryButton("创建 Issue") {
         val title = titleInput.text.toString().trim()
         if (title.isEmpty()) { status.text = "标题不能为空"; return@primaryButton }
@@ -526,21 +584,23 @@ fun MainActivity.createIssueView(repo: Repo): View {
 fun MainActivity.createPullView(repo: Repo): View {
     val (scroll, col) = scrollColumn(p)
     val status = textView("", 14f, p.textDim)
-    col.addView(fieldLabel(p, "标题"))
+    col.addView(pageHeader(p, "新建 PR", "在 ${repo.fullName} 把 head 分支合并请求到 base 分支。"))
     val titleInput = input(p, "PR 标题")
-    col.addView(titleInput)
-    col.addView(fieldLabel(p, "正文（Markdown）"))
     val bodyInput = input(p, "描述改动…", minLines = 6)
-    col.addView(bodyInput)
-    col.addView(fieldLabel(p, "Head 分支（来源）"))
+    col.addView(groupLabel(p, "标题与正文", R.drawable.ic_code))
+    col.addView(card(p).apply {
+        addView(fieldLabel(p, "标题")); addView(titleInput)
+        addView(fieldLabel(p, "正文（Markdown）")); addView(bodyInput)
+    })
     val headInput = input(p, "如 feature-x 或 user:feature-x")
-    col.addView(headInput)
-    col.addView(fieldLabel(p, "Base 分支（目标）"))
     val baseInput = input(p, "目标分支", repo.defaultBranch)
-    col.addView(baseInput)
+    col.addView(groupLabel(p, "分支", R.drawable.ic_code))
+    col.addView(card(p).apply {
+        addView(fieldLabel(p, "Head 分支（来源）")); addView(headInput)
+        addView(fieldLabel(p, "Base 分支（目标）")); addView(baseInput)
+    })
     val (draftRow, draftSwitch) = switchRow(p, "草稿 PR", "创建为草稿，暂不请求评审", false)
-    col.addView(draftRow)
-    col.addView(spacer(12))
+    col.addView(groupedSection(p, "发布选项", R.drawable.ic_check, listOf(draftRow)))
     col.addView(primaryButton("创建 PR") {
         val title = titleInput.text.toString().trim()
         val head = headInput.text.toString().trim()
@@ -591,34 +651,37 @@ fun MainActivity.pullDetailView(repo: Repo, pr: PullRequest): View {
                 orientation = LinearLayout.VERTICAL
             }
 
-            inner.addView(textView(fresh.title, 20f, p.text, bold = true))
-            inner.addView(textView(
+            inner.addView(pageHeader(
+                p, fresh.title,
                 "@${fresh.author} · ${fresh.state} · #${fresh.number} · ${relativeTime(fresh.createdAt, withTime = true)}" +
                     (if (fresh.draft) " · 草稿" else "") +
                     (if (fresh.merged) " · 已合并" else ""),
-                14f, p.textDim,
             ))
-            inner.addView(spacer(8))
-            inner.addView(card(p).apply {
-                addView(textView("${fresh.headRef} → ${fresh.baseRef}", 15f, p.text, bold = true))
-                addView(textView("head ${fresh.headSha.take(7)}", 13f, p.textDim, mono = true))
-                addView(textView(
+            inner.addView(groupedSection(p, "合并概况", R.drawable.ic_code, listOf(
+                keyValueRow(p, "分支", "${fresh.headRef} → ${fresh.baseRef}"),
+                keyValueRow(p, "head", fresh.headSha.take(7), monoValue = true),
+                keyValueRow(
+                    p, "变更",
                     "+${fresh.additions} −${fresh.deletions} · ${fresh.changedFiles} 个文件 · " +
                         "${fresh.commits} 个提交 · 评论 ${fresh.comments}",
-                    14f, p.textDim,
-                ))
-                addView(textView(
-                    "可合并：" + when (fresh.mergeable) {
+                ),
+                keyValueRow(
+                    p, "可合并",
+                    when (fresh.mergeable) {
                         true -> "是"
                         false -> "否（存在冲突或被保护规则阻止）"
                         null -> "计算中/未知"
                     },
-                    14f, if (fresh.mergeable == false) p.danger else p.textDim,
-                ))
-            })
-            if (!fresh.body.isNullOrBlank()) inner.addView(markdownView(fresh.body, repo.mdCtx()))
+                    valueColor = if (fresh.mergeable == false) p.danger else p.textDim,
+                ),
+            )))
+            if (!fresh.body.isNullOrBlank()) {
+                inner.addView(heroCard(p).apply {
+                    addView(markdownView(fresh.body, repo.mdCtx()))
+                })
+            }
 
-            inner.addView(sectionTitle(p, "文件变更 ${files.size}"))
+            inner.addView(groupLabel(p, "文件变更 ${files.size}", R.drawable.ic_file))
             if (files.isEmpty()) inner.addView(textView("暂无文件变更", 15f, p.textDim))
             for (file in files) {
                 inner.addView(card(p).apply {
@@ -645,23 +708,26 @@ fun MainActivity.pullDetailView(repo: Repo, pr: PullRequest): View {
                 })
             }
 
-            inner.addView(sectionTitle(p, "提交 ${commits.size}"))
-            if (commits.isEmpty()) inner.addView(textView("暂无提交", 15f, p.textDim))
-            for (commit in commits) {
-                inner.addView(card(p).apply {
-                    addView(textView(
-                        commit.message.lineSequence().firstOrNull() ?: "",
-                        15f, p.text, bold = true,
-                    ))
-                    addView(textView(
-                        "${commit.sha.take(7)} · @${commit.author}" +
-                            (commit.date?.let { " · ${relativeTime(it)}" } ?: ""),
-                        13f, p.textDim, mono = true,
-                    ))
-                })
+            if (commits.isEmpty()) {
+                inner.addView(groupedSection(p, "提交", R.drawable.ic_code, listOf(
+                    keyValueRow(p, "提交", "暂无提交"),
+                )))
+            } else {
+                inner.addView(groupedSection(
+                    p, "提交（${commits.size}）", R.drawable.ic_code,
+                    commits.map { commit ->
+                        keyValueRow(
+                            p,
+                            commit.message.lineSequence().firstOrNull() ?: "",
+                            "${commit.sha.take(7)} · @${commit.author}" +
+                                (commit.date?.let { " · ${relativeTime(it)}" } ?: ""),
+                            monoValue = true,
+                        )
+                    },
+                ))
             }
 
-            inner.addView(sectionTitle(p, "评审 ${reviews.size}"))
+            inner.addView(groupLabel(p, "评审 ${reviews.size}", R.drawable.ic_check))
             if (reviews.isEmpty()) inner.addView(textView("暂无评审", 15f, p.textDim))
             for (review in reviews) {
                 inner.addView(card(p).apply {
@@ -682,7 +748,7 @@ fun MainActivity.pullDetailView(repo: Repo, pr: PullRequest): View {
                     }
                 })
             }
-            inner.addView(sectionTitle(p, "行内评审评论 ${reviewComments.size}"))
+            inner.addView(groupLabel(p, "行内评审评论 ${reviewComments.size}", R.drawable.ic_text))
             if (reviewComments.isEmpty()) {
                 inner.addView(textView("暂无行内评论", 15f, p.textDim))
             }
@@ -691,13 +757,15 @@ fun MainActivity.pullDetailView(repo: Repo, pr: PullRequest): View {
                     pullReviewCommentCard(repo, fresh.number, rc, meLogin, status) { load() }
                 )
             }
-            inner.addView(ghostButton("新建行内评论") {
-                push("新建行内评论") {
-                    newInlineCommentView(repo, fresh.number, fresh.headSha)
-                }
-            })
+            inner.addView(groupedSection(p, "行内评论", R.drawable.ic_text, listOf(
+                navRow(p, R.drawable.ic_text, "新建行内评论", "对 head 提交的某一行发表评论") {
+                    push("新建行内评论") {
+                        newInlineCommentView(repo, fresh.number, fresh.headSha)
+                    }
+                },
+            )))
 
-            inner.addView(sectionTitle(p, "发表评审"))
+            inner.addView(groupLabel(p, "发表评审", R.drawable.ic_check))
             val reviewInput = input(p, "评审意见（通过时可空，请求修改时必填）", minLines = 3)
             inner.addView(reviewInput)
             inner.addView(spacer(8))
@@ -728,26 +796,29 @@ fun MainActivity.pullDetailView(repo: Repo, pr: PullRequest): View {
             }
             inner.addView(reviewRow)
 
-            inner.addView(fieldLabel(p, "请求评审人（逗号分隔）"))
             val reviewersInput = input(p, "如 octocat, hubot")
-            inner.addView(reviewersInput)
-            inner.addView(spacer(8))
-            inner.addView(ghostButton("请求评审") {
+            inner.addView(groupLabel(p, "请求评审人", R.drawable.ic_person))
+            inner.addView(card(p).apply {
+                addView(fieldLabel(p, "请求评审人（逗号分隔）"))
+                addView(reviewersInput)
+            })
+            inner.addView(groupedSection(p, "评审请求", R.drawable.ic_person, listOf(
+                navRow(p, R.drawable.ic_person, "请求评审", "按上方名单请求评审") {
                 val reviewers = splitCsv(reviewersInput.text.toString())
                 if (reviewers.isEmpty()) {
                     status.text = "请填写评审人"
-                    return@ghostButton
+                    return@navRow
                 }
                 runBg(status, "请求中…", {
                     api.requestReviewers(repo.owner, repo.name, fresh.number, reviewers)
                     "已请求 ${reviewers.size} 位评审人"
                 }) { reviewersInput.setText("") }
-            })
-            inner.addView(ghostButton("撤销评审请求（用上方输入框名单）") {
+                },
+                navRow(p, R.drawable.ic_person, "撤销评审请求", "用上方输入框名单撤销") {
                 val reviewers = splitCsv(reviewersInput.text.toString())
                 if (reviewers.isEmpty()) {
                     status.text = "请先在上方填写要撤销的评审人"
-                    return@ghostButton
+                    return@navRow
                 }
                 confirm(
                     "撤销评审请求",
@@ -761,24 +832,28 @@ fun MainActivity.pullDetailView(repo: Repo, pr: PullRequest): View {
                         "已撤销 ${reviewers.size} 位评审人的请求"
                     }) { reviewersInput.setText("") }
                 }
-            })
+                },
+            )))
 
             if (!fresh.merged && fresh.state == "open") {
-                inner.addView(sectionTitle(p, "合并"))
                 if (fresh.mergeable == false) {
-                    inner.addView(textView(
+                    inner.addView(banner(
+                        p,
                         "当前不可合并（冲突或保护规则），合并请求会被服务端拒绝并如实报错。",
-                        14f, p.danger,
+                        BannerKind.DANGER,
                     ))
-                    inner.addView(spacer(6))
                 }
                 val mergeActions = listOf(
                     "合并（merge commit）" to "merge",
                     "压缩合并（squash）" to "squash",
                     "变基合并（rebase）" to "rebase",
                 )
+                val mergeRows = mutableListOf<View>()
                 for ((label, method) in mergeActions) {
-                    inner.addView(primaryButton(label) {
+                    mergeRows.add(navRow(
+                        p, R.drawable.ic_code, label,
+                        "把 ${fresh.headRef} 合并到 ${fresh.baseRef}，不可撤销",
+                    ) {
                         confirm(
                             "合并 PR #${fresh.number}",
                             "以「$label」方式把 ${fresh.headRef} 合并到 ${fresh.baseRef}？此操作不可撤销。",
@@ -790,19 +865,28 @@ fun MainActivity.pullDetailView(repo: Repo, pr: PullRequest): View {
                         }
                     })
                 }
-                inner.addView(ghostButton("用 ${fresh.baseRef} 更新分支") {
+                mergeRows.add(navRow(
+                    p, R.drawable.ic_code, "用 ${fresh.baseRef} 更新分支",
+                    "把 base 分支的最新提交合入 head 分支",
+                ) {
                     runBg(status, "更新分支中…", {
                         api.updatePullBranch(repo.owner, repo.name, fresh.number)
                     }) { load() }
                 })
+                inner.addView(groupedSection(p, "合并", R.drawable.ic_code, mergeRows))
             }
 
-            inner.addView(sectionTitle(p, "操作"))
-            inner.addView(ghostButton("高级操作（评审线程/草稿/自动合并/文件已看/合并队列）") {
-                push("PR 高级操作") { pullAdvancedView(repo, fresh) }
-            })
+            val prOpRows = mutableListOf<View>()
+            prOpRows.add(navRow(
+                p, R.drawable.ic_code, "高级操作",
+                "评审线程 / 草稿 / 自动合并 / 文件已看 / 合并队列",
+            ) { push("PR 高级操作") { pullAdvancedView(repo, fresh) } })
             if (!fresh.merged) {
-                inner.addView(ghostButton(if (fresh.state == "open") "关闭 PR" else "重新打开 PR") {
+                prOpRows.add(navRow(
+                    p, R.drawable.ic_code,
+                    if (fresh.state == "open") "关闭 PR" else "重新打开 PR",
+                    if (fresh.state == "open") "关闭后仍可重新打开" else "重新打开此 PR",
+                ) {
                     runBg(status, "处理中…", {
                         val target = if (fresh.state == "open") "closed" else "open"
                         api.updatePull(repo.owner, repo.name, fresh.number, state = target)
@@ -810,11 +894,12 @@ fun MainActivity.pullDetailView(repo: Repo, pr: PullRequest): View {
                     }) { load() }
                 })
             }
-
-            inner.addView(ghostButton("时间线 / 事件") {
+            prOpRows.add(navRow(p, R.drawable.ic_note, "时间线 / 事件", "查看此 PR 的事件记录") {
                 push("时间线") { issueTimelineView(repo, fresh.number) }
             })
-            inner.addView(sectionTitle(p, "评论 ${comments.size}"))
+            inner.addView(groupedSection(p, "操作", R.drawable.ic_code, prOpRows))
+            inner.addView(groupLabel(p, "评论 ${comments.size}", R.drawable.ic_note))
+            if (comments.isEmpty()) inner.addView(emptyState(p, "暂无评论"))
             for (c in comments) {
                 inner.addView(issueCommentCard(repo, c, meLogin, status) { load() })
             }
@@ -824,9 +909,8 @@ fun MainActivity.pullDetailView(repo: Repo, pr: PullRequest): View {
     load()
 
     val commentInput = input(p, "写评论…", minLines = 2)
-    col.addView(spacer(8))
-    col.addView(commentInput)
-    col.addView(spacer(8))
+    col.addView(groupLabel(p, "发表评论", R.drawable.ic_text))
+    col.addView(card(p).apply { addView(commentInput) })
     col.addView(primaryButton("发表评论") {
         val body = commentInput.text.toString().trim()
         if (body.isEmpty()) { status.text = "评论不能为空"; return@primaryButton }
@@ -845,14 +929,20 @@ fun MainActivity.pullDetailView(repo: Repo, pr: PullRequest): View {
 
 fun MainActivity.labelsView(repo: Repo): View {
     val (scroll, col) = scrollColumn(p)
+    col.addView(pageHeader(p, "标签", "${repo.fullName} 的 Issue/PR 标签，点标签编辑。"))
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-    col.addView(primaryButton("新建标签") { push("新建标签") { labelFormView(repo, null) } })
     val searchInput = input(p, "搜索标签名（官方 search/labels）")
-    col.addView(searchInput)
-    col.addView(spacer(8))
-    col.addView(ghostButton("搜索标签") {
+    col.addView(card(p).apply {
+        addView(fieldLabel(p, "搜索标签"))
+        addView(searchInput)
+    })
+    col.addView(groupedSection(p, "标签操作", R.drawable.ic_tag, listOf(
+        navRow(p, R.drawable.ic_tag, "新建标签", "填写名称、颜色与描述") {
+            push("新建标签") { labelFormView(repo, null) }
+        },
+        navRow(p, R.drawable.ic_search, "搜索标签", "按上方关键词搜索（官方 search/labels）") {
         val q = searchInput.text.toString().trim()
-        if (q.isEmpty()) return@ghostButton
+        if (q.isEmpty()) return@navRow
         holder.removeAllViews()
         async(holder) {
             val repoId = if (repo.id > 0) repo.id
@@ -861,51 +951,43 @@ fun MainActivity.labelsView(repo: Repo): View {
             val inner = LinearLayout(this@labelsView).apply {
                 orientation = LinearLayout.VERTICAL
             }
-            if (found.isEmpty()) inner.addView(textView("无匹配标签", 15f, p.textDim))
-            for (label in found) {
-                inner.addView(card(p).apply {
-                    addView(textView(label.name, 15f, p.text, bold = true))
-                    addView(textView(
-                        "#${label.color}" +
-                            (label.description?.takeIf { it.isNotBlank() }
-                                ?.let { "  ·  $it" } ?: ""),
-                        13f, p.textDim,
-                    ))
-                    setOnClickListener { push("编辑标签") { labelFormView(repo, label) } }
-                })
+            if (found.isEmpty()) {
+                inner.addView(emptyState(p, "无匹配标签"))
+            } else {
+                inner.addView(groupedSection(
+                    p, "搜索结果（${found.size}）", R.drawable.ic_search,
+                    found.map { label ->
+                        navRow(
+                            p, R.drawable.ic_tag, label.name,
+                            "#${label.color}" +
+                                (label.description?.takeIf { it.isNotBlank() }
+                                    ?.let { "  ·  $it" } ?: ""),
+                            trailing = "#${label.color}",
+                        ) { push("编辑标签") { labelFormView(repo, label) } }
+                    },
+                ))
             }
             inner
         }
-    })
+        },
+    )))
     col.addView(holder)
     async(holder) {
         val all = api.labels(repo.owner, repo.name)
         val inner = LinearLayout(this@labelsView).apply { orientation = LinearLayout.VERTICAL }
-        if (all.isEmpty()) inner.addView(textView("暂无标签", 15f, p.textDim))
-        for (label in all) {
-            inner.addView(card(p).apply {
-                val row = LinearLayout(this@labelsView).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                }
-                row.addView(View(this@labelsView).apply {
-                    background = rounded(labelColor(label.color, p.accent), 6)
-                    layoutParams = LinearLayout.LayoutParams(dp(20), dp(20)).apply {
-                        rightMargin = dp(10)
-                    }
-                })
-                row.addView(textView(label.name, 15f, p.text, bold = true).apply {
-                    layoutParams = LinearLayout.LayoutParams(
-                        0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
-                    )
-                })
-                row.addView(textView("#${label.color}", 13f, p.textDim, mono = true))
-                addView(row)
-                if (!label.description.isNullOrBlank()) {
-                    addView(textView(label.description, 14f, p.textDim))
-                }
-                setOnClickListener { push("编辑标签") { labelFormView(repo, label) } }
-            })
+        if (all.isEmpty()) {
+            inner.addView(emptyState(p, "暂无标签"))
+        } else {
+            inner.addView(groupedSection(
+                p, "全部标签（${all.size}）", R.drawable.ic_tag,
+                all.map { label ->
+                    navRow(
+                        p, R.drawable.ic_tag, label.name,
+                        label.description?.takeIf { it.isNotBlank() },
+                        trailing = "#${label.color}",
+                    ) { push("编辑标签") { labelFormView(repo, label) } }
+                },
+            ))
         }
         inner
     }
@@ -915,16 +997,19 @@ fun MainActivity.labelsView(repo: Repo): View {
 private fun MainActivity.labelFormView(repo: Repo, existing: Label?): View {
     val (scroll, col) = scrollColumn(p)
     val status = textView("", 14f, p.textDim)
-    col.addView(fieldLabel(p, "名称"))
+    col.addView(pageHeader(
+        p, if (existing == null) "新建标签" else "编辑标签",
+        existing?.let { "当前标签 ${it.name} · #${it.color}" } ?: "为 ${repo.fullName} 新建标签。",
+    ))
     val nameInput = input(p, "标签名", existing?.name ?: "")
-    col.addView(nameInput)
-    col.addView(fieldLabel(p, "颜色（6 位十六进制，不带 #）"))
     val colorInput = input(p, "如 d73a4a", existing?.color ?: "", mono = true)
-    col.addView(colorInput)
-    col.addView(fieldLabel(p, "描述（可空）"))
     val descInput = input(p, "标签描述", existing?.description ?: "")
-    col.addView(descInput)
-    col.addView(spacer(12))
+    col.addView(groupLabel(p, "标签信息", R.drawable.ic_tag))
+    col.addView(card(p).apply {
+        addView(fieldLabel(p, "名称")); addView(nameInput)
+        addView(fieldLabel(p, "颜色（6 位十六进制，不带 #）")); addView(colorInput)
+        addView(fieldLabel(p, "描述（可空）")); addView(descInput)
+    })
     col.addView(primaryButton(if (existing == null) "创建标签" else "保存标签") {
         val name = nameInput.text.toString().trim()
         val color = colorInput.text.toString().trim().removePrefix("#")
@@ -946,7 +1031,11 @@ private fun MainActivity.labelFormView(repo: Repo, existing: Label?): View {
         }) { onBackPressed() }
     })
     if (existing != null) {
-        col.addView(dangerButton(p, "删除标签") {
+        col.addView(groupedSection(p, "危险区", R.drawable.ic_tag, listOf(
+            navRow(
+                p, R.drawable.ic_tag, "删除标签",
+                "删除后该标签会从所有 Issue/PR 上移除，不可撤销", danger = true,
+            ) {
             confirm(
                 "删除标签",
                 "删除「${existing.name}」后，该标签会从所有 Issue/PR 上移除。此操作不可撤销。",
@@ -957,7 +1046,8 @@ private fun MainActivity.labelFormView(repo: Repo, existing: Label?): View {
                     "已删除标签 ${existing.name}"
                 }) { onBackPressed() }
             }
-        })
+            },
+        )))
     }
     col.addView(status)
     return scroll
@@ -968,8 +1058,13 @@ private fun MainActivity.labelFormView(repo: Repo, existing: Label?): View {
 fun MainActivity.milestonesView(repo: Repo): View {
     val (scroll, col) = scrollColumn(p)
     val status = textView("", 14f, p.textDim)
+    col.addView(pageHeader(p, "里程碑", "${repo.fullName} 的里程碑与完成进度。"))
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-    col.addView(primaryButton("新建里程碑") { push("新建里程碑") { milestoneFormView(repo, null) } })
+    col.addView(groupedSection(p, "新建", R.drawable.ic_note, listOf(
+        navRow(p, R.drawable.ic_note, "新建里程碑", "填写标题、描述与截止时间") {
+            push("新建里程碑") { milestoneFormView(repo, null) }
+        },
+    )))
     col.addView(status)
     col.addView(holder)
 
@@ -980,30 +1075,35 @@ fun MainActivity.milestonesView(repo: Repo): View {
             val inner = LinearLayout(this@milestonesView).apply {
                 orientation = LinearLayout.VERTICAL
             }
-            if (all.isEmpty()) inner.addView(textView("暂无里程碑", 15f, p.textDim))
+            if (all.isEmpty()) inner.addView(emptyState(p, "暂无里程碑"))
             for (m in all) {
-                inner.addView(card(p).apply {
-                    addView(textView(m.title, 16f, p.text, bold = true))
-                    addView(textView(
-                        "#${m.number} · ${m.state} · 开放 ${m.openIssues} · 已关闭 ${m.closedIssues}" +
-                            (m.dueOn?.let { " · 截止 ${relativeTime(it)}" } ?: ""),
-                        13f, p.textDim,
-                    ))
-                    if (!m.description.isNullOrBlank()) {
-                        addView(textView(m.description, 14f, p.textDim))
-                    }
-                    addView(spacer(8))
-                    addView(ghostButton("编辑") {
-                        push("编辑里程碑") { milestoneFormView(repo, m) }
-                    })
-                    addView(ghostButton(if (m.state == "open") "关闭里程碑" else "重新打开里程碑") {
+                val rows = mutableListOf<View>()
+                rows.add(keyValueRow(
+                    p, "进度",
+                    "#${m.number} · ${m.state} · 开放 ${m.openIssues} · 已关闭 ${m.closedIssues}" +
+                        (m.dueOn?.let { " · 截止 ${relativeTime(it)}" } ?: ""),
+                ))
+                if (!m.description.isNullOrBlank()) {
+                    rows.add(keyValueRow(p, "描述", m.description))
+                }
+                rows.add(navRow(p, R.drawable.ic_text, "编辑", "修改标题、描述、截止时间与状态") {
+                    push("编辑里程碑") { milestoneFormView(repo, m) }
+                })
+                rows.add(navRow(
+                    p, R.drawable.ic_note,
+                    if (m.state == "open") "关闭里程碑" else "重新打开里程碑",
+                    if (m.state == "open") "关闭后关联 Issue/PR 仍保留" else "重新打开此里程碑",
+                ) {
                         runBg(status, "处理中…", {
                             val target = if (m.state == "open") "closed" else "open"
                             api.updateMilestone(repo.owner, repo.name, m.number, state = target)
                             "已${if (target == "closed") "关闭" else "重新打开"}里程碑 ${m.title}"
                         }) { load() }
-                    })
-                    addView(dangerButton(p, "删除里程碑") {
+                })
+                rows.add(navRow(
+                    p, R.drawable.ic_note, "删除里程碑",
+                    "关联 Issue/PR 将不再挂在此里程碑下，不可撤销", danger = true,
+                ) {
                         confirm(
                             "删除里程碑",
                             "删除「${m.title}」后，关联 Issue/PR 将不再挂在此里程碑下。此操作不可撤销。",
@@ -1014,8 +1114,8 @@ fun MainActivity.milestonesView(repo: Repo): View {
                                 "已删除里程碑 ${m.title}"
                             }) { load() }
                         }
-                    })
                 })
+                inner.addView(groupedSection(p, m.title, R.drawable.ic_note, rows))
             }
             inner
         }
@@ -1027,26 +1127,28 @@ fun MainActivity.milestonesView(repo: Repo): View {
 private fun MainActivity.milestoneFormView(repo: Repo, existing: Milestone?): View {
     val (scroll, col) = scrollColumn(p)
     val status = textView("", 14f, p.textDim)
-    col.addView(fieldLabel(p, "标题"))
+    col.addView(pageHeader(
+        p, if (existing == null) "新建里程碑" else "编辑里程碑",
+        existing?.let { "#${it.number} · ${it.state}" } ?: "为 ${repo.fullName} 新建里程碑。",
+    ))
     val titleInput = input(p, "里程碑标题", existing?.title ?: "")
-    col.addView(titleInput)
-    col.addView(fieldLabel(p, "描述（可空）"))
     val descInput = input(p, "里程碑描述", existing?.description ?: "", minLines = 3)
-    col.addView(descInput)
-    col.addView(fieldLabel(p, "截止时间 ISO8601（可空，如 2026-12-31T00:00:00Z）"))
     val dueInput = input(p, "2026-12-31T00:00:00Z", existing?.dueOn ?: "", mono = true)
-    col.addView(dueInput)
+    col.addView(groupLabel(p, "里程碑信息", R.drawable.ic_note))
+    col.addView(card(p).apply {
+        addView(fieldLabel(p, "标题")); addView(titleInput)
+        addView(fieldLabel(p, "描述（可空）")); addView(descInput)
+        addView(fieldLabel(p, "截止时间 ISO8601（可空，如 2026-12-31T00:00:00Z）"))
+        addView(dueInput)
+    })
     var state = existing?.state ?: "open"
     if (existing != null) {
-        val stateBtn = ghostButton("状态：$state（点按切换）") {}
-        stateBtn.setOnClickListener {
-            state = if (state == "open") "closed" else "open"
-            stateBtn.text = "状态：$state（点按切换）"
-        }
-        col.addView(spacer(8))
-        col.addView(stateBtn)
+        col.addView(groupLabel(p, "状态", R.drawable.ic_check))
+        col.addView(segmentedControl(
+            p, listOf("open", "closed"), if (state == "open") 0 else 1,
+        ) { idx -> state = if (idx == 0) "open" else "closed" })
+        col.addView(spacer(10))
     }
-    col.addView(spacer(12))
     col.addView(primaryButton(if (existing == null) "创建里程碑" else "保存里程碑") {
         val title = titleInput.text.toString().trim()
         if (title.isEmpty()) { status.text = "标题不能为空"; return@primaryButton }

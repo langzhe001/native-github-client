@@ -12,6 +12,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import com.prism.githubclient.MainActivity
+import com.prism.githubclient.R
 import com.prism.githubclient.core.DownloadLogic
 import com.prism.githubclient.core.DownloadRecord
 import com.prism.githubclient.core.DownloadStatus
@@ -24,6 +25,10 @@ import com.prism.githubclient.download.DownloadManager
 fun MainActivity.downloadsView(): View {
     DownloadManager.init(this)
     val (scroll, col) = scrollColumn(p)
+    col.addView(pageHeader(
+        p, "下载中心",
+        "文件存应用专属目录；暂停后可断点续传，点「导出」复制到系统下载文件夹。",
+    ))
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     col.addView(holder)
 
@@ -34,18 +39,34 @@ fun MainActivity.downloadsView(): View {
             holder.addView(emptyState(p, "暂无下载记录\n在 Release 附件、Actions 产物、源码归档或文件页点下载即可"))
             return
         }
+        // 概览 hero：进行中 / 已完成计数（每次 render 新建，不复用持久视图）
+        val active = records.count { !it.isFinished }
+        holder.addView(heroCard(p).apply {
+            addView(textView(
+                "未结束 $active · 已结束 ${records.size - active} · 共 ${records.size} 条",
+                15f, p.text, bold = true,
+            ))
+            addView(textView("下载记录重启不丢，暂停后可断点续传。", 12.5f, p.textFaint))
+        })
         if (records.any { it.isFinished }) {
-            holder.addView(ghostButton("清除已完成记录") {
-                confirm("清除记录", "删除全部已完成/失败/已取消的下载记录及其文件？", "清除") {
-                    DownloadManager.clearFinished()
-                }
-            })
+            holder.addView(groupedSection(p, "整理", R.drawable.ic_download, listOf(
+                navRow(p, R.drawable.ic_download, "清除已完成记录", "删除全部已完成/失败/已取消的记录及其文件") {
+                    confirm("清除记录", "删除全部已完成/失败/已取消的下载记录及其文件？", "清除") {
+                        DownloadManager.clearFinished()
+                    }
+                },
+            )))
         }
-        records.forEach { holder.addView(downloadCard(it)) }
-        holder.addView(textView(
-            "文件存应用专属目录；点「导出」复制到系统下载文件夹。下载记录重启不丢，暂停后可断点续传。",
-            12.5f, p.textFaint,
-        ))
+        val running = records.filter { !it.isFinished }
+        val finished = records.filter { it.isFinished }
+        if (running.isNotEmpty()) {
+            holder.addView(groupLabel(p, "未结束（${running.size}）", R.drawable.ic_download))
+            running.forEach { holder.addView(downloadCard(it)) }
+        }
+        if (finished.isNotEmpty()) {
+            holder.addView(groupLabel(p, "已结束（${finished.size}）", R.drawable.ic_check))
+            finished.forEach { holder.addView(downloadCard(it)) }
+        }
     }
 
     val listener = DownloadManager.Listener { runOnUiThread { render() } }

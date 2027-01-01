@@ -3,6 +3,7 @@ package com.prism.githubclient.ui
 import android.view.View
 import android.widget.LinearLayout
 import com.prism.githubclient.MainActivity
+import com.prism.githubclient.R
 import com.prism.githubclient.api.Repo
 import com.prism.githubclient.api.UserListInfo
 import com.prism.githubclient.api.createUserList
@@ -31,12 +32,23 @@ import com.prism.githubclient.core.UserSocialLogic
  * 全站动态与 Feed / 趋势近似 / 赞助与成就 / 撤销应用授权 / 通知线程订阅。
  */
 
+/** 分组卡内的表单行：标签 + 输入控件（供 groupedSection 作行）。 */
+private fun MainActivity.tailFieldRow(label: String, field: View): View =
+    LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(16), dp(4), dp(16), dp(10))
+        tag = Palette.PAD_CARD_H
+        addView(fieldLabel(p, label))
+        addView(field)
+    }
+
 // ---------------------------------------------------------------- 订阅的仓库
 
 fun MainActivity.subscriptionsView(): View {
     val (scroll, col) = scrollColumn(p)
     val status = textView("", 14f, p.textDim)
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    col.addView(pageHeader(p, "订阅的仓库", "静音、恢复通知或取消订阅"))
     col.addView(status)
     col.addView(holder)
 
@@ -47,31 +59,40 @@ fun MainActivity.subscriptionsView(): View {
             val inner = LinearLayout(this@subscriptionsView).apply {
                 orientation = LinearLayout.VERTICAL
             }
-            if (repos.isEmpty()) inner.addView(textView("暂无订阅仓库", 15f, p.textDim))
+            if (repos.isEmpty()) {
+                inner.addView(emptyState(p, "暂无订阅仓库"))
+            } else {
+                inner.addView(groupLabel(p, "订阅中 ${repos.size}", R.drawable.ic_bell))
+            }
             for (repo in repos) {
                 inner.addView(repoCard(repo))
-                inner.addView(ghostButton("静音 ${repo.fullName}") {
-                    confirm("静音仓库", "静音 ${repo.fullName} 的通知？仍保持订阅但不提醒。", "静音") {
+                inner.addView(groupedSection(p, repo.fullName, R.drawable.ic_bell, listOf(
+                    navRow(p, R.drawable.ic_bell, "静音", "保持订阅但不提醒") {
+                        confirm("静音仓库", "静音 ${repo.fullName} 的通知？仍保持订阅但不提醒。", "静音") {
+                            runBg(status, "处理中…", {
+                                api.setMySubscription(repo.owner, repo.name, ignored = true)
+                                "已静音 ${repo.fullName}"
+                            }) { load() }
+                        }
+                    },
+                    navRow(p, R.drawable.ic_bell, "恢复通知") {
                         runBg(status, "处理中…", {
-                            api.setMySubscription(repo.owner, repo.name, ignored = true)
-                            "已静音 ${repo.fullName}"
+                            api.setMySubscription(repo.owner, repo.name, ignored = false)
+                            "已恢复 ${repo.fullName} 通知"
                         }) { load() }
-                    }
-                })
-                inner.addView(ghostButton("恢复通知 ${repo.fullName}") {
-                    runBg(status, "处理中…", {
-                        api.setMySubscription(repo.owner, repo.name, ignored = false)
-                        "已恢复 ${repo.fullName} 通知"
-                    }) { load() }
-                })
-                inner.addView(dangerButton(p, "取消订阅 ${repo.fullName}") {
-                    confirm("取消订阅", "取消订阅 ${repo.fullName}？之后不再收到其通知。", "取消订阅") {
-                        runBg(status, "处理中…", {
-                            api.deleteMySubscription(repo.owner, repo.name)
-                            "已取消订阅 ${repo.fullName}"
-                        }) { load() }
-                    }
-                })
+                    },
+                    navRow(
+                        p, R.drawable.ic_bell, "取消订阅",
+                        "之后不再收到其通知", danger = true,
+                    ) {
+                        confirm("取消订阅", "取消订阅 ${repo.fullName}？之后不再收到其通知。", "取消订阅") {
+                            runBg(status, "处理中…", {
+                                api.deleteMySubscription(repo.owner, repo.name)
+                                "已取消订阅 ${repo.fullName}"
+                            }) { load() }
+                        }
+                    },
+                )))
             }
             inner
         }
@@ -99,12 +120,17 @@ fun MainActivity.myIssuesView(): View {
     fun load() {
         holder.removeAllViews()
         val filter = filters[filterIdx].first
+        val wantState = state
         async(holder) {
-            val items = api.myIssues(filter, state)
+            val items = api.myIssues(filter, wantState)
             val inner = LinearLayout(this@myIssuesView).apply {
                 orientation = LinearLayout.VERTICAL
             }
-            if (items.isEmpty()) inner.addView(textView("暂无", 15f, p.textDim))
+            if (items.isEmpty()) {
+                inner.addView(emptyState(p, "暂无"))
+            } else {
+                inner.addView(groupLabel(p, "Issue 与 PR", R.drawable.ic_issue))
+            }
             for (item in items) {
                 val issue = item.issue
                 inner.addView(card(p).apply {
@@ -144,8 +170,10 @@ fun MainActivity.myIssuesView(): View {
     }
 
     fun renderHead() {
+        // head 常驻、只重建子视图；筛选分两行（5 项），未选中行传 -1
         head.removeAllViews()
-        head.addView(socialSegmentRow(
+        head.addView(segmentedControl(
+            p,
             filters.subList(0, 3).map { it.second },
             if (filterIdx < 3) filterIdx else -1,
         ) { idx ->
@@ -153,7 +181,8 @@ fun MainActivity.myIssuesView(): View {
             renderHead()
             load()
         })
-        head.addView(socialSegmentRow(
+        head.addView(segmentedControl(
+            p,
             filters.subList(3, 5).map { it.second },
             if (filterIdx >= 3) filterIdx - 3 else -1,
         ) { idx ->
@@ -161,13 +190,16 @@ fun MainActivity.myIssuesView(): View {
             renderHead()
             load()
         })
-        head.addView(socialSegmentRow(listOf("进行中", "全部状态"), if (state == "open") 0 else 1) { idx ->
+        head.addView(segmentedControl(
+            p, listOf("进行中", "全部状态"), if (state == "open") 0 else 1,
+        ) { idx ->
             state = if (idx == 0) "open" else "all"
             renderHead()
             load()
         })
     }
     renderHead()
+    col.addView(pageHeader(p, "我的 Issue", "跨仓查看与你相关的 Issue 与 PR"))
     col.addView(head)
     col.addView(holder)
     load()
@@ -180,6 +212,7 @@ fun MainActivity.userListsView(): View {
     val (scroll, col) = scrollColumn(p)
     val status = textView("", 14f, p.textDim)
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    col.addView(pageHeader(p, "自定义 Lists", "Star 列表分组管理"))
     col.addView(status)
     col.addView(holder)
 
@@ -190,20 +223,24 @@ fun MainActivity.userListsView(): View {
             val inner = LinearLayout(this@userListsView).apply {
                 orientation = LinearLayout.VERTICAL
             }
-            if (lists.isEmpty()) inner.addView(textView("暂无自定义列表", 15f, p.textDim))
+            if (lists.isEmpty()) {
+                inner.addView(emptyState(p, "暂无自定义列表"))
+            } else {
+                inner.addView(groupLabel(p, "我的列表", R.drawable.ic_tag))
+            }
             for (list in lists) {
                 inner.addView(userListCard(list, lists, status) { load() })
             }
-            inner.addView(sectionTitle(p, "新建列表"))
             val nameInput = input(p, "列表名，如 待读项目")
             val descInput = input(p, "描述（可空）")
             val (privateRow, privateSwitch) = switchRow(
                 p, "私密列表", "只有自己可见", false,
             )
-            inner.addView(fieldLabel(p, "名称")); inner.addView(nameInput)
-            inner.addView(fieldLabel(p, "描述")); inner.addView(descInput)
-            inner.addView(privateRow)
-            inner.addView(spacer(8))
+            inner.addView(groupedSection(p, "新建列表", R.drawable.ic_tag, listOf(
+                tailFieldRow("名称", nameInput),
+                tailFieldRow("描述", descInput),
+                privateRow,
+            )))
             inner.addView(primaryButton("创建列表") {
                 val name = nameInput.text.toString().trim()
                 val err = UserSocialLogic.validateListName(name)
@@ -233,10 +270,20 @@ private fun MainActivity.userListCard(
     status: android.widget.TextView,
     reload: () -> Unit,
 ): View = card(p).apply {
-    addView(textView(
-        list.name + if (list.isPrivate) "（私密）" else "",
-        16f, p.text, bold = true,
-    ))
+    addView(LinearLayout(this@userListCard).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = android.view.Gravity.CENTER_VERTICAL
+        addView(textView(list.name, 16f, p.text, bold = true).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f,
+            )
+        })
+        addView(badge(
+            p, if (list.isPrivate) "私密" else "公开",
+            if (list.isPrivate) p.amberSoft else p.surfaceMuted,
+            if (list.isPrivate) p.amber else p.textDim,
+        ))
+    })
     if (!list.description.isNullOrBlank()) {
         addView(textView(list.description, 14f, p.textDim))
     }
@@ -303,10 +350,12 @@ private fun MainActivity.editUserListView(list: UserListInfo): View {
     val descInput = input(p, "描述（可空）", list.description ?: "")
     val (privateRow, privateSwitch) = switchRow(p, "私密列表", "只有自己可见", list.isPrivate)
     val status = textView("", 14f, p.textDim)
-    col.addView(fieldLabel(p, "名称")); col.addView(nameInput)
-    col.addView(fieldLabel(p, "描述")); col.addView(descInput)
-    col.addView(privateRow)
-    col.addView(spacer(8))
+    col.addView(pageHeader(p, "编辑列表", list.name))
+    col.addView(groupedSection(p, "列表信息", R.drawable.ic_tag, listOf(
+        tailFieldRow("名称", nameInput),
+        tailFieldRow("描述", descInput),
+        privateRow,
+    )))
     col.addView(primaryButton("保存") {
         val name = nameInput.text.toString().trim()
         val err = UserSocialLogic.validateListName(name)
@@ -332,6 +381,7 @@ private fun MainActivity.editUserListView(list: UserListInfo): View {
 fun MainActivity.publicEventsView(): View {
     val (scroll, col) = scrollColumn(p)
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    col.addView(pageHeader(p, "全站动态", "公开事件与 Feed"))
     col.addView(holder)
     async(holder) {
         val feedKinds = runCatching { api.feedKinds() }.getOrNull()
@@ -339,7 +389,7 @@ fun MainActivity.publicEventsView(): View {
         val inner = LinearLayout(this@publicEventsView).apply {
             orientation = LinearLayout.VERTICAL
         }
-        inner.addView(card(p).apply {
+        inner.addView(heroCard(p).apply {
             addView(textView("Feed 订阅", 16f, p.text, bold = true))
             addView(textView(
                 if (feedKinds == null) {
@@ -352,8 +402,8 @@ fun MainActivity.publicEventsView(): View {
                 13f, p.textDim,
             ))
         })
-        inner.addView(sectionTitle(p, "全站公开动态"))
-        if (events.isEmpty()) inner.addView(textView("暂无动态", 15f, p.textDim))
+        inner.addView(groupLabel(p, "全站公开动态", R.drawable.ic_radar))
+        if (events.isEmpty()) inner.addView(emptyState(p, "暂无动态"))
         for (e in events) {
             inner.addView(card(p).apply {
                 addView(textView("@${e.actor}  ${e.summary}", 15f, p.text))
@@ -390,33 +440,44 @@ fun MainActivity.trendingView(): View {
             val inner = LinearLayout(this@trendingView).apply {
                 orientation = LinearLayout.VERTICAL
             }
-            if (repos.isEmpty()) inner.addView(textView("暂无结果", 15f, p.textDim))
-            repos.forEach { inner.addView(repoCard(it)) }
+            if (repos.isEmpty()) {
+                inner.addView(emptyState(p, "暂无结果"))
+            } else {
+                inner.addView(groupLabel(p, "趋势仓库", R.drawable.ic_repo))
+                repos.forEach { inner.addView(repoCard(it)) }
+            }
             inner
         }
     }
 
     fun renderHead() {
+        // head 常驻；langInput 是持久输入框，重挂前先显式脱离
+        // （removeAllViews 本已脱离，detachFromParent 兜底防同类崩溃，
+        // 且保留已输入的语言过滤文本）
         head.removeAllViews()
-        head.addView(textView(
+        langInput.detachFromParent()
+        head.addView(banner(
+            p,
             "近似口径：近 N 天新建仓库按星数排序（search 接口）。" +
                 "官方 Trending 无公开 API，结果与 github.com/trending 不同，仅供参考。",
-            13f, p.textDim,
         ))
-        head.addView(spacer(8))
-        head.addView(socialSegmentRow(listOf("近 1 天", "近 7 天", "近 30 天"), daysIdx) { idx ->
+        head.addView(segmentedControl(
+            p, listOf("近 1 天", "近 7 天", "近 30 天"), daysIdx,
+        ) { idx ->
             daysIdx = idx
             renderHead()
             load()
         })
-        head.addView(langInput)
-        head.addView(spacer(8))
+        head.addView(groupedSection(p, "筛选", R.drawable.ic_search, listOf(
+            tailFieldRow("语言过滤", langInput),
+        )))
         head.addView(primaryButton("按语言刷新") { load() })
         head.addView(ghostButton("到网页看官方 Trending") {
             openGithubWeb("trending")
         })
     }
     renderHead()
+    col.addView(pageHeader(p, "趋势近似", "search 口径，非官方 Trending"))
     col.addView(head)
     col.addView(holder)
     load()
@@ -428,13 +489,14 @@ fun MainActivity.trendingView(): View {
 fun MainActivity.sponsorView(login: String): View {
     val (scroll, col) = scrollColumn(p)
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    col.addView(pageHeader(p, "赞助与成就", "@$login"))
     col.addView(holder)
     async(holder) {
         val info = runCatching { api.sponsorInfo(login) }.getOrNull()
         val inner = LinearLayout(this@sponsorView).apply {
             orientation = LinearLayout.VERTICAL
         }
-        inner.addView(card(p).apply {
+        inner.addView(heroCard(p).apply {
             addView(textView("赞助（只读）", 16f, p.text, bold = true))
             if (info == null) {
                 addView(textView(
@@ -469,17 +531,17 @@ fun MainActivity.sponsorView(login: String): View {
                 }
             }
         })
-        inner.addView(ghostButton("到网页赞助 @$login") {
-            openGithubWeb("sponsors/$login")
-        })
-        inner.addView(sectionTitle(p, "成就"))
-        inner.addView(textView(
-            "成就徽章无公开 API，应用内不编造数据；到网页资料页查看。",
-            14f, p.textDim,
-        ))
-        inner.addView(ghostButton("到网页看 @$login 的成就") {
-            openGithubWeb("$login?tab=achievements")
-        })
+        inner.addView(groupedSection(p, "网页查看", R.drawable.ic_check, listOf(
+            navRow(p, R.drawable.ic_check, "到网页赞助 @$login", "赞助付款只能到网页完成") {
+                openGithubWeb("sponsors/$login")
+            },
+            navRow(
+                p, R.drawable.ic_tag, "到网页看 @$login 的成就",
+                "成就徽章无公开 API，应用内不编造数据",
+            ) {
+                openGithubWeb("$login?tab=achievements")
+            },
+        )))
         inner
     }
     return scroll
@@ -499,20 +561,20 @@ fun MainActivity.revokeAppView(): View {
     val (grantRow, grantSwitch) = switchRow(
         p, "撤销整个授权", "关：只撤销当前 token；开：撤销该应用全部授权", false,
     )
-    col.addView(card(p).apply {
-        addView(textView("撤销应用授权", 16f, p.text, bold = true))
-        addView(textView(
-            "官方接口要求用 OAuth App 的 Client ID + Client Secret 做认证。" +
-                "Secret 绝不能内置进应用，只能由 App 所有者当场输入、内存使用一次，" +
-                "不落盘、不入日志。撤销后当前登录立即失效，需重新登录。" +
-                "PAT 登录无此面，请到网页删除 PAT。",
-            13f, p.textDim,
-        ))
-    })
-    col.addView(fieldLabel(p, "Client ID")); col.addView(clientIdInput)
-    col.addView(fieldLabel(p, "Client Secret")); col.addView(secretInput)
-    col.addView(grantRow)
-    col.addView(spacer(8))
+    col.addView(pageHeader(p, "撤销应用授权", "撤销本应用 OAuth token/授权"))
+    col.addView(banner(
+        p,
+        "官方接口要求用 OAuth App 的 Client ID + Client Secret 做认证。" +
+            "Secret 绝不能内置进应用，只能由 App 所有者当场输入、内存使用一次，" +
+            "不落盘、不入日志。撤销后当前登录立即失效，需重新登录。" +
+            "PAT 登录无此面，请到网页删除 PAT。",
+        BannerKind.WARNING,
+    ))
+    col.addView(groupedSection(p, "凭据（仅内存使用一次）", R.drawable.ic_key, listOf(
+        tailFieldRow("Client ID", clientIdInput),
+        tailFieldRow("Client Secret", secretInput),
+        grantRow,
+    )))
     col.addView(dangerButton(p, "撤销授权") {
         val clientId = clientIdInput.text.toString().trim()
         val secret = secretInput.text.toString()
@@ -554,7 +616,7 @@ fun MainActivity.threadSubscriptionView(threadId: String, title: String): View {
     val (scroll, col) = scrollColumn(p)
     val status = textView("", 14f, p.textDim)
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-    col.addView(textView(title, 16f, p.text, bold = true))
+    col.addView(pageHeader(p, "线程订阅", title))
     col.addView(status)
     col.addView(holder)
 
@@ -565,43 +627,51 @@ fun MainActivity.threadSubscriptionView(threadId: String, title: String): View {
             val inner = LinearLayout(this@threadSubscriptionView).apply {
                 orientation = LinearLayout.VERTICAL
             }
-            inner.addView(card(p).apply {
+            inner.addView(heroCard(p).apply {
                 addView(textView(
                     UserSocialLogic.threadSubscriptionLabel(sub?.subscribed, sub?.ignored),
                     16f, p.text, bold = true,
                 ))
                 sub?.reason?.let { addView(textView("原因：$it", 13f, p.textDim)) }
             })
-            inner.addView(ghostButton("订阅此线程") {
-                runBg(status, "处理中…", {
-                    api.setThreadSubscription(threadId, ignored = false)
-                    "已订阅此线程"
-                }) { load() }
-            })
-            inner.addView(ghostButton("静音此线程") {
-                confirm("静音线程", "静音后此线程的新动态不再提醒，确定？", "静音") {
+            inner.addView(groupedSection(p, "操作", R.drawable.ic_bell, listOf(
+                navRow(p, R.drawable.ic_bell, "订阅此线程") {
                     runBg(status, "处理中…", {
-                        api.setThreadSubscription(threadId, ignored = true)
-                        "已静音此线程"
+                        api.setThreadSubscription(threadId, ignored = false)
+                        "已订阅此线程"
                     }) { load() }
-                }
-            })
-            inner.addView(dangerButton(p, "取消订阅此线程") {
-                confirm("取消订阅", "取消订阅此线程？之后只在被提及时收到通知。", "取消订阅") {
-                    runBg(status, "处理中…", {
-                        api.deleteThreadSubscription(threadId)
-                        "已取消订阅"
-                    }) { load() }
-                }
-            })
-            inner.addView(dangerButton(p, "标为完成（移出收件箱）") {
-                confirm("标为完成", "把这条通知标为完成并移出收件箱？", "标为完成") {
-                    runBg(status, "处理中…", {
-                        api.markNotificationDone(threadId)
-                        "已标为完成，返回上一页刷新可见"
-                    }) { onBackPressed() }
-                }
-            })
+                },
+                navRow(p, R.drawable.ic_bell, "静音此线程", "新动态不再提醒") {
+                    confirm("静音线程", "静音后此线程的新动态不再提醒，确定？", "静音") {
+                        runBg(status, "处理中…", {
+                            api.setThreadSubscription(threadId, ignored = true)
+                            "已静音此线程"
+                        }) { load() }
+                    }
+                },
+                navRow(
+                    p, R.drawable.ic_bell, "取消订阅此线程",
+                    "之后只在被提及时收到通知", danger = true,
+                ) {
+                    confirm("取消订阅", "取消订阅此线程？之后只在被提及时收到通知。", "取消订阅") {
+                        runBg(status, "处理中…", {
+                            api.deleteThreadSubscription(threadId)
+                            "已取消订阅"
+                        }) { load() }
+                    }
+                },
+                navRow(
+                    p, R.drawable.ic_check, "标为完成（移出收件箱）",
+                    danger = true,
+                ) {
+                    confirm("标为完成", "把这条通知标为完成并移出收件箱？", "标为完成") {
+                        runBg(status, "处理中…", {
+                            api.markNotificationDone(threadId)
+                            "已标为完成，返回上一页刷新可见"
+                        }) { onBackPressed() }
+                    }
+                },
+            )))
             inner
         }
     }

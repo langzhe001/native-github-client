@@ -3,11 +3,11 @@ package com.prism.githubclient.ui
 import android.graphics.Color
 import android.view.Gravity
 import android.view.View
-import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.prism.githubclient.MainActivity
+import com.prism.githubclient.R
 import com.prism.githubclient.api.EventItem
 import com.prism.githubclient.api.Gist
 import com.prism.githubclient.api.Notification
@@ -81,38 +81,33 @@ import com.prism.githubclient.api.updateGistComment
 /** 全站时间规则：一天内相对，超过一天具体日期（core.TimeFmt）。 */
 private fun dateShort(s: String?): String = relativeTime(s)
 
-/** 分段选择行：选中项 accent 填充，未选中 surfaceMuted。 */
-private fun MainActivity.segmentRow(
-    labels: List<String>,
-    selected: Int,
-    onSelect: (Int) -> Unit,
-): View {
-    val row = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-        layoutParams = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
-        ).apply { bottomMargin = dp(12) }
+/** 分组卡内的表单行：标签 + 输入控件（供 groupedSection 作行）。 */
+private fun MainActivity.fieldRow(label: String, field: View): View =
+    LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(16), dp(4), dp(16), dp(10))
+        tag = Palette.PAD_CARD_H
+        addView(fieldLabel(p, label))
+        addView(field)
     }
-    labels.forEachIndexed { idx, label ->
-        val active = idx == selected
-        row.addView(Button(this).apply {
-            text = label
-            setTextColor(if (active) p.onAccent else p.textDim)
-            background = rounded(if (active) p.accent else p.surface, Palette.R_PILL, if (active) null else p.border)
-            setPadding(dp(8), dp(10), dp(8), dp(10))
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                .apply { if (idx > 0) leftMargin = dp(8) }
-            setOnClickListener { if (!active) onSelect(idx) }
-        })
+
+/** 分组卡内的信息行：标题 + 副标题（不可点，与 navRow 同缩进）。 */
+private fun MainActivity.infoRow(
+    title: String, subtitle: String? = null, monoSubtitle: Boolean = false,
+): View = LinearLayout(this).apply {
+    orientation = LinearLayout.VERTICAL
+    setPadding(dp(16), dp(10), dp(14), dp(10))
+    tag = Palette.PAD_CARD_H
+    addView(textView(title, Palette.T_HEADLINE, p.text, maxLines = 2))
+    if (!subtitle.isNullOrBlank()) {
+        addView(textView(subtitle, Palette.T_CAPTION, p.textFaint, mono = monoSubtitle))
     }
-    return row
 }
 
-private fun MainActivity.userCard(user: User): View = card(p).apply {
-    addView(textView("@${user.login}", 16f, p.text, bold = true))
-    if (!user.name.isNullOrBlank()) addView(textView(user.name, 14f, p.textDim))
-    setOnClickListener { push("@${user.login}") { userProfileView(user.login) } }
-}
+private fun MainActivity.userCard(user: User): View = navRow(
+    p, R.drawable.ic_person, "@${user.login}",
+    user.name?.takeIf { it.isNotBlank() },
+) { push("@${user.login}") { userProfileView(user.login) } }
 
 /** 通用用户列表屏（粉丝 / 关注 / 成员共用）。 */
 private fun MainActivity.userListView(loader: () -> List<User>): View {
@@ -122,8 +117,13 @@ private fun MainActivity.userListView(loader: () -> List<User>): View {
     async(holder) {
         val users = loader()
         val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        if (users.isEmpty()) inner.addView(textView("暂无", 15f, p.textDim))
-        users.forEach { inner.addView(userCard(it)) }
+        if (users.isEmpty()) {
+            inner.addView(emptyState(p, "暂无"))
+        } else {
+            inner.addView(groupedSection(
+                p, "用户", R.drawable.ic_person, users.map { userCard(it) },
+            ))
+        }
         inner
     }
     return scroll
@@ -137,18 +137,21 @@ private fun MainActivity.repoListScreen(loader: () -> List<Repo>): View {
     async(holder) {
         val repos = loader()
         val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        if (repos.isEmpty()) inner.addView(textView("暂无仓库", 15f, p.textDim))
-        repos.forEach { inner.addView(repoCard(it)) }
+        if (repos.isEmpty()) {
+            inner.addView(emptyState(p, "暂无仓库"))
+        } else {
+            inner.addView(groupLabel(p, "仓库", R.drawable.ic_repo))
+            repos.forEach { inner.addView(repoCard(it)) }
+        }
         inner
     }
     return scroll
 }
 
-private fun MainActivity.orgCard(org: OrgInfo): View = card(p).apply {
-    addView(textView(org.login, 16f, p.text, bold = true))
-    if (!org.description.isNullOrBlank()) addView(textView(org.description, 14f, p.textDim))
-    setOnClickListener { push(org.login) { orgDetailView(org.login) } }
-}
+private fun MainActivity.orgCard(org: OrgInfo): View = navRow(
+    p, R.drawable.ic_person, org.login,
+    org.description?.takeIf { it.isNotBlank() },
+) { push(org.login) { orgDetailView(org.login) } }
 
 // ---------------------------------------------------------------- 通知
 
@@ -179,48 +182,63 @@ private fun notifTypeLabel(type: String): String = when (type) {
     else -> type
 }
 
-/** 通知中心：未读/全部切换，点击单条标已读，顶部可全部已读。 */
+/**
+ * 通知中心：未读/全部切换，点击单条标已读，顶部可全部已读。
+ * 崩溃修复（v0.33.2 后）：head 容器只建一次、常驻 col；每次切换
+ * head.removeAllViews() 先把持久 status 从旧内容脱离再重建，
+ * 不再新建 head 把仍挂在旧 head 上的 status 塞进新 head
+ * （旧实现 col 里旧 head 不移除、status 已有父视图，点「全部」
+ * 必抛 IllegalStateException: child already has a parent）。
+ */
 fun MainActivity.notificationsView(): View {
     val (scroll, col) = scrollColumn(p)
     var all = false
     val status = textView("", 14f, p.textDim)
+    // head / holder 均只建一次并常驻 col，切换只重建 head 的子视图
+    val head = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
     fun load() {
+        val wantAll = all
         holder.removeAllViews()
         async(holder) {
-            val items = api.notifications(all = all)
+            val items = api.notifications(all = wantAll)
             val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             if (items.isEmpty()) {
-                inner.addView(textView(if (all) "暂无通知" else "没有未读通知", 15f, p.textDim))
+                inner.addView(emptyState(p, if (wantAll) "暂无通知" else "没有未读通知"))
+            } else {
+                inner.addView(groupLabel(
+                    p, if (wantAll) "全部通知" else "未读通知", R.drawable.ic_bell,
+                ))
+                for (n in items) inner.addView(notificationCard(n) { load() })
             }
-            for (n in items) inner.addView(notificationCard(n) { load() })
             inner
         }
     }
 
     fun renderHead() {
-        // 头部（分段+全部已读+状态）每次切换重建，列表 holder 保持在尾部
-        while (col.childCount > 0 && col.getChildAt(col.childCount - 1) !== holder) {
-            col.removeViewAt(col.childCount - 1)
-        }
-        if (col.childCount == 0) col.addView(holder)
-        val head = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        head.addView(segmentRow(listOf("未读", "全部"), if (all) 1 else 0) { idx ->
+        // removeAllViews 把 status 等持久子视图一并脱离，之后重挂合法；
+        // detachFromParent 再兜底一层，防将来改动漏脱离重演崩溃。
+        head.removeAllViews()
+        status.detachFromParent()
+        head.addView(segmentedControl(p, listOf("未读", "全部"), if (all) 1 else 0) { idx ->
             all = idx == 1
             renderHead()
             load()
         })
-        head.addView(ghostButton("全部标为已读") {
-            runBg(status, "处理中…", {
-                api.markAllNotificationsRead()
-                "已全部标为已读"
-            }) { load() }
-        })
+        head.addView(groupedSection(p, "批量操作", R.drawable.ic_check, listOf(
+            navRow(p, R.drawable.ic_check, "全部标为已读", "把当前全部通知标为已读") {
+                runBg(status, "处理中…", {
+                    api.markAllNotificationsRead()
+                    "已全部标为已读"
+                }) { load() }
+            },
+        )))
         head.addView(status)
-        col.addView(head, 0)
     }
 
+    col.addView(pageHeader(p, "通知", "未读与全部通知，点击单条标为已读"))
+    col.addView(head)
     col.addView(holder)
     renderHead()
     load()
@@ -237,19 +255,29 @@ private fun MainActivity.notificationCard(n: Notification, afterRead: () -> Unit
             titleRow.addView(textView("● ", 13f, p.accent, bold = true))
         }
         titleRow.addView(textView(
-            "${notifTypeLabel(n.type)}  ${n.title}", 15f, p.text, bold = n.unread,
+            n.title, 15f, p.text, bold = n.unread,
         ).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
         addView(titleRow)
-        addView(textView(
-            listOfNotNull(
-                n.repoFullName.takeIf { it.isNotBlank() },
-                reasonLabel(n.reason),
-                dateShort(n.updatedAt).takeIf { it.isNotBlank() },
-            ).joinToString("  ·  "),
-            13f, p.textDim,
-        ))
+        addView(spacer(6))
+        addView(LinearLayout(this@notificationCard).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(badge(
+                p, notifTypeLabel(n.type),
+                if (n.unread) p.accentSoft else p.surfaceMuted,
+                if (n.unread) p.accent else p.textDim,
+            ))
+            addView(textView(
+                "  " + listOfNotNull(
+                    n.repoFullName.takeIf { it.isNotBlank() },
+                    reasonLabel(n.reason),
+                    dateShort(n.updatedAt).takeIf { it.isNotBlank() },
+                ).joinToString("  ·  "),
+                13f, p.textDim,
+            ))
+        })
         if (n.unread) {
             addView(textView("点击标为已读", 12f, p.accent))
             setOnClickListener {
@@ -264,17 +292,28 @@ private fun MainActivity.notificationCard(n: Notification, afterRead: () -> Unit
             }
         }
         val status = textView("", 13f, p.textDim)
-        addView(spacer(6))
-        addView(ghostButton("线程订阅 / 静音") {
-            push("线程订阅") { threadSubscriptionView(n.id, n.title) }
-        })
-        addView(ghostButton("标为完成") {
-            confirm("标为完成", "把这条通知标为完成并移出收件箱？", "标为完成") {
-                runBg(status, "处理中…", {
-                    api.markNotificationDone(n.id)
-                    "已标为完成"
-                }) { afterRead() }
-            }
+        addView(spacer(8))
+        addView(LinearLayout(this@notificationCard).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(ghostButton("线程订阅 / 静音") {
+                push("线程订阅") { threadSubscriptionView(n.id, n.title) }
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f,
+                ).apply { rightMargin = dp(8); bottomMargin = 0 }
+            })
+            addView(ghostButton("标为完成") {
+                confirm("标为完成", "把这条通知标为完成并移出收件箱？", "标为完成") {
+                    runBg(status, "处理中…", {
+                        api.markNotificationDone(n.id)
+                        "已标为完成"
+                    }) { afterRead() }
+                }
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f,
+                ).apply { bottomMargin = 0 }
+            })
         })
         addView(status)
     }
@@ -303,37 +342,49 @@ fun MainActivity.searchHomeView(): View {
     val head = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
     fun renderHead() {
+        // head 常驻、只重建子视图；queryInput/results 在 head 外，不参与重挂
         head.removeAllViews()
-        head.addView(segmentRow(kinds, kind) { idx ->
+        head.addView(segmentedControl(p, kinds, kind) { idx ->
             kind = idx
             queryInput.hint = hints[idx]
             renderHead()
         })
     }
     renderHead()
+    col.addView(pageHeader(p, "搜索", "仓库、用户、代码、提交、Issue 与讨论"))
     col.addView(head)
-    col.addView(queryInput)
-    col.addView(spacer(8))
-    col.addView(primaryButton("搜索") {
+    val searchForm = heroCard(p)
+    searchForm.addView(fieldLabel(p, "关键词"))
+    searchForm.addView(queryInput)
+    searchForm.addView(spacer(10))
+    searchForm.addView(primaryButton("搜索") {
         val q = queryInput.text.toString().trim()
         if (q.isEmpty()) return@primaryButton
         results.removeAllViews()
+        val wantKind = kind
         async(results) {
             val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            when (kind) {
+            inner.addView(groupLabel(p, "${kinds[wantKind]}结果", R.drawable.ic_search))
+            when (wantKind) {
                 0 -> {
                     val page = api.searchRepos(q)
-                    if (page.items.isEmpty()) inner.addView(textView("无结果", 15f, p.textDim))
+                    if (page.items.isEmpty()) inner.addView(emptyState(p, "无结果"))
                     page.items.forEach { inner.addView(repoCard(it)) }
                 }
                 1 -> {
                     val users = api.searchUsers(q)
-                    if (users.isEmpty()) inner.addView(textView("无结果", 15f, p.textDim))
-                    users.forEach { inner.addView(userCard(it)) }
+                    if (users.isEmpty()) {
+                        inner.addView(emptyState(p, "无结果"))
+                    } else {
+                        inner.addView(groupedSection(
+                            p, "用户", R.drawable.ic_person,
+                            users.map { userCard(it) },
+                        ))
+                    }
                 }
                 2 -> {
                     val hits = api.searchCode(q)
-                    if (hits.isEmpty()) inner.addView(textView("无结果", 15f, p.textDim))
+                    if (hits.isEmpty()) inner.addView(emptyState(p, "无结果"))
                     for (hit in hits) {
                         inner.addView(card(p).apply {
                             addView(textView(hit.path, 14f, p.text, mono = true))
@@ -343,7 +394,7 @@ fun MainActivity.searchHomeView(): View {
                 }
                 3 -> {
                     val hits = api.searchCommits(q)
-                    if (hits.isEmpty()) inner.addView(textView("无结果", 15f, p.textDim))
+                    if (hits.isEmpty()) inner.addView(emptyState(p, "无结果"))
                     for (hit in hits) {
                         inner.addView(card(p).apply {
                             addView(textView(hit.message, 15f, p.text))
@@ -356,7 +407,7 @@ fun MainActivity.searchHomeView(): View {
                 }
                 5 -> {
                     val hits = api.searchDiscussions(q)
-                    if (hits.isEmpty()) inner.addView(textView("无结果", 15f, p.textDim))
+                    if (hits.isEmpty()) inner.addView(emptyState(p, "无结果"))
                     for (hit in hits) {
                         inner.addView(card(p).apply {
                             addView(textView(
@@ -378,7 +429,7 @@ fun MainActivity.searchHomeView(): View {
                 }
                 else -> {
                     val issues = api.searchIssues(q)
-                    if (issues.isEmpty()) inner.addView(textView("无结果", 15f, p.textDim))
+                    if (issues.isEmpty()) inner.addView(emptyState(p, "无结果"))
                     for (issue in issues) {
                         inner.addView(card(p).apply {
                             addView(textView(
@@ -399,6 +450,7 @@ fun MainActivity.searchHomeView(): View {
             inner
         }
     })
+    col.addView(searchForm)
     col.addView(results)
     return scroll
 }
@@ -409,6 +461,7 @@ fun MainActivity.searchHomeView(): View {
 fun MainActivity.userProfileView(login: String): View {
     val (scroll, col) = scrollColumn(p)
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    col.addView(pageHeader(p, "@$login", "用户资料"))
     col.addView(holder)
 
     fun load() {
@@ -423,7 +476,7 @@ fun MainActivity.userProfileView(login: String): View {
             val blockedState: Boolean? =
                 if (isSelf) null else runCatching { api.isBlocked(login) }.getOrNull()
             val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            inner.addView(card(p).apply {
+            inner.addView(heroCard(p).apply {
                 addView(textView(
                     profile.name?.takeIf { it.isNotBlank() } ?: "@${profile.login}",
                     22f, p.text, bold = true,
@@ -444,26 +497,29 @@ fun MainActivity.userProfileView(login: String): View {
                     meta.forEach { addView(textView(it, 14f, p.textDim)) }
                 }
                 addView(spacer(6))
-                addView(textView(
-                    "公开仓库 ${profile.publicRepos}  ·  粉丝 ${profile.followers}  ·  关注 ${profile.following}",
-                    14f, p.textDim,
-                ))
+                addView(keyValueRow(p, "公开仓库", "${profile.publicRepos}"))
+                addView(keyValueRow(p, "粉丝", "${profile.followers}"))
+                addView(keyValueRow(p, "关注", "${profile.following}"))
             })
             inner.addView(pinnedCard(login))
             inner.addView(contributionCard(login))
             val status = textView("", 14f, p.textDim)
+            val actionRows = mutableListOf<View>()
             if (followingState != null) {
-                inner.addView(
-                    if (followingState) ghostButton("取消关注") {
+                actionRows.add(
+                    if (followingState) navRow(
+                        p, R.drawable.ic_person, "取消关注", "不再关注 @$login",
+                    ) {
                         runBg(status, "处理中…", { api.unfollowUser(login); "已取消关注" }) { load() }
-                    } else primaryButton("关注") {
+                    } else navRow(
+                        p, R.drawable.ic_person, "关注", "关注 @$login 的公开动态",
+                    ) {
                         runBg(status, "处理中…", { api.followUser(login); "已关注" }) { load() }
                     }
                 )
-                inner.addView(status)
             }
             if (isSelf) {
-                inner.addView(ghostButton("编辑资料") {
+                actionRows.add(navRow(p, R.drawable.ic_note, "编辑资料", "名字、简介、公司、地点、博客") {
                     push("编辑资料") {
                         editProfileView(
                             profile.name, profile.bio, profile.company,
@@ -471,58 +527,78 @@ fun MainActivity.userProfileView(login: String): View {
                         )
                     }
                 })
-                inner.addView(ghostButton("我收到的动态") {
+                actionRows.add(navRow(p, R.drawable.ic_bell, "我收到的动态", "关注的人与仓库的动态") {
                     push("动态") { receivedEventsView(login) }
                 })
             }
-            inner.addView(ghostButton("仓库") {
-                push("仓库") { repoListScreen { api.userRepos(login) } }
-            })
-            inner.addView(ghostButton("Star 的仓库") {
-                push("Star 的仓库") { repoListScreen { api.starredRepos(login) } }
-            })
-            inner.addView(ghostButton("粉丝") {
-                push("粉丝") { userListView { api.followers(login) } }
-            })
-            inner.addView(ghostButton("关注中") {
-                push("关注中") { userListView { api.following(login) } }
-            })
-            inner.addView(ghostButton("组织") {
-                push("组织") {
-                    val (s2, c2) = scrollColumn(p)
-                    val h2 = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-                    c2.addView(h2)
-                    async(h2) {
-                        val orgs = if (isSelf) api.userOrgs() else api.orgsOfUser(login)
-                        val inner2 = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-                        if (orgs.isEmpty()) inner2.addView(textView("暂无组织", 15f, p.textDim))
-                        orgs.forEach { inner2.addView(orgCard(it)) }
-                        inner2
+            if (actionRows.isNotEmpty()) {
+                inner.addView(groupedSection(p, "操作", R.drawable.ic_person, actionRows))
+            }
+            // status 只挂一次（操作反馈就近显示；封锁操作亦复用同一 status）
+            inner.addView(status)
+            inner.addView(groupedSection(p, "内容", R.drawable.ic_repo, listOf(
+                navRow(p, R.drawable.ic_repo, "仓库", null, "${profile.publicRepos}") {
+                    push("仓库") { repoListScreen { api.userRepos(login) } }
+                },
+                navRow(p, R.drawable.ic_tag, "Star 的仓库") {
+                    push("Star 的仓库") { repoListScreen { api.starredRepos(login) } }
+                },
+                navRow(p, R.drawable.ic_person, "粉丝", null, "${profile.followers}") {
+                    push("粉丝") { userListView { api.followers(login) } }
+                },
+                navRow(p, R.drawable.ic_person, "关注中", null, "${profile.following}") {
+                    push("关注中") { userListView { api.following(login) } }
+                },
+                navRow(p, R.drawable.ic_person, "组织") {
+                    push("组织") {
+                        val (s2, c2) = scrollColumn(p)
+                        val h2 = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                        c2.addView(pageHeader(p, "组织", "@$login 加入的组织"))
+                        c2.addView(h2)
+                        async(h2) {
+                            val orgs = if (isSelf) api.userOrgs() else api.orgsOfUser(login)
+                            val inner2 = LinearLayout(this).apply {
+                                orientation = LinearLayout.VERTICAL
+                            }
+                            if (orgs.isEmpty()) {
+                                inner2.addView(emptyState(p, "暂无组织"))
+                            } else {
+                                inner2.addView(groupedSection(
+                                    p, "组织", R.drawable.ic_person,
+                                    orgs.map { orgCard(it) },
+                                ))
+                            }
+                            inner2
+                        }
+                        s2
                     }
-                    s2
-                }
-            })
-            inner.addView(ghostButton("动态") {
-                push("动态") { userEventsView(login) }
-            })
-            inner.addView(ghostButton("社交账号链接") {
-                push("社交账号链接") { socialAccountsView(login, isSelf = isSelf) }
-            })
-            inner.addView(ghostButton("赞助与成就") {
-                push("赞助与成就") { sponsorView(login) }
-            })
+                },
+                navRow(p, R.drawable.ic_radar, "动态") {
+                    push("动态") { userEventsView(login) }
+                },
+                navRow(p, R.drawable.ic_note, "社交账号链接") {
+                    push("社交账号链接") { socialAccountsView(login, isSelf = isSelf) }
+                },
+                navRow(p, R.drawable.ic_check, "赞助与成就") {
+                    push("赞助与成就") { sponsorView(login) }
+                },
+            )))
             if (blockedState != null) {
-                if (blockedState) {
-                    inner.addView(ghostButton("解除封锁") {
+                inner.addView(groupedSection(p, "危险操作", null, listOf(
+                    if (blockedState) navRow(
+                        p, R.drawable.ic_person, "解除封锁",
+                        "对方将可与你互动", danger = true,
+                    ) {
                         confirm("解除封锁", "解除对 @$login 的封锁？对方将可与你互动。", "解封") {
                             runBg(status, "处理中…", {
                                 api.unblockUser(login)
                                 "已解除封锁"
                             }) { load() }
                         }
-                    })
-                } else {
-                    inner.addView(dangerButton(p, "封锁此用户") {
+                    } else navRow(
+                        p, R.drawable.ic_person, "封锁此用户",
+                        "对方不能关注你、不能在你的仓库互动", danger = true,
+                    ) {
                         confirm(
                             "封锁用户",
                             "封锁 @$login？对方将不能关注你、不能在你的仓库互动，" +
@@ -534,9 +610,8 @@ fun MainActivity.userProfileView(login: String): View {
                                 "已封锁 @$login"
                             }) { load() }
                         }
-                    })
-                }
-                if (followingState == null) inner.addView(status)
+                    },
+                )))
             }
             inner
         }
@@ -556,12 +631,14 @@ private fun MainActivity.editProfileView(
     val locationInput = input(p, "地点", location ?: "")
     val blogInput = input(p, "博客 / 网站", blog ?: "")
     val status = textView("", 14f, p.textDim)
-    col.addView(fieldLabel(p, "名字")); col.addView(nameInput)
-    col.addView(fieldLabel(p, "简介")); col.addView(bioInput)
-    col.addView(fieldLabel(p, "公司")); col.addView(companyInput)
-    col.addView(fieldLabel(p, "地点")); col.addView(locationInput)
-    col.addView(fieldLabel(p, "博客 / 网站")); col.addView(blogInput)
-    col.addView(spacer(12))
+    col.addView(pageHeader(p, "编辑资料", "留空的字段不修改"))
+    col.addView(groupedSection(p, "资料", R.drawable.ic_person, listOf(
+        fieldRow("名字", nameInput),
+        fieldRow("简介", bioInput),
+        fieldRow("公司", companyInput),
+        fieldRow("地点", locationInput),
+        fieldRow("博客 / 网站", blogInput),
+    )))
     col.addView(primaryButton("保存") {
         runBg(status, "保存中…", {
             api.updateProfile(
@@ -585,16 +662,25 @@ private fun MainActivity.gistCard(g: Gist): View = card(p).apply {
         g.description?.takeIf { it.isNotBlank() } ?: g.files.firstOrNull() ?: g.id,
         16f, p.text, bold = true,
     ))
-    addView(textView(
-        listOfNotNull(
-            if (g.public) "公开" else "私密",
-            "${g.files.size} 个文件",
-            g.owner.takeIf { it.isNotBlank() }?.let { "@$it" },
-            "评论 ${g.comments}",
-            dateShort(g.updatedAt).takeIf { it.isNotBlank() },
-        ).joinToString("  ·  "),
-        13f, p.textDim,
-    ))
+    addView(spacer(6))
+    addView(LinearLayout(this@gistCard).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        addView(badge(
+            p, if (g.public) "公开" else "私密",
+            if (g.public) p.surfaceMuted else p.amberSoft,
+            if (g.public) p.textDim else p.amber,
+        ))
+        addView(textView(
+            "  " + listOfNotNull(
+                "${g.files.size} 个文件",
+                g.owner.takeIf { it.isNotBlank() }?.let { "@$it" },
+                "评论 ${g.comments}",
+                dateShort(g.updatedAt).takeIf { it.isNotBlank() },
+            ).joinToString("  ·  "),
+            13f, p.textDim,
+        ))
+    })
     if (g.files.isNotEmpty()) {
         addView(textView(g.files.joinToString("  "), 13f, p.textDim, mono = true))
     }
@@ -609,31 +695,40 @@ fun MainActivity.gistsHomeView(): View {
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
     fun load() {
+        val wantTab = tab
         holder.removeAllViews()
         async(holder) {
-            val gists = when (tab) {
+            val gists = when (wantTab) {
                 0 -> api.myGists()
                 1 -> api.starredGists()
                 else -> api.publicGists()
             }
             val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            if (gists.isEmpty()) inner.addView(textView("暂无 Gist", 15f, p.textDim))
-            gists.forEach { inner.addView(gistCard(it)) }
+            if (gists.isEmpty()) {
+                inner.addView(emptyState(p, "暂无 Gist"))
+            } else {
+                inner.addView(groupLabel(p, "Gist", R.drawable.ic_note))
+                gists.forEach { inner.addView(gistCard(it)) }
+            }
             inner
         }
     }
     fun renderHead() {
+        // head 常驻、只重建子视图，holder 不参与重挂
         head.removeAllViews()
-        head.addView(segmentRow(listOf("我的", "已 Star", "公开"), tab) { idx ->
+        head.addView(segmentedControl(p, listOf("我的", "已 Star", "公开"), tab) { idx ->
             tab = idx
             renderHead()
             load()
         })
-        head.addView(primaryButton("新建 Gist") {
-            push("新建 Gist") { gistEditView(null) }
-        })
+        head.addView(groupedSection(p, "操作", R.drawable.ic_note, listOf(
+            navRow(p, R.drawable.ic_note, "新建 Gist", "创建公开或私密 Gist") {
+                push("新建 Gist") { gistEditView(null) }
+            },
+        )))
     }
     renderHead()
+    col.addView(pageHeader(p, "Gist", "我的、已 Star 与公开 Gist"))
     col.addView(head)
     col.addView(holder)
     load()
@@ -644,6 +739,7 @@ fun MainActivity.gistsHomeView(): View {
 fun MainActivity.gistDetailView(id: String): View {
     val (scroll, col) = scrollColumn(p)
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    col.addView(pageHeader(p, "Gist", "文件、评论与操作"))
     col.addView(holder)
 
     fun load() {
@@ -655,41 +751,56 @@ fun MainActivity.gistDetailView(id: String): View {
             val starred: Boolean? = runCatching { api.isGistStarred(id) }.getOrNull()
             val comments = api.gistComments(id)
             val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            inner.addView(card(p).apply {
+            inner.addView(heroCard(p).apply {
                 addView(textView(
                     gist.description?.takeIf { it.isNotBlank() } ?: "（无描述）",
                     17f, p.text, bold = true,
                 ))
-                addView(textView(
-                    listOfNotNull(
-                        if (gist.public) "公开" else "私密",
-                        gist.owner.takeIf { it.isNotBlank() }?.let { "@$it" },
-                        dateShort(gist.updatedAt).takeIf { it.isNotBlank() },
-                    ).joinToString("  ·  "),
-                    13f, p.textDim,
-                ))
+                addView(spacer(6))
+                addView(LinearLayout(this@gistDetailView).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    addView(badge(
+                        p, if (gist.public) "公开" else "私密",
+                        if (gist.public) p.surfaceMuted else p.amberSoft,
+                        if (gist.public) p.textDim else p.amber,
+                    ))
+                    addView(textView(
+                        "  " + listOfNotNull(
+                            gist.owner.takeIf { it.isNotBlank() }?.let { "@$it" },
+                            dateShort(gist.updatedAt).takeIf { it.isNotBlank() },
+                        ).joinToString("  ·  "),
+                        13f, p.textDim,
+                    ))
+                })
             })
             val status = textView("", 14f, p.textDim)
+            val actionRows = mutableListOf<View>()
             if (starred != null) {
-                inner.addView(
-                    if (starred) ghostButton("取消 Star") {
+                actionRows.add(
+                    if (starred) navRow(p, R.drawable.ic_tag, "取消 Star") {
                         runBg(status, "处理中…", { api.unstarGist(id); "已取消 Star" }) { load() }
-                    } else ghostButton("Star") {
+                    } else navRow(p, R.drawable.ic_tag, "Star") {
                         runBg(status, "处理中…", { api.starGist(id); "已 Star" }) { load() }
                     }
                 )
             }
-            inner.addView(ghostButton("Fork") {
+            actionRows.add(navRow(p, R.drawable.ic_repo, "Fork", "复制到自己的账号") {
                 runBg(status, "Fork 中…", {
                     val forked = api.forkGist(id)
                     "已 Fork，新 Gist ${forked.id}"
                 }) { load() }
             })
+            actionRows.add(navRow(p, R.drawable.ic_note, "提交历史") {
+                push("Gist 提交历史") { gistCommitsView(id) }
+            })
             if (isOwner) {
-                inner.addView(ghostButton("编辑") {
+                actionRows.add(navRow(p, R.drawable.ic_note, "编辑") {
                     push("编辑 Gist") { gistEditView(id) }
                 })
-                inner.addView(dangerButton(p, "删除此 Gist") {
+                actionRows.add(navRow(
+                    p, R.drawable.ic_note, "删除此 Gist", "删除后不可恢复", danger = true,
+                ) {
                     confirm("删除 Gist", "删除后不可恢复，确定删除？", "删除") {
                         runBg(status, "删除中…", { api.deleteGist(id); "已删除" }) {
                             onBackPressed()
@@ -697,17 +808,17 @@ fun MainActivity.gistDetailView(id: String): View {
                     }
                 })
             }
+            inner.addView(groupedSection(p, "操作", R.drawable.ic_note, actionRows))
             inner.addView(status)
+            inner.addView(groupLabel(p, "文件", R.drawable.ic_file))
             for ((name, content) in contents) {
                 inner.addView(sectionTitle(p, name))
                 inner.addView(card(p).apply {
                     addView(textView(content, 13f, p.text, mono = true))
                 })
             }
-            inner.addView(ghostButton("提交历史") {
-                push("Gist 提交历史") { gistCommitsView(id) }
-            })
-            inner.addView(sectionTitle(p, "评论 ${comments.size}"))
+            inner.addView(groupLabel(p, "评论 ${comments.size}", R.drawable.ic_note))
+            if (comments.isEmpty()) inner.addView(emptyState(p, "暂无评论"))
             for (c in comments) {
                 inner.addView(card(p).apply {
                     addView(textView(
@@ -737,13 +848,16 @@ fun MainActivity.gistDetailView(id: String): View {
                 })
             }
             val commentInput = input(p, "写评论…", minLines = 2)
-            inner.addView(commentInput)
-            inner.addView(spacer(8))
-            inner.addView(primaryButton("发表评论") {
-                val body = commentInput.text.toString().trim()
-                if (body.isEmpty()) return@primaryButton
-                commentInput.setText("")
-                runBg(status, "发表中…", { api.addGistComment(id, body); "已发表" }) { load() }
+            inner.addView(heroCard(p).apply {
+                addView(fieldLabel(p, "写评论"))
+                addView(commentInput)
+                addView(spacer(10))
+                addView(primaryButton("发表评论") {
+                    val body = commentInput.text.toString().trim()
+                    if (body.isEmpty()) return@primaryButton
+                    commentInput.setText("")
+                    runBg(status, "发表中…", { api.addGistComment(id, body); "已发表" }) { load() }
+                })
             })
             inner
         }
@@ -759,6 +873,10 @@ fun MainActivity.gistDetailView(id: String): View {
 fun MainActivity.gistEditView(existingId: String?): View {
     val (scroll, col) = scrollColumn(p)
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    col.addView(pageHeader(
+        p, if (existingId == null) "新建 Gist" else "编辑 Gist",
+        "描述、可见性与文件内容",
+    ))
     col.addView(holder)
 
     fun buildForm(
@@ -769,23 +887,24 @@ fun MainActivity.gistEditView(existingId: String?): View {
     ): View {
         val form = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val descInput = input(p, "描述（可空）", initialDesc)
-        form.addView(fieldLabel(p, "描述"))
-        form.addView(descInput)
         var publicSwitch: android.widget.Switch? = null
+        val basicRows = mutableListOf<View>(fieldRow("描述", descInput))
         if (existingId == null) {
             val (row, sw) = switchRow(p, "公开", "关则为私密 Gist（仅知道链接的人可见）", initialPublic)
             publicSwitch = sw
-            form.addView(row)
+            basicRows.add(row)
         } else {
-            form.addView(textView("编辑时不能更改公开/私密", 13f, p.textDim))
+            basicRows.add(infoRow("可见性", "编辑时不能更改公开/私密"))
         }
+        form.addView(groupedSection(p, "基本信息", R.drawable.ic_note, basicRows))
+        form.addView(groupLabel(p, "文件", R.drawable.ic_file))
         val filesCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val blocks = mutableListOf<Pair<EditText, EditText>>()
         fun addBlock(name: String, content: String) {
-            val block = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            val block = heroCard(p)
             val nameInput = input(p, "文件名，如 note.md", name, mono = true)
             val contentInput = input(p, "文件内容", content, mono = true, minLines = 6)
-            block.addView(fieldLabel(p, "文件"))
+            block.addView(fieldLabel(p, "文件名"))
             block.addView(nameInput)
             block.addView(spacer(6))
             block.addView(contentInput)
@@ -863,12 +982,18 @@ fun MainActivity.gistEditView(existingId: String?): View {
 fun MainActivity.orgsView(): View {
     val (scroll, col) = scrollColumn(p)
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    col.addView(pageHeader(p, "我的组织", "加入的组织与管理入口"))
     col.addView(holder)
     async(holder) {
         val orgs = api.userOrgs()
         val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        if (orgs.isEmpty()) inner.addView(textView("暂无组织", 15f, p.textDim))
-        orgs.forEach { inner.addView(orgCard(it)) }
+        if (orgs.isEmpty()) {
+            inner.addView(emptyState(p, "暂无组织"))
+        } else {
+            inner.addView(groupedSection(
+                p, "组织", R.drawable.ic_person, orgs.map { orgCard(it) },
+            ))
+        }
         inner
     }
     return scroll
@@ -878,6 +1003,7 @@ fun MainActivity.orgsView(): View {
 fun MainActivity.orgDetailView(org: String): View {
     val (scroll, col) = scrollColumn(p)
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    col.addView(pageHeader(p, org, "组织资料与管理"))
     col.addView(holder)
 
     fun load() {
@@ -886,7 +1012,7 @@ fun MainActivity.orgDetailView(org: String): View {
             val profile = api.orgProfile(org)
             val membership = runCatching { api.orgMembership(org) }.getOrNull()
             val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            inner.addView(card(p).apply {
+            inner.addView(heroCard(p).apply {
                 addView(textView(
                     profile.str("name")?.takeIf { it.isNotBlank() } ?: org,
                     22f, p.text, bold = true,
@@ -897,15 +1023,15 @@ fun MainActivity.orgDetailView(org: String): View {
                     addView(textView(it, 15f, p.text))
                 }
                 val meta = listOfNotNull(
-                    profile.str("location")?.takeIf { it.isNotBlank() },
-                    profile.str("blog")?.takeIf { it.isNotBlank() },
-                    profile.long("public_repos")?.let { "公开仓库 $it" },
-                    membership?.str("role")?.let { "我的角色：$it" },
-                    membership?.str("state")?.let { "成员状态：$it" },
+                    profile.str("location")?.takeIf { it.isNotBlank() }?.let { "地点" to it },
+                    profile.str("blog")?.takeIf { it.isNotBlank() }?.let { "网站" to it },
+                    profile.long("public_repos")?.let { "公开仓库" to "$it" },
+                    membership?.str("role")?.let { "我的角色" to it },
+                    membership?.str("state")?.let { "成员状态" to it },
                 )
                 if (meta.isNotEmpty()) {
                     addView(spacer(6))
-                    meta.forEach { addView(textView(it, 14f, p.textDim)) }
+                    meta.forEach { (label, value) -> addView(keyValueRow(p, label, value)) }
                 }
             })
             val status = textView("", 14f, p.textDim)
@@ -917,84 +1043,93 @@ fun MainActivity.orgDetailView(org: String): View {
                     }) { load() }
                 })
             }
-            inner.addView(ghostButton("仓库") {
-                push("仓库") { repoListScreen { api.orgRepos(org) } }
-            })
-            inner.addView(ghostButton("在组织建仓") {
-                push("在组织建仓") { orgCreateRepoView(org) }
-            })
-            inner.addView(ghostButton("成员管理") {
-                push("成员管理") { orgMembersManageView(org) }
-            })
-            inner.addView(ghostButton("公开成员") {
-                push("公开成员") { orgPublicMembersView(org) }
-            })
-            inner.addView(ghostButton("团队管理") {
-                push("团队管理") { orgTeamsManageView(org) }
-            })
-            inner.addView(ghostButton("组织设置") {
-                push("组织设置") { orgSettingsView(org) }
-            })
-            inner.addView(ghostButton("组织 Secrets / Variables") {
-                push("组织 Secrets / Variables") { orgSecretsView(org) }
-            })
-            inner.addView(ghostButton("组织 Actions（权限/缓存/Runner/用量）") {
-                push("组织 Actions") { orgActionsHubView(org) }
-            })
-            inner.addView(ghostButton("封锁名单") {
-                push("封锁名单") { orgBlocksView(org) }
-            })
-            inner.addView(ghostButton("审计日志（只读）") {
-                push("审计日志") { orgAuditLogView(org) }
-            })
-            inner.addView(ghostButton("互动限制") {
-                push("互动限制") { orgInteractionLimitView(org) }
-            })
-            inner.addView(ghostButton("组织 Codespaces") {
-                push("组织 Codespaces") { orgCodespacesView(org) }
-            })
-            inner.addView(ghostButton("组织 Codespaces Secrets") {
-                push("组织 Codespaces Secrets") { orgCodespaceSecretsView(org) }
-            })
-            inner.addView(ghostButton("组织 Dependabot Secrets") {
-                push("组织 Dependabot Secrets") { orgDependabotSecretsView(org) }
-            })
-            inner.addView(ghostButton("组织邀请（待接受）") {
-                push("组织邀请") { orgInvitationsView(org) }
-            })
-            inner.addView(ghostButton("经典 Projects（已下线）") {
-                push("经典 Projects") { orgClassicProjectsView(org) }
-            })
-            inner.addView(dangerButton(p, "删除组织") {
-                confirmTyped(
-                    "删除组织",
-                    "删除组织 @$org 后全部仓库与团队消失，不可恢复。需要组织管理员权限。",
-                    org, "删除组织",
+            inner.addView(groupedSection(p, "组织管理", R.drawable.ic_person, listOf(
+                navRow(p, R.drawable.ic_repo, "仓库") {
+                    push("仓库") { repoListScreen { api.orgRepos(org) } }
+                },
+                navRow(p, R.drawable.ic_repo, "在组织建仓") {
+                    push("在组织建仓") { orgCreateRepoView(org) }
+                },
+                navRow(p, R.drawable.ic_person, "成员管理") {
+                    push("成员管理") { orgMembersManageView(org) }
+                },
+                navRow(p, R.drawable.ic_person, "公开成员") {
+                    push("公开成员") { orgPublicMembersView(org) }
+                },
+                navRow(p, R.drawable.ic_person, "团队管理") {
+                    push("团队管理") { orgTeamsManageView(org) }
+                },
+                navRow(p, R.drawable.ic_note, "组织设置") {
+                    push("组织设置") { orgSettingsView(org) }
+                },
+                navRow(p, R.drawable.ic_bell, "组织邀请（待接受）") {
+                    push("组织邀请") { orgInvitationsView(org) }
+                },
+            )))
+            inner.addView(groupedSection(p, "安全与用量", R.drawable.ic_key, listOf(
+                navRow(p, R.drawable.ic_key, "组织 Secrets / Variables") {
+                    push("组织 Secrets / Variables") { orgSecretsView(org) }
+                },
+                navRow(p, R.drawable.ic_play, "组织 Actions（权限/缓存/Runner/用量）") {
+                    push("组织 Actions") { orgActionsHubView(org) }
+                },
+                navRow(p, R.drawable.ic_person, "封锁名单") {
+                    push("封锁名单") { orgBlocksView(org) }
+                },
+                navRow(p, R.drawable.ic_note, "审计日志（只读）") {
+                    push("审计日志") { orgAuditLogView(org) }
+                },
+                navRow(p, R.drawable.ic_check, "互动限制") {
+                    push("互动限制") { orgInteractionLimitView(org) }
+                },
+                navRow(p, R.drawable.ic_code, "组织 Codespaces") {
+                    push("组织 Codespaces") { orgCodespacesView(org) }
+                },
+                navRow(p, R.drawable.ic_key, "组织 Codespaces Secrets") {
+                    push("组织 Codespaces Secrets") { orgCodespaceSecretsView(org) }
+                },
+                navRow(p, R.drawable.ic_key, "组织 Dependabot Secrets") {
+                    push("组织 Dependabot Secrets") { orgDependabotSecretsView(org) }
+                },
+                navRow(p, R.drawable.ic_book, "经典 Projects（已下线）") {
+                    push("经典 Projects") { orgClassicProjectsView(org) }
+                },
+            )))
+            inner.addView(groupedSection(p, "危险操作", null, listOf(
+                navRow(
+                    p, R.drawable.ic_person, "删除组织",
+                    "全部仓库与团队消失，不可恢复", danger = true,
                 ) {
-                    runBg(status, "删除中…", {
-                        api.deleteOrganization(org); "已删除组织 @$org"
-                    }) { onBackPressed() }
-                }
-            })
-            inner.addView(sectionTitle(p, "邀请成员"))
-            inner.addView(textView("需要组织管理员权限；按邮箱邀请，角色选一。", 13f, p.textDim))
-            val emailInput = input(p, "被邀请人邮箱")
+                    confirmTyped(
+                        "删除组织",
+                        "删除组织 @$org 后全部仓库与团队消失，不可恢复。需要组织管理员权限。",
+                        org, "删除组织",
+                    ) {
+                        runBg(status, "删除中…", {
+                            api.deleteOrganization(org); "已删除组织 @$org"
+                        }) { onBackPressed() }
+                    }
+                },
+            )))
+            // 邀请成员表单：roleHead 常驻 inner、只重建子视图（同类安全模式）
+            val emailInput = input(p, "被邀请人邮箱", email = true)
             var roleIdx = 1 // 0 admin 1 direct_member 2 billing_manager
             val roles = listOf("admin", "direct_member", "billing_manager")
             val roleLabels = listOf("管理员", "成员", "账单管理")
             val roleHead = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             fun renderRoles() {
                 roleHead.removeAllViews()
-                roleHead.addView(segmentRow(roleLabels, roleIdx) { idx ->
+                roleHead.addView(segmentedControl(p, roleLabels, roleIdx) { idx ->
                     roleIdx = idx
                     renderRoles()
                 })
             }
             renderRoles()
-            inner.addView(fieldLabel(p, "邮箱"))
-            inner.addView(emailInput)
-            inner.addView(fieldLabel(p, "角色"))
-            inner.addView(roleHead)
+            inner.addView(groupedSection(p, "邀请成员", R.drawable.ic_person, listOf(
+                infoRow("按邮箱邀请", "需要组织管理员权限；角色选一。"),
+                fieldRow("邮箱", emailInput),
+                fieldRow("角色", roleHead),
+            )))
             inner.addView(primaryButton("发送邀请") {
                 val email = emailInput.text.toString().trim()
                 if (email.isEmpty()) { status.text = "请填写邮箱"; return@primaryButton }
@@ -1015,22 +1150,24 @@ fun MainActivity.orgDetailView(org: String): View {
 private fun MainActivity.orgTeamsView(org: String): View {
     val (scroll, col) = scrollColumn(p)
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    col.addView(pageHeader(p, "团队", "@$org 的团队"))
     col.addView(holder)
     async(holder) {
         val teams = api.orgTeams(org)
         val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        if (teams.isEmpty()) inner.addView(textView("暂无团队", 15f, p.textDim))
-        for (team in teams) {
-            inner.addView(card(p).apply {
-                addView(textView(team.name, 16f, p.text, bold = true))
-                val meta = listOfNotNull(
-                    team.slug.takeIf { it.isNotBlank() },
-                    team.privacy,
-                    team.description?.takeIf { it.isNotBlank() },
-                ).joinToString("  ·  ")
-                if (meta.isNotBlank()) addView(textView(meta, 13f, p.textDim))
-                setOnClickListener { push(team.name) { teamMembersView(org, team) } }
-            })
+        if (teams.isEmpty()) {
+            inner.addView(emptyState(p, "暂无团队"))
+        } else {
+            inner.addView(groupedSection(p, "团队", R.drawable.ic_person, teams.map { team ->
+                navRow(
+                    p, R.drawable.ic_person, team.name,
+                    listOfNotNull(
+                        team.slug.takeIf { it.isNotBlank() },
+                        team.privacy,
+                        team.description?.takeIf { it.isNotBlank() },
+                    ).joinToString("  ·  ").takeIf { it.isNotBlank() },
+                ) { push(team.name) { teamMembersView(org, team) } }
+            }))
         }
         inner
     }
@@ -1043,23 +1180,26 @@ private fun MainActivity.teamMembersView(org: String, team: Team): View {
     val status = textView("", 14f, p.textDim)
     val addInput = input(p, "GitHub 用户名")
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    col.addView(pageHeader(p, team.name, "@$org · 团队成员"))
 
     fun load() {
         holder.removeAllViews()
         async(holder) {
             val members = api.teamMembers(org, team.slug)
             val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            inner.addView(sectionTitle(p, "成员 ${members.size}"))
-            if (members.isEmpty()) inner.addView(textView("暂无成员", 15f, p.textDim))
-            for (member in members) {
-                inner.addView(card(p).apply {
-                    addView(textView("@${member.login}", 16f, p.text, bold = true))
-                    if (!member.name.isNullOrBlank()) addView(textView(member.name, 14f, p.textDim))
-                    addView(spacer(6))
-                    addView(ghostButton("查看资料") {
-                        push("@${member.login}") { userProfileView(member.login) }
-                    })
-                    addView(dangerButton(p, "移出团队") {
+            if (members.isEmpty()) {
+                inner.addView(emptyState(p, "暂无成员"))
+            } else {
+                val rows = mutableListOf<View>()
+                for (member in members) {
+                    rows.add(navRow(
+                        p, R.drawable.ic_person, "@${member.login}",
+                        member.name?.takeIf { it.isNotBlank() },
+                    ) { push("@${member.login}") { userProfileView(member.login) } })
+                    rows.add(navRow(
+                        p, R.drawable.ic_person, "移出团队 @${member.login}",
+                        danger = true,
+                    ) {
                         confirm("移出团队", "确定把 @${member.login} 移出 ${team.name}？", "移出") {
                             runBg(status, "处理中…", {
                                 api.removeTeamMember(org, team.slug, member.login)
@@ -1067,15 +1207,18 @@ private fun MainActivity.teamMembersView(org: String, team: Team): View {
                             }) { load() }
                         }
                     })
-                })
+                }
+                inner.addView(groupedSection(
+                    p, "成员 ${members.size}", R.drawable.ic_person, rows,
+                ))
             }
             inner
         }
     }
 
-    col.addView(sectionTitle(p, "添加成员"))
-    col.addView(addInput)
-    col.addView(spacer(8))
+    col.addView(groupedSection(p, "添加成员", R.drawable.ic_person, listOf(
+        fieldRow("GitHub 用户名", addInput),
+    )))
     col.addView(primaryButton("添加") {
         val username = addInput.text.toString().trim().removePrefix("@")
         if (username.isEmpty()) { status.text = "请填写用户名"; return@primaryButton }
@@ -1105,7 +1248,11 @@ fun MainActivity.eventsView(loader: () -> List<EventItem>): View {
     async(holder) {
         val events = loader()
         val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        if (events.isEmpty()) inner.addView(textView("暂无动态", 15f, p.textDim))
+        if (events.isEmpty()) {
+            inner.addView(emptyState(p, "暂无动态"))
+        } else {
+            inner.addView(groupLabel(p, "动态", R.drawable.ic_radar))
+        }
         for (e in events) {
             inner.addView(card(p).apply {
                 addView(textView("@${e.actor}  ${e.summary}", 15f, p.text))
@@ -1137,13 +1284,18 @@ fun MainActivity.repoEventsView(owner: String, name: String): View =
 fun MainActivity.gistCommitsView(id: String): View {
     val (scroll, col) = scrollColumn(p)
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    col.addView(pageHeader(p, "提交历史", "Gist 的历次版本"))
     col.addView(holder)
     async(holder) {
         val commits = api.gistCommits(id)
         val inner = LinearLayout(this@gistCommitsView).apply {
             orientation = LinearLayout.VERTICAL
         }
-        if (commits.isEmpty()) inner.addView(textView("暂无提交历史", 15f, p.textDim))
+        if (commits.isEmpty()) {
+            inner.addView(emptyState(p, "暂无提交历史"))
+        } else {
+            inner.addView(groupLabel(p, "版本", R.drawable.ic_note))
+        }
         for (c in commits) {
             inner.addView(card(p).apply {
                 addView(textView(c.version.take(12), 14f, p.text, bold = true, mono = true))

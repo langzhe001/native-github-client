@@ -29,8 +29,13 @@ fun MainActivity.dataKeyView(): View {
     val (scroll, col) = scrollColumn(p)
     val status = textView("", Palette.T_LABEL, p.textDim)
     val count = MasterKey.count()
+    col.addView(pageHeader(
+        p, "数据与密钥",
+        "主密钥状态、保险库与 WebDAV 备份、本地口令导出与导入。",
+    ))
     col.addView(groupLabel(p, "主密钥", R.drawable.ic_key))
-    col.addView(sectionCard(p, "主密钥").apply {
+    col.addView(heroCard(p).apply {
+        addView(textView("主密钥", Palette.T_HEADLINE, p.text, bold = true))
         addView(spacer(Palette.SPACE_XS))
         addView(banner(
             p, MasterKeyLogic.statusText(count),
@@ -50,8 +55,7 @@ fun MainActivity.dataKeyView(): View {
             addView(banner(p, MasterKeyLogic.EXCESS_GUIDANCE, BannerKind.DANGER))
         }
     })
-    col.addView(groupLabel(p, "保险库与备份", R.drawable.ic_offline))
-    col.addView(groupCard(p, listOf(
+    col.addView(groupedSection(p, "保险库与备份", R.drawable.ic_offline, listOf(
         navRow(
             p, R.drawable.ic_key, "保险库",
             "主密钥状态 · 残留密钥警告 · 口令导出/导入",
@@ -63,24 +67,18 @@ fun MainActivity.dataKeyView(): View {
             trailing = VaultUiStore.summary(this),
         ) { push("WebDAV 备份") { webDavBackupView() } },
     )))
-    col.addView(groupLabel(p, "本地导出与导入", R.drawable.ic_download))
-    col.addView(sectionCard(
-        p, "导出全部数据",
-        "账号配置（不含令牌）、签名档案、运维模板、更新雷达、主题、" +
-            "下载记录、编辑器草稿与本地文件，口令加密（PBKDF2 + AES-GCM）。" +
-            "口令丢失无法找回，请妥善保管导出文件与口令。",
-    ).apply {
-        addView(spacer(Palette.SPACE_S))
-        addView(primaryButton("导出全部数据") { exportFlow(status) })
-    })
-    col.addView(sectionCard(
-        p, "导入数据",
-        "选择导出包并输入口令，先校验完整性并预览内容，确认后覆盖恢复。" +
-            "账号令牌不在包内，导入后需重新登录。",
-    ).apply {
-        addView(spacer(Palette.SPACE_S))
-        addView(ghostButton("导入数据（校验并预览）") { importFlow(status) })
-    })
+    col.addView(groupedSection(p, "本地导出与导入", R.drawable.ic_download, listOf(
+        navRow(
+            p, R.drawable.ic_download, "导出全部数据",
+            "账号配置（不含令牌）、签名档案、运维模板、更新雷达、主题、下载记录、" +
+                "编辑器草稿与本地文件，口令加密（PBKDF2 + AES-GCM）；口令丢失无法找回。",
+        ) { exportFlow(status) },
+        navRow(
+            p, R.drawable.ic_offline, "导入数据（校验并预览）",
+            "选择导出包并输入口令，先校验完整性并预览内容，确认后覆盖恢复；" +
+                "账号令牌不在包内，导入后需重新登录。",
+        ) { importFlow(status) },
+    )))
     col.addView(status)
     return scroll
 }

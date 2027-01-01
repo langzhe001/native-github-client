@@ -68,6 +68,9 @@ jobs:
           java -cp /tmp/testout/test.jar com.prism.githubclient.TestMainKt
           java -cp /tmp/testout/test.jar com.prism.githubclient.VaultTest
 
+      - name: Robolectric path tests (notifications segment crash regression)
+        run: gradle :app:testDebugUnitTest --tests '*NotificationsCrashTest*' --no-daemon
+
       - name: Decode keystore (if secret set)
         if: github.event_name != 'pull_request'
         env:

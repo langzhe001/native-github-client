@@ -119,8 +119,23 @@ object ThemeSettingsLogic {
         // 液态玻璃收敛（大王纠正）：玻璃只用悬浮层（底栏/顶栏/弹窗/悬浮按钮），
         // 内容区卡片/列表实底冷静配色保可读性；玻璃档位只调悬浮层透明度与高光边。
         val cardAlpha = 255
-        val barAlpha = when (s.glass) { Glass.NONE -> 255; Glass.STANDARD -> 202; Glass.EXTREME -> 152 }
-        val strokeAlpha = when (s.glass) { Glass.NONE -> 0; Glass.STANDARD -> 170; Glass.EXTREME -> 235 }
+        // 深色玻璃单独调（v0.34.0 真机反馈难看）：旧档深色 alpha 202/152 太透、
+        // 白描边 170/235 太亮、顶部高光面不透明浅灰蓝形成硬色带。
+        // 深色改为更实（232/208）、描边降到白 36/58 的发丝高光；浅色保持原档。
+        val barAlpha = when {
+            s.glass == Glass.NONE -> 255
+            dark && s.glass == Glass.STANDARD -> 232
+            dark -> 208
+            s.glass == Glass.STANDARD -> 202
+            else -> 152
+        }
+        val strokeAlpha = when {
+            s.glass == Glass.NONE -> 0
+            dark && s.glass == Glass.STANDARD -> 36
+            dark -> 58
+            s.glass == Glass.STANDARD -> 170
+            else -> 235
+        }
 
         val accent = when (s.color) {
             ColorStyle.VIVID -> if (dark) rgb(10, 132, 255) else rgb(0, 122, 255)
@@ -207,14 +222,16 @@ object ThemeSettingsLogic {
                 amberSoft = rgb(60, 50, 30),
                 glass = withAlpha(surfaceBase, barAlpha),
                 glassStroke = argb(strokeAlpha, 255, 255, 255),
-                glassSelected = mutedBase,
+                glassSelected = if (pure) rgb(36, 38, 44) else rgb(62, 68, 80),
+                // 顶部高光：与底同 alpha 的微提亮石板色，渐变无硬边（旧 rgb(84,94,108) 不透明）
                 glassCardTop = withAlpha(
-                    if (s.glass == Glass.NONE) surfaceBase else rgb(84, 94, 108),
-                    minOf(255, cardAlpha + 26),
+                    if (s.glass == Glass.NONE) surfaceBase
+                    else if (pure) rgb(34, 36, 42) else rgb(58, 64, 76),
+                    barAlpha,
                 ),
                 glassCardBottom = withAlpha(surfaceBase, cardAlpha),
                 barBg = withAlpha(if (pure) rgb(18, 18, 20) else surfaceBase, barAlpha),
-                barSelected = mutedBase,
+                barSelected = if (pure) rgb(36, 38, 44) else rgb(62, 68, 80),
                 iconChipBg = withAlpha(accent, 44),
             )
         }

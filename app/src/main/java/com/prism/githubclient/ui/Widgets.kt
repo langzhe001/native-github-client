@@ -1,6 +1,6 @@
 package com.prism.githubclient.ui
 
-import android.app.AlertDialog
+import android.app.Dialog
 import android.content.Context
 import android.text.InputType
 import android.view.Gravity
@@ -224,33 +224,93 @@ fun Context.sectionCard(p: Palette, title: String, desc: String? = null): Linear
         }
     }
 
-fun Context.confirm(title: String, message: String, confirmLabel: String = "确认", onConfirm: () -> Unit) {
-    AlertDialog.Builder(this)
-        .setTitle(title)
-        .setMessage(message)
-        .setNegativeButton("取消", null)
-        .setPositiveButton(confirmLabel) { _, _ -> onConfirm() }
-        .show()
+/**
+ * 确认弹层（v0.34.0 dsh-Go 式底部弹层，替代系统 AlertDialog）：
+ * 悬浮玻璃面（深色已调）+ 顶部抓手 + 标题/说明 + 纵向按钮栈。
+ * 签名不变，全站调用自动换骨架。
+ */
+private fun Context.sheetDialog(p: Palette, content: LinearLayout): Dialog {
+    val dialog = Dialog(this)
+    val sheet = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = floatingGlass(p, 28)
+        elevation = dp(p.barElevationDp).toFloat()
+        clipToOutline = true
+        setPadding(dp(20), dp(10), dp(20), dp(20))
+        addView(View(this@sheetDialog).apply {
+            background = rounded(p.textFaint, Palette.R_PILL)
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(4)).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                bottomMargin = dp(14)
+            }
+        })
+        addView(content)
+    }
+    dialog.setContentView(sheet)
+    dialog.window?.apply {
+        setBackgroundDrawable(
+            android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT),
+        )
+        setLayout(
+            android.view.WindowManager.LayoutParams.MATCH_PARENT,
+            android.view.WindowManager.LayoutParams.WRAP_CONTENT,
+        )
+        setGravity(Gravity.BOTTOM)
+        attributes = attributes.apply {
+            width = android.view.WindowManager.LayoutParams.MATCH_PARENT
+        }
+    }
+    // 左右/底部留白，让弹层悬浮而非贴边通栏
+    (sheet.layoutParams as? android.view.ViewGroup.MarginLayoutParams)?.apply {
+        leftMargin = dp(12); rightMargin = dp(12); bottomMargin = dp(12)
+    }
+    return dialog
 }
 
-/** 危险操作：必须输入指定文本才放行。 */
-fun Context.confirmTyped(title: String, message: String, expected: String, confirmLabel: String, onConfirm: () -> Unit) {
-    val edit = EditText(this).apply {
-        hint = "输入 $expected"
-        isSingleLine = true
-        imeOptions = EditorInfo.IME_ACTION_DONE
-        setPadding(dp(20), dp(14), dp(20), dp(14))
+fun Context.confirm(title: String, message: String, confirmLabel: String = "确认", onConfirm: () -> Unit) {
+    val p = palette()
+    lateinit var dialog: Dialog
+    val content = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        addView(textView(title, Palette.T_HEADLINE, p.text, bold = true))
+        addView(spacer(Palette.SPACE_S))
+        addView(textView(message, Palette.T_BODY_SMALL, p.textDim))
+        addView(spacer(Palette.SPACE_L))
+        addView(accentButton(p, confirmLabel) {
+            dialog.dismiss()
+            onConfirm()
+        })
+        addView(outlineButton(p, "取消") { dialog.dismiss() })
     }
-    AlertDialog.Builder(this)
-        .setTitle(title)
-        .setMessage("$message\n\n请输入 $expected 以确认：")
-        .setView(edit)
-        .setNegativeButton("取消", null)
-        .setPositiveButton(confirmLabel) { _, _ ->
-            if (edit.text.toString().trim() == expected) onConfirm()
-            else Toast.makeText(this, "输入不匹配，已取消", Toast.LENGTH_SHORT).show()
-        }
-        .show()
+    dialog = sheetDialog(p, content)
+    dialog.show()
+}
+
+/** 危险操作：必须输入指定文本才放行（同底部弹层骨架）。 */
+fun Context.confirmTyped(title: String, message: String, expected: String, confirmLabel: String, onConfirm: () -> Unit) {
+    val p = palette()
+    val edit = input(p, "输入 $expected")
+    lateinit var dialog: Dialog
+    val content = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        addView(textView(title, Palette.T_HEADLINE, p.text, bold = true))
+        addView(spacer(Palette.SPACE_S))
+        addView(textView("$message\n\n请输入 $expected 以确认：", Palette.T_BODY_SMALL, p.textDim))
+        addView(spacer(Palette.SPACE_M))
+        addView(edit)
+        addView(spacer(Palette.SPACE_L))
+        addView(dangerButton(p, confirmLabel) {
+            if (edit.text.toString().trim() == expected) {
+                dialog.dismiss()
+                onConfirm()
+            } else {
+                Toast.makeText(this@confirmTyped, "输入不匹配，已取消", Toast.LENGTH_SHORT).show()
+            }
+        })
+        addView(outlineButton(p, "取消") { dialog.dismiss() })
+    }
+    dialog = sheetDialog(p, content)
+    dialog.show()
 }
 
 fun Context.toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_LONG).show()

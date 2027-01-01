@@ -112,6 +112,11 @@ import com.prism.githubclient.ui.groupCard
 import com.prism.githubclient.ui.groupLabel
 import com.prism.githubclient.ui.languageColor
 import com.prism.githubclient.ui.navRow
+import com.prism.githubclient.ui.pageHeader
+import com.prism.githubclient.ui.groupedSection
+import com.prism.githubclient.ui.heroCard
+import com.prism.githubclient.ui.floatingGlass
+import com.prism.githubclient.ui.rowPressedBg
 import com.prism.githubclient.ui.relativeTime
 import com.prism.githubclient.ui.skeleton
 import com.prism.githubclient.api.notifications
@@ -512,7 +517,7 @@ class MainActivity : Activity() {
         })
         // 手动刷新（v0.27.0）：重建当前页（缓存先行+保滚动），不丢位置
         bar.addView(textView("刷新", 13.5f, p.accent, bold = true).apply {
-            background = glass(p, Palette.R_PILL)
+            background = floatingGlass(p, Palette.R_PILL)
             setPadding(dp(13), dp(7), dp(13), dp(7))
             isClickable = true
             setOnClickListener { refreshCurrentPage() }
@@ -568,17 +573,8 @@ class MainActivity : Activity() {
         }
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            background = if (floating) {
-                android.graphics.drawable.GradientDrawable(
-                    android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                    intArrayOf(p.glassCardTop, p.barBg),
-                ).apply {
-                    cornerRadius = dp(32).toFloat()
-                    if (p.settings.glass != ThemeSettingsLogic.Glass.NONE) {
-                        setStroke(hairlinePx(), p.glassStroke)
-                    }
-                }
-            } else rounded(p.barBg, 0)
+            // 悬浮层统一 floatingGlass（深色高光/描边已在令牌层调好）
+            background = if (floating) floatingGlass(p, Palette.R_BAR) else rounded(p.barBg, 0)
             elevation = dp(p.barElevationDp).toFloat()
             setPadding(dp(6), dp(6), dp(6), dp(6))
         }
@@ -1059,6 +1055,44 @@ class MainActivity : Activity() {
         setOnClickListener { push(repo.fullName) { repoDetailView(repo) } }
     }
 
+    /** 分组卡内仓库行（v0.34.0 首页/搜索单卡多行骨架，替代一仓一卡堆叠）。 */
+    internal fun repoRow(repo: Repo): View = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = rowPressedBg(p)
+        isClickable = true
+        isFocusable = true
+        setPadding(dp(16), dp(12), dp(14), dp(12))
+        tag = Palette.PAD_CARD_H
+        val nameRow = LinearLayout(this@MainActivity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        nameRow.addView(textView(repo.owner + "/", Palette.T_BODY, p.textFaint, maxLines = 1))
+        nameRow.addView(textView(repo.name, Palette.T_BODY, p.text, bold = true, maxLines = 1).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        nameRow.addView(badge(
+            p, if (repo.private) "私有" else "公开",
+            if (repo.private) p.amberSoft else p.surfaceMuted,
+            if (repo.private) p.amber else p.textDim,
+        ))
+        addView(nameRow)
+        if (!repo.description.isNullOrBlank()) {
+            addView(textView(repo.description, Palette.T_CAPTION, p.textDim, maxLines = 2).apply {
+                setPadding(0, dp(3), 0, 0)
+            })
+        }
+        val meta = mutableListOf<String>()
+        if (!repo.language.isNullOrBlank()) meta.add(repo.language)
+        meta.add("★ ${repo.stars}")
+        meta.add("⑂ ${repo.forks}")
+        relativeTime(repo.updatedAt).takeIf { it.isNotEmpty() }?.let { meta.add(it) }
+        addView(textView(meta.joinToString("  ·  "), Palette.T_CAPTION, p.textFaint, maxLines = 1).apply {
+            setPadding(0, dp(5), 0, 0)
+        })
+        setOnClickListener { push(repo.fullName) { repoDetailView(repo) } }
+    }
+
     // ---------- 登录 ----------
     internal fun showLogin(addAccount: Boolean = false) {
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -1299,11 +1333,8 @@ class MainActivity : Activity() {
                 }
             }
             val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            // 状态总览卡
-            inner.addView(card(p).apply {
-                background = glass(p, Palette.R_CARD)
-                elevation = 0f
-                setPadding(dp(16), dp(14), dp(16), dp(14))
+            // 页首总览 hero（强调柔底实底，非玻璃）
+            inner.addView(heroCard(p).apply {
                 val top = LinearLayout(this@MainActivity).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
@@ -1345,48 +1376,25 @@ class MainActivity : Activity() {
             metrics.addView(metric("${page.items.count { it.private }}", "私有仓库", last = true))
             inner.addView(metrics)
             // 快捷入口宫格
-            inner.addView(groupLabel(p, "快捷入口", R.drawable.ic_play))
-            val quick = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            fun quickItem(icon: Int, label: String, action: () -> Unit): View =
-                LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL
-                    gravity = Gravity.CENTER
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                    setPadding(0, dp(4), 0, dp(4))
-                    addView(LinearLayout(this@MainActivity).apply {
-                        gravity = Gravity.CENTER
-                        background = rounded(p.surface, 16, p.divider)
-                        elevation = dp(p.cardElevationDp).toFloat()
-                        layoutParams = LinearLayout.LayoutParams(dp(52), dp(52)).apply {
-                            gravity = Gravity.CENTER_HORIZONTAL
-                        }
-                        addView(ImageView(this@MainActivity).apply {
-                            setImageResource(icon)
-                            setColorFilter(p.accent)
-                            layoutParams = LinearLayout.LayoutParams(dp(23), dp(23))
-                        })
-                    })
-                    addView(spacer(6))
-                    // 竖直 LinearLayout 默认子宽 MATCH_PARENT，须显式 WRAP+居中，
-                    // 否则文本靠左、与图标不同轴（v0.9.1 修）
-                    addView(textView(label, 12f, p.textDim, gravity = Gravity.CENTER).apply {
-                        layoutParams = LinearLayout.LayoutParams(
-                            LinearLayout.LayoutParams.WRAP_CONTENT,
-                            LinearLayout.LayoutParams.WRAP_CONTENT,
-                        ).apply { gravity = Gravity.CENTER_HORIZONTAL }
-                    })
-                    setOnClickListener { action() }
-                }
-            quick.addView(quickItem(R.drawable.ic_book, "新建仓库") { push("新建仓库") { createRepoView() } })
-            quick.addView(quickItem(R.drawable.ic_search, "搜索") { switchTab(1) })
-            quick.addView(quickItem(R.drawable.ic_key, "软件签名") { push("软件签名") { signingHomeView() } })
-            quick.addView(quickItem(R.drawable.ic_download, "下载管理") {
-                push("下载管理") { downloadsView() }
-            })
-            inner.addView(quick)
+            inner.addView(groupedSection(p, "快捷入口", R.drawable.ic_play, listOf(
+                navRow(p, R.drawable.ic_book, "新建仓库", "从模板或空白创建") {
+                    push("新建仓库") { createRepoView() }
+                },
+                navRow(p, R.drawable.ic_search, "搜索", "仓库 · 用户 · 代码 · Issue") { switchTab(1) },
+                navRow(p, R.drawable.ic_key, "软件签名", "生成签名并推送到仓库") {
+                    push("软件签名") { signingHomeView() }
+                },
+                navRow(p, R.drawable.ic_download, "下载管理", "Release / 产物 / 归档") {
+                    push("下载管理") { downloadsView() }
+                },
+            )))
             inner.addView(groupLabel(p, "我的仓库", R.drawable.ic_repo))
-            if (page.items.isEmpty()) inner.addView(emptyState(p, "暂无仓库，点上方新建仓库开始"))
-            page.items.forEach { inner.addView(repoCard(it)) }
+            if (page.items.isEmpty()) {
+                inner.addView(emptyState(p, "暂无仓库，点上方新建仓库开始"))
+            } else {
+                // 单张分组卡装全部仓库行（发丝线分隔），不再一仓一卡
+                inner.addView(groupCard(p, page.items.map { repoRow(it) }))
+            }
             if (page.nextUrl != null) {
                 var nextPage = 2
                 lateinit var moreBtn: Button
@@ -1398,7 +1406,7 @@ class MainActivity : Activity() {
                             api.fetchMode = GithubApi.FetchMode.NETWORK
                             val more = api.myRepos(nextPage)
                             runOnUiThread {
-                                more.items.forEach { inner.addView(repoCard(it), inner.childCount - 1) }
+                                inner.addView(groupCard(p, more.items.map { repoRow(it) }), inner.childCount - 1)
                                 if (more.nextUrl == null) inner.removeView(moreBtn)
                                 else { nextPage++; moreBtn.text = "加载更多"; moreBtn.isEnabled = true }
                             }
@@ -1450,7 +1458,7 @@ class MainActivity : Activity() {
         async(holder) {
             val me = api.me()
             val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            inner.addView(card(p).apply {
+            inner.addView(heroCard(p).apply {
                 addView(textView("@${me.login}", 20f, p.text, bold = true))
                 if (!me.name.isNullOrBlank()) addView(textView(me.name, 15f, p.textDim))
                 addView(textView("登录方式：${if (tokenKind == "device") "设备码（全量权限）" else "PAT"}", 14f, p.textDim))
@@ -1459,7 +1467,7 @@ class MainActivity : Activity() {
             inner.addView(myStatusCard())
             inner.addView(pinnedCard(me.login))
             inner.addView(contributionCard(me.login))
-            inner.addView(groupLabel(p, "设置", R.drawable.ic_theme))
+            inner.addView(pageHeader(p, "设置与工具", "主题、签名、运维与账号"))
             inner.addView(groupCard(p, listOf(
                 navRow(
                     p, R.drawable.ic_theme, "主题",
@@ -1630,12 +1638,12 @@ class MainActivity : Activity() {
     // ---------- 仓库详情 ----------
     internal fun repoDetailView(repo: Repo): View {
         val (scroll, col) = scrollColumn(p)
-        col.addView(card(p).apply {
+        col.addView(heroCard(p).apply {
             val nameRow = LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
             }
-            nameRow.addView(textView(repo.name, 20f, p.text, serif = true).apply {
+            nameRow.addView(textView(repo.name, 20f, p.text, bold = true).apply {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             })
             nameRow.addView(badge(

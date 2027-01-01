@@ -195,13 +195,14 @@ fun Context.contentCardBg(p: Palette, radiusDp: Int = Palette.R_CARD): GradientD
  * 替换其内联渐变（本切片不改 MainActivity）。
  */
 fun Context.floatingGlass(p: Palette, radiusDp: Int = Palette.R_BAR): GradientDrawable {
-    val topAlpha = minOf(255, ThemeSettingsLogic.alphaOf(p.barBg) + 24)
+    val topAlpha = ThemeSettingsLogic.alphaOf(p.barBg) // 与底同 alpha，渐变无硬边（审查修正：+24 会使深色标准档顶层不透明）
     val top = ThemeSettingsLogic.withAlpha(p.glassCardTop, topAlpha)
     return GradientDrawable(
         GradientDrawable.Orientation.TOP_BOTTOM,
         intArrayOf(top, p.barBg),
     ).apply {
         cornerRadius = dp(radiusDp).toFloat()
+        // 深色描边已在令牌层降 alpha；此处统一发丝宽，避免亮边框感
         if (p.settings.glass == ThemeSettingsLogic.Glass.NONE) {
             setStroke(hairlinePx(), p.divider)
         } else {
@@ -477,3 +478,91 @@ fun languageColor(lang: String?): Int = when (lang) {
  */
 fun relativeTime(iso: String?, withTime: Boolean = false): String =
     com.prism.githubclient.core.TimeFmt.formatIso(iso, withTime = withTime)
+
+// ---------------------------------------------------------------- v0.34.0 结构原语
+// dsh-Go 页面骨架：大标题页眉（标题+副题）→ 分组段（小标签+一张分组卡装行）
+// → 分段控件（胶囊轨道，选中实底）。页面重排统一用这套，不再散堆卡片+按钮。
+
+/** 把视图从旧父容器摘下（重建头部时复用持久视图前必须先摘，否则 addView 崩）。 */
+fun View.detachFromParent() {
+    (parent as? android.view.ViewGroup)?.removeView(this)
+}
+
+/** 页眉：20sp 粗标题 + 13sp 副题，左对齐，底部留白与首组拉开。 */
+fun Context.pageHeader(p: Palette, title: String, subtitle: String? = null): View =
+    LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(4), dp(14), dp(4), dp(4))
+        addView(textView(title, Palette.T_TITLE, p.text, bold = true))
+        if (!subtitle.isNullOrBlank()) {
+            addView(textView(subtitle, Palette.T_CAPTION, p.textDim).apply {
+                setPadding(0, dp(3), 0, 0)
+            })
+        }
+    }
+
+/** 分组段：分组标签 + 一张分组卡（行间发丝线），dsh 设置页骨架。 */
+fun Context.groupedSection(
+    p: Palette, label: String, iconRes: Int?, rows: List<View>,
+): View = LinearLayout(this).apply {
+    orientation = LinearLayout.VERTICAL
+    addView(groupLabel(p, label, iconRes))
+    addView(groupCard(p, rows))
+}
+
+/**
+ * 分段控件：雾灰轨道 + 选中项实底胶囊。容器持久、点击只重建自身子项
+ * （removeAllViews 先行），杜绝持久视图重复 addView 的崩溃类。
+ */
+fun Context.segmentedControl(
+    p: Palette, labels: List<String>, selected: Int, onSelect: (Int) -> Unit,
+): View {
+    val track = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        background = rounded(p.surfaceMuted, Palette.R_PILL, p.divider)
+        setPadding(dp(4), dp(4), dp(4), dp(4))
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
+        ).apply { bottomMargin = dp(Palette.GAP_CARD) }
+    }
+    fun render(sel: Int) {
+        track.removeAllViews()
+        labels.forEachIndexed { idx, label ->
+            val on = idx == sel
+            track.addView(textView(
+                label, Palette.T_LABEL, if (on) p.text else p.textDim,
+                bold = on, gravity = Gravity.CENTER, maxLines = 1,
+            ).apply {
+                background = if (on) rounded(p.surface, Palette.R_PILL, p.divider) else null
+                elevation = if (on) dp(1).toFloat() else 0f
+                setPadding(dp(10), dp(8), dp(10), dp(8))
+                isClickable = true
+                isFocusable = true
+                contentDescription = label
+                layoutParams = LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f,
+                )
+                setOnClickListener {
+                    if (idx != sel) {
+                        render(idx)
+                        onSelect(idx)
+                    }
+                }
+            })
+        }
+    }
+    // selected=-1 表示整行未选中（多行分段的非当前行），不强制选中首项
+    render(if (selected in labels.indices) selected else -1)
+    return track
+}
+
+/** 主视觉卡：强调柔底实底大圆角，页首总览用（内容区不玻璃）。 */
+fun Context.heroCard(p: Palette): LinearLayout = LinearLayout(this).apply {
+    orientation = LinearLayout.VERTICAL
+    background = rounded(p.accentSoft, Palette.R_CARD, p.divider)
+    clipToOutline = true
+    setPadding(dp(18), dp(16), dp(18), dp(16))
+    layoutParams = LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
+    ).apply { bottomMargin = dp(Palette.GAP_CARD) }
+}
