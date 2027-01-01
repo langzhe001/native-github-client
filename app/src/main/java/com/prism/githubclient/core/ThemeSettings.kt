@@ -4,9 +4,10 @@ package com.prism.githubclient.core
  * 主题设置纯逻辑（v0.23.0）：模式/纯黑/底栏/液态玻璃/字体/文本缩放/配色，
  * 以及由设置推导的全站设计令牌（ARGB Int，不依赖 Android，可 JVM 单测）。
  * 视觉规格对齐 DSH Go 设置页截图（clean-room，不抄代码）：
- * 雾蓝柔渐变底（#DFEAFB -> #F3F6FC）、白色 24dp 大圆角分组卡、
- * 分区小标题、彩色圆形图标片、蓝色强调（鲜明 #3565D6）；深色为雾蓝石板
- * （#242C3B -> #161A22，卡面 #272D3A），纯黑档保持纯黑底。
+ * 纯色雾蓝底（#E9EFF9，UI4 扁平化：无渐变、无阴影带，bgTop==bgBottom==bg）、
+ * 白色 24dp 大圆角分组卡（发丝描边定界，elevation 恒 0）、
+ * 分区小标题、彩色圆形图标片、蓝色强调（鲜明 #3565D6）；深色为纯色石板
+ * （#1D222C，卡面 #272D3A），纯黑档保持纯黑底。
  */
 object ThemeSettingsLogic {
 
@@ -152,11 +153,11 @@ object ThemeSettingsLogic {
             val surfaceBase = rgb(255, 255, 255)
             Tokens(
                 dark = false, pureBlack = false,
-                bg = rgb(233, 239, 249), // #E9EFF9
-                // 雾蓝柔渐变 #DFEAFB -> #F3F6FC；玻璃「无」时退化为纯色 bg
-                // （bgTop == bgBottom == bg，单测锁定）。
-                bgTop = if (s.glass == Glass.NONE) rgb(233, 239, 249) else rgb(223, 234, 251),
-                bgBottom = if (s.glass == Glass.NONE) rgb(233, 239, 249) else rgb(243, 246, 252),
+                bg = rgb(233, 239, 249), // #E9EFF9 纯色雾蓝
+                // UI4 扁平化：全档纯色底（bgTop == bgBottom == bg，单测锁定），
+                // 渐变色带与卡片阴影一并去掉，白卡靠发丝描边与底分离。
+                bgTop = rgb(233, 239, 249),
+                bgBottom = rgb(233, 239, 249),
                 surface = withAlpha(surfaceBase, cardAlpha), // #FFFFFF 分组白卡
                 surfaceMuted = rgb(231, 237, 247), // #E7EDF7
                 text = rgb(30, 35, 46), // #1E232E 墨色
@@ -193,17 +194,9 @@ object ThemeSettingsLogic {
             Tokens(
                 dark = true, pureBlack = pure,
                 bg = bgBase,
-                // 雾蓝石板渐变 #242C3B -> #161A22；玻璃「无」退化纯色 bg，纯黑恒黑。
-                bgTop = when {
-                    pure -> rgb(0, 0, 0)
-                    s.glass == Glass.NONE -> bgBase
-                    else -> rgb(36, 44, 59) // #242C3B
-                },
-                bgBottom = when {
-                    pure -> rgb(0, 0, 0)
-                    s.glass == Glass.NONE -> bgBase
-                    else -> rgb(22, 26, 34) // #161A22
-                },
+                // UI4 扁平化：深色纯色石板底（纯黑恒黑），bgTop == bgBottom == bg。
+                bgTop = bgBase,
+                bgBottom = bgBase,
                 surface = withAlpha(surfaceBase, cardAlpha),
                 surfaceMuted = mutedBase,
                 text = rgb(230, 233, 240), // #E6E9F0

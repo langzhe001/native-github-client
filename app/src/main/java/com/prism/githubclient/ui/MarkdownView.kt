@@ -431,7 +431,7 @@ private fun MainActivity.mdTableView(
         orientation = LinearLayout.VERTICAL
         background = rounded(p.surface, Palette.R_ROW, p.border)
         clipToOutline = true
-        elevation = dp(1).toFloat()
+        elevation = 0f // flat: hairline border only
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
         )

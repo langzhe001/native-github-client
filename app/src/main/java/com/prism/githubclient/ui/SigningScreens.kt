@@ -1,9 +1,7 @@
 package com.prism.githubclient.ui
 
-import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
-import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -298,7 +296,8 @@ fun MainActivity.signingPushView(profile: SigningProfile): View {
 
     val status = textView("", 14f, p.textDim)
     val receipts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-    val boxes = mutableListOf<Pair<String, CheckBox>>()
+    // 多选状态放 async 外：双遍渲染重建选仓视图时已选/搜索词不丢
+    val pickerState = RepoPickerState()
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     col.addView(groupLabel(p, "选择目标仓库（可多选）", R.drawable.ic_repo))
     col.addView(holder)
@@ -315,29 +314,7 @@ fun MainActivity.signingPushView(profile: SigningProfile): View {
         if (repos.isEmpty()) {
             inner.addView(emptyState(p, "暂无仓库，可在下方手动填写。"))
         } else {
-            val rows = repos.map { repo ->
-                val box = CheckBox(this).apply {
-                    text = repo.fullName + if (repo.private) "（私有）" else ""
-                    setTextColor(p.text)
-                    textSize = Palette.T_BODY * ThemeRuntime.settings.textScale
-                    buttonTintList = android.content.res.ColorStateList.valueOf(p.accent)
-                    setPadding(dp(8), dp(6), dp(8), dp(6))
-                }
-                boxes.add(repo.fullName to box)
-                LinearLayout(this@signingPushView).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    minimumHeight = dp(Palette.ROW_MIN_H)
-                    setPadding(dp(16), dp(6), dp(14), dp(6))
-                    background = rowPressedBg(p)
-                    isClickable = true
-                    isFocusable = true
-                    tag = Palette.PAD_CARD_H
-                    setOnClickListener { box.isChecked = !box.isChecked }
-                    addView(box)
-                }
-            }
-            inner.addView(groupCard(p, rows))
+            inner.addView(repoPickerView(p, repos, pickerState))
         }
         inner
     }
@@ -354,7 +331,7 @@ fun MainActivity.signingPushView(profile: SigningProfile): View {
 
     pushBtn.setOnClickListener {
         val targets = linkedSetOf<String>()
-        for ((fullName, box) in boxes) if (box.isChecked) targets.add(fullName)
+        targets.addAll(pickerState.selectedInOrder())
         for (raw in manualInput.text.toString().lines()) {
             val line = raw.trim()
             if (line.isEmpty()) continue

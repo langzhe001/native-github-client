@@ -11,6 +11,8 @@ data class Repo(
     val defaultBranch: String, val updatedAt: String?, val htmlUrl: String?,
     val topics: List<String>, val pushedAt: String? = null,
     val permAdmin: Boolean? = null, val permPush: Boolean? = null,
+    /** owner 头像（API owner.avatar_url），仓库列表图标自适应兜底用。 */
+    val ownerAvatarUrl: String? = null,
 )
 
 data class ContentItem(
@@ -64,6 +66,7 @@ object Parse {
             pushedAt = o.str("pushed_at"),
             permAdmin = o.obj("permissions")?.bool("admin"),
             permPush = o.obj("permissions")?.bool("push"),
+            ownerAvatarUrl = o.obj("owner")?.str("avatar_url"),
         )
     }
 

@@ -111,6 +111,7 @@ import com.prism.githubclient.ui.emptyState
 import com.prism.githubclient.ui.groupCard
 import com.prism.githubclient.ui.groupLabel
 import com.prism.githubclient.ui.languageColor
+import com.prism.githubclient.ui.repoIconView
 import com.prism.githubclient.ui.navRow
 import com.prism.githubclient.ui.groupedSection
 import com.prism.githubclient.ui.heroCard
@@ -1047,6 +1048,8 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
+        // 图标自适应：仓库 icon/logo -> owner 头像 -> 首字母语言色片
+        nameRow.addView(repoIconView(p, repo, http, sizeDp = 36, radiusDp = 12, rightMarginDp = 10))
         nameRow.addView(textView(repo.owner + "/", 15.5f, p.textFaint))
         nameRow.addView(textView(repo.name, 15.5f, p.text, bold = true).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -1123,7 +1126,8 @@ class MainActivity : Activity() {
     }
 
     /**
-     * 分组卡内仓库行（DSH Go 行形态）：40 彩色图标片 + 名称/描述/元信息列 + 箭头。
+     * 分组卡内仓库行（DSH Go 行形态）：40 自适应图标片（仓库 icon/logo ->
+     * owner 头像 -> 首字母语言色片，见 ui.repoIconView）+ 名称/描述/元信息列 + 箭头。
      * tag = 16+40+12，分隔线缩进对齐文字起始。
      */
     internal fun repoRow(repo: Repo): View = LinearLayout(this).apply {
@@ -1135,7 +1139,7 @@ class MainActivity : Activity() {
         contentDescription = repo.fullName
         setPadding(dp(16), dp(12), dp(14), dp(12))
         tag = 16 + 40 + 12
-        addView(iconChip(R.drawable.ic_repo, repo.fullName.hashCode(), 40, 13, 20, rightMarginDp = 12))
+        addView(repoIconView(p, repo, http, sizeDp = 40, radiusDp = 13, rightMarginDp = 12))
         addView(LinearLayout(this@MainActivity).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -1763,47 +1767,154 @@ class MainActivity : Activity() {
         return scroll
     }
 
+    /** 仓库权限显隐：(showAdmin, showWrite)，与旧版详情页判定完全一致。 */
+    internal fun repoAccessFlags(repo: Repo): Pair<Boolean, Boolean> {
+        val access = com.prism.githubclient.core.RepoAccess.resolve(
+            repo.owner, currentLogin,
+            if (repo.permAdmin == null && repo.permPush == null) null
+            else com.prism.githubclient.core.RepoAccess.Perms(
+                repo.permAdmin == true, repo.permPush == true, true
+            ),
+        )
+        return com.prism.githubclient.core.RepoAccess.showAdmin(access) to
+            com.prism.githubclient.core.RepoAccess.showWrite(access)
+    }
+
     /**
-     * 可折叠分区（v0.22.0 防杂乱）：标题带项数与展开箭头，点击收起/展开，
-     * 状态持久化记住；代码区默认展开，其余默认展开但可收（不藏功能）。
+     * 仓库详情一级分类（UI4 分类收纳）：代码/协作/运维/设置四入口，
+     * [items] 为该类二级项标题清单（顺序即二级页行序，项数即一级尾标）。
+     * 无权限的项不进清单、无项的类不出现（与旧版整段隐藏一致，
+     * 不摆点进去为空的死入口）：管理员四类 5/5/8/2=20 项，
+     * 只读仓三类 4/5/3=12 项，与收纳前平铺清单逐项相同。
+     * 清单与 [repoCategoryView] 的实际行由 RepoDetailCategoryTest 锁死一致。
      */
-    internal fun collapsibleSection(key: String, title: String, rows: List<View>): View {
-        val prefs = getSharedPreferences("ui_sections", MODE_PRIVATE)
-        var expanded = prefs.getBoolean("repo_$key", true)
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val cardView = groupCard(p, rows)
-        val iconRes = when (key) {
-            "code" -> R.drawable.ic_folder
-            "collab" -> R.drawable.ic_issue
-            "ops" -> R.drawable.ic_play
-            else -> R.drawable.ic_key
+    internal class RepoCategory(
+        val key: String,
+        val title: String,
+        val iconRes: Int,
+        val items: List<String>,
+    )
+
+    internal fun repoDetailCategories(repo: Repo): List<RepoCategory> {
+        val (showAdmin, showWrite) = repoAccessFlags(repo)
+        return listOfNotNull(
+            RepoCategory(
+                "code", "代码", R.drawable.ic_folder,
+                listOfNotNull(
+                    "文件",
+                    if (showWrite) "上传文件" else null,
+                    "分支", "提交历史", "比较",
+                ),
+            ),
+            RepoCategory(
+                "collab", "协作", R.drawable.ic_issue,
+                listOf("Issue / PR", "Discussions", "Projects", "贡献者 / Star / Fork", "动态"),
+            ),
+            RepoCategory(
+                "ops", "运维", R.drawable.ic_play,
+                listOfNotNull(
+                    "Actions", "Releases",
+                    if (showAdmin) "Secrets / Variables" else null,
+                    "洞察 / 下载源码",
+                    if (showAdmin) "安全" else null,
+                    if (showAdmin) "仓库长尾" else null,
+                    if (showWrite) "Codespaces" else null,
+                    if (showAdmin) "Dependabot Secrets" else null,
+                ),
+            ),
+            if (showAdmin) RepoCategory(
+                "settings", "设置", R.drawable.ic_key,
+                listOf("仓库设置", "高级设置"),
+            ) else null,
+        )
+    }
+
+    /**
+     * 仓库详情二级页：某一级分类下的全部原有行（DSH Go 分组平铺：
+     * 分组标签 + 一张分组卡装行）。行与点击 handler 为收纳前原样搬移，
+     * 每次构建新建行视图（不复用已挂载视图，防重复 addView 崩溃）；
+     * 权限门控与旧版相同（设置类非管理员直达亦为空）。
+     */
+    internal fun repoCategoryView(repo: Repo, key: String): View {
+        val (scroll, col) = scrollColumn(p)
+        val (showAdmin, showWrite) = repoAccessFlags(repo)
+        val rows: List<View> = when (key) {
+            "code" -> listOfNotNull(
+                navRow(p, R.drawable.ic_folder, "文件", "浏览 ${repo.defaultBranch} 分支文件树") {
+                    push("文件") { fileTreeView(repo, "") }
+                },
+                if (showWrite) navRow(p, R.drawable.ic_file, "上传文件", "多文件 / 目录 / 压缩包原子提交") {
+                    push("上传文件") { uploadView(repo) }
+                } else null,
+                navRow(p, R.drawable.ic_repo, "分支", "分支管理与保护") {
+                    push("分支") { branchesView(repo) }
+                },
+                navRow(p, R.drawable.ic_tag, "提交历史", "最近提交记录") {
+                    push("提交历史") { commitsView(repo) }
+                },
+                navRow(p, R.drawable.ic_search, "比较", "分支 / 标签差异") {
+                    push("比较") { compareView(repo) }
+                },
+            )
+            "collab" -> listOf(
+                navRow(p, R.drawable.ic_issue, "Issue / PR", "议题、拉取请求与评审") {
+                    push("Issue / PR") { issuesHomeView(repo) }
+                },
+                navRow(p, R.drawable.ic_note, "Discussions", "讨论区 · 问答采纳") {
+                    push("Discussions") { discussionsView(repo) }
+                },
+                navRow(p, R.drawable.ic_book, "Projects", "项目看板 · 状态流转") {
+                    push("Projects") { repoProjectsView(repo) }
+                },
+                navRow(p, R.drawable.ic_person, "贡献者 / Star / Fork", "参与者与社交") {
+                    push("贡献者 / Star / Fork") { repoSocialView(repo) }
+                },
+                navRow(p, R.drawable.ic_bell, "动态", "仓库事件流") {
+                    push("动态") { repoEventsView(repo.owner, repo.name) }
+                },
+            )
+            "ops" -> listOfNotNull(
+                navRow(p, R.drawable.ic_play, "Actions", "工作流运行、日志与产物") {
+                    push("Actions") { actionsHomeView(repo) }
+                },
+                navRow(p, R.drawable.ic_tag, "Releases", "版本发布与附件") {
+                    push("Releases") { releasesHomeView(repo) }
+                },
+                if (showAdmin) navRow(p, R.drawable.ic_key, "Secrets / Variables", "密钥与变量管理") {
+                    push("Secrets / Variables") { secretsView(repo) }
+                } else null,
+                navRow(p, R.drawable.ic_search, "洞察 / 下载源码", "语言占比与归档下载") {
+                    push("洞察") { repoInsightsView(repo) }
+                },
+                if (showAdmin) navRow(p, R.drawable.ic_issue, "安全", "安全告警与规则集") {
+                    push("安全") { repoSecurityView(repo) }
+                } else null,
+                if (showAdmin) navRow(p, R.drawable.ic_search, "仓库长尾", "流量统计、Check/部署、公告、Autolinks 等") {
+                    push("仓库长尾") { repoTailHubView(repo) }
+                } else null,
+                if (showWrite) navRow(p, R.drawable.ic_play, "Codespaces", "本仓库实例列表与创建") {
+                    push("Codespaces") { repoCodespacesView(repo) }
+                } else null,
+                if (showAdmin) navRow(p, R.drawable.ic_key, "Dependabot Secrets", "Dependabot 专用密钥") {
+                    push("Dependabot Secrets") { repoDependabotSecretsView(repo) }
+                } else null,
+            )
+            "settings" -> if (!showAdmin) emptyList() else listOf(
+                navRow(p, R.drawable.ic_person, "仓库设置", "名称、可见性、合并选项") {
+                    push("仓库设置") { repoSettingsView(repo) }
+                },
+                navRow(p, R.drawable.ic_key, "高级设置", "协作者、Pages、Webhook、环境") {
+                    push("高级设置") { repoAdminView(repo) }
+                },
+            )
+            else -> emptyList()
         }
-        val headerRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(6), dp(18), dp(6), dp(8))
-            addView(ImageView(this@MainActivity).apply {
-                setImageResource(iconRes)
-                setColorFilter(p.textFaint)
-                layoutParams = LinearLayout.LayoutParams(dp(16), dp(16))
-                    .apply { rightMargin = dp(6) }
-            })
+        if (rows.isEmpty()) {
+            col.addView(emptyState(p, "暂无可用功能"))
+        } else {
+            col.addView(groupedSection(p, repo.fullName, null, rows))
         }
-        val header = textView("", 14f, p.textDim, bold = true)
-        headerRow.addView(header)
-        fun render() {
-            header.text = "$title（${rows.size}） ${if (expanded) "▾" else "▸"}"
-            cardView.visibility = if (expanded) View.VISIBLE else View.GONE
-        }
-        headerRow.setOnClickListener {
-            expanded = !expanded
-            prefs.edit().putBoolean("repo_$key", expanded).apply()
-            render()
-        }
-        box.addView(headerRow)
-        box.addView(cardView)
-        render()
-        return box
+        return scroll
     }
 
     // ---------- 仓库详情 ----------
@@ -1846,85 +1957,53 @@ class MainActivity : Activity() {
                 addView(topics)
             }
         })
-        val access = com.prism.githubclient.core.RepoAccess.resolve(
-            repo.owner, currentLogin,
-            if (repo.permAdmin == null && repo.permPush == null) null
-            else com.prism.githubclient.core.RepoAccess.Perms(
-                repo.permAdmin == true, repo.permPush == true, true
-            ),
-        )
-        val showAdmin = com.prism.githubclient.core.RepoAccess.showAdmin(access)
-        val showWrite = com.prism.githubclient.core.RepoAccess.showWrite(access)
-        fun section(key: String, title: String, rows: List<View>) {
-            if (rows.isEmpty()) return
-            col.addView(collapsibleSection(key, title, rows))
-        }
-        section("code", "代码", listOfNotNull(
-            navRow(p, R.drawable.ic_folder, "文件", "浏览 ${repo.defaultBranch} 分支文件树") {
+        // 快捷行：常用四项直达（与二级页同 handler 的别名入口，不新增路由）；
+        // 其余全部收进下方四类二级页，详情页不再平铺 20 行。
+        col.addView(groupLabel(p, "快捷入口"))
+        fun shortcut(iconRes: Int, label: String, desc: String, onClick: () -> Unit): View =
+            LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                isClickable = true
+                isFocusable = true
+                contentDescription = "$label，$desc"
+                addView(iconChip(iconRes, label.hashCode(), 48, 16, 23))
+                addView(textView(label, 12f, p.textDim, gravity = Gravity.CENTER, maxLines = 1).apply {
+                    setPadding(0, dp(7), 0, 0)
+                })
+                setOnClickListener { onClick() }
+            }
+        col.addView(card(p).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = rounded(p.surface, 24, p.divider)
+            setPadding(dp(10), dp(16), dp(10), dp(14))
+            addView(shortcut(R.drawable.ic_folder, "文件", "浏览 ${repo.defaultBranch} 分支文件树") {
                 push("文件") { fileTreeView(repo, "") }
-            },
-            if (showWrite) navRow(p, R.drawable.ic_file, "上传文件", "多文件 / 目录 / 压缩包原子提交") {
-                push("上传文件") { uploadView(repo) }
-            } else null,
-            navRow(p, R.drawable.ic_repo, "分支", "分支管理与保护") {
-                push("分支") { branchesView(repo) }
-            },
-            navRow(p, R.drawable.ic_tag, "提交历史", "最近提交记录") {
-                push("提交历史") { commitsView(repo) }
-            },
-            navRow(p, R.drawable.ic_search, "比较", "分支 / 标签差异") {
-                push("比较") { compareView(repo) }
-            },
-        ))
-        section("collab", "协作", listOf(
-            navRow(p, R.drawable.ic_issue, "Issue / PR", "议题、拉取请求与评审") {
+            })
+            addView(shortcut(R.drawable.ic_issue, "Issue / PR", "议题、拉取请求与评审") {
                 push("Issue / PR") { issuesHomeView(repo) }
-            },
-            navRow(p, R.drawable.ic_note, "Discussions", "讨论区 · 问答采纳") {
-                push("Discussions") { discussionsView(repo) }
-            },
-            navRow(p, R.drawable.ic_book, "Projects", "项目看板 · 状态流转") {
-                push("Projects") { repoProjectsView(repo) }
-            },
-            navRow(p, R.drawable.ic_person, "贡献者 / Star / Fork", "参与者与社交") {
-                push("贡献者 / Star / Fork") { repoSocialView(repo) }
-            },
-            navRow(p, R.drawable.ic_bell, "动态", "仓库事件流") {
-                push("动态") { repoEventsView(repo.owner, repo.name) }
-            },
-        ))
-        section("ops", "运维", listOfNotNull(
-            navRow(p, R.drawable.ic_play, "Actions", "工作流运行、日志与产物") {
+            })
+            addView(shortcut(R.drawable.ic_play, "Actions", "工作流运行、日志与产物") {
                 push("Actions") { actionsHomeView(repo) }
-            },
-            navRow(p, R.drawable.ic_tag, "Releases", "版本发布与附件") {
+            })
+            addView(shortcut(R.drawable.ic_tag, "Releases", "版本发布与附件") {
                 push("Releases") { releasesHomeView(repo) }
-            },
-            if (showAdmin) navRow(p, R.drawable.ic_key, "Secrets / Variables", "密钥与变量管理") {
-                push("Secrets / Variables") { secretsView(repo) }
-            } else null,
-            navRow(p, R.drawable.ic_search, "洞察 / 下载源码", "语言占比与归档下载") {
-                push("洞察") { repoInsightsView(repo) }
-            },
-            if (showAdmin) navRow(p, R.drawable.ic_issue, "安全", "安全告警与规则集") {
-                push("安全") { repoSecurityView(repo) }
-            } else null,
-            if (showAdmin) navRow(p, R.drawable.ic_search, "仓库长尾", "流量统计、Check/部署、公告、Autolinks 等") {
-                push("仓库长尾") { repoTailHubView(repo) }
-            } else null,
-            if (showWrite) navRow(p, R.drawable.ic_play, "Codespaces", "本仓库实例列表与创建") {
-                push("Codespaces") { repoCodespacesView(repo) }
-            } else null,
-            if (showAdmin) navRow(p, R.drawable.ic_key, "Dependabot Secrets", "Dependabot 专用密钥") {
-                push("Dependabot Secrets") { repoDependabotSecretsView(repo) }
-            } else null,
-        ))
-        section("settings", "设置", if (!showAdmin) emptyList() else listOf(
-            navRow(p, R.drawable.ic_person, "仓库设置", "名称、可见性、合并选项") {
-                push("仓库设置") { repoSettingsView(repo) }
-            },
-            navRow(p, R.drawable.ic_key, "高级设置", "协作者、Pages、Webhook、环境") {
-                push("高级设置") { repoAdminView(repo) }
+            })
+        })
+        // 一级菜单：代码/协作/运维/设置四入口（DSH Go 分组平铺：一张
+        // 分组卡 + 发丝线行），副题列二级项名、尾标项数，点进二级页；
+        // 无权限的类不出现（见 repoDetailCategories），不留死入口。
+        col.addView(groupedSection(
+            p, "仓库功能", null,
+            repoDetailCategories(repo).map { cat ->
+                navRow(
+                    p, cat.iconRes, cat.title,
+                    cat.items.joinToString(" · "),
+                    trailing = "${cat.items.size} 项",
+                ) {
+                    push(cat.title) { repoCategoryView(repo, cat.key) }
+                }
             },
         ))
         val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }

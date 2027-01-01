@@ -18,12 +18,13 @@ import com.prism.githubclient.core.ThemeSettingsLogic
 
 /**
  * 设计令牌：DSH Go 设置页截图在本客户端的落点（公开 API 只增不改）。
- * - 雾蓝柔渐变底（浅 #DFEAFB -> #F3F6FC / 深 #242C3B -> #161A22）、
+ * - 纯色雾蓝底（浅 #E9EFF9 / 深石板 #1D222C，UI4 扁平化：无渐变色带、
+ *   无卡片阴影，elevation 恒 0、白卡靠发丝描边定界）、
  *   白色 24dp 大圆角分组卡、分区小标题、彩色圆形图标片（[Palette.chipColors]）、
  *   蓝色强调（浅鲜明 #3565D6 / 深 #7AA2E0；柔和/黑白档仍由用户在主题页自选）；
  * - 液态玻璃只用于悬浮层（悬浮底栏/顶栏胶囊/弹窗/悬浮按钮，见 [floatingGlass]），
- *   内容区分组卡/列表行一律实底白卡（见 [glass]），页面底走真实渐变
- *   （见 [bgGradient]，玻璃「无」时令牌层退化为纯色）；
+ *   内容区分组卡/列表行一律实底白卡（见 [glass]），页面底为纯色
+ *   （见 [bgGradient]，令牌层 bgTop == bgBottom == bg）；
  * - 分区小标题（12.5sp 粗体弱色、无图标）、行内彩色图标片+标题/副标题+
  *   右侧值/箭头、发丝分隔线左侧缩进对齐文字、20sp 页眉、中文文案、无 emoji。
  * 颜色令牌由 core.ThemeSettingsLogic 按用户主题设置推导（模式/纯黑/底栏/
@@ -83,17 +84,14 @@ class Palette(
     val warning: Int = amber
     val warningSoft: Int = amberSoft
 
-    /** 玻璃档位 -> 卡片阴影高度（无玻璃最扁平，极致最浮）。 */
-    val cardElevationDp: Int = when (settings.glass) {
-        ThemeSettingsLogic.Glass.NONE -> 1
-        ThemeSettingsLogic.Glass.STANDARD -> 2
-        ThemeSettingsLogic.Glass.EXTREME -> 5
-    }
-    val barElevationDp: Int = when (settings.glass) {
-        ThemeSettingsLogic.Glass.NONE -> 4
-        ThemeSettingsLogic.Glass.STANDARD -> 12
-        ThemeSettingsLogic.Glass.EXTREME -> 18
-    }
+    /**
+     * UI4 扁平化：全站 elevation 恒 0（去掉分区上下灰色阴影带），
+     * 卡片/悬浮层只靠实底色差 + 发丝描边分层；玻璃档位只调悬浮层
+     * 透明度/高光边，不再调阴影高度。令牌保留供全站旧调用点继承，
+     * 新代码直接写 elevation = 0f 或不写。
+     */
+    val cardElevationDp: Int = 0
+    val barElevationDp: Int = 0
 
     /**
      * 彩色图标片配色（DSH 设置页行图标）：8 组身份色，seed 确定性取模
@@ -228,13 +226,9 @@ fun Context.contentCardBg(p: Palette, radiusDp: Int = Palette.R_CARD): GradientD
  * 协调者钩子：MainActivity.bottomBar() 可改用 floatingGlass(p, Palette.R_BAR)
  * 替换其内联渐变（本切片不改 MainActivity）。
  */
-fun Context.floatingGlass(p: Palette, radiusDp: Int = Palette.R_BAR): GradientDrawable {
-    val topAlpha = ThemeSettingsLogic.alphaOf(p.barBg) // 与底同 alpha，渐变无硬边（审查修正：+24 会使深色标准档顶层不透明）
-    val top = ThemeSettingsLogic.withAlpha(p.glassCardTop, topAlpha)
-    return GradientDrawable(
-        GradientDrawable.Orientation.TOP_BOTTOM,
-        intArrayOf(top, p.barBg),
-    ).apply {
+fun Context.floatingGlass(p: Palette, radiusDp: Int = Palette.R_BAR): GradientDrawable =
+    GradientDrawable().apply {
+        setColor(p.barBg)
         cornerRadius = dp(radiusDp).toFloat()
         // 深色描边已在令牌层降 alpha；此处统一发丝宽，避免亮边框感
         if (p.settings.glass == ThemeSettingsLogic.Glass.NONE) {
@@ -243,17 +237,13 @@ fun Context.floatingGlass(p: Palette, radiusDp: Int = Palette.R_BAR): GradientDr
             setStroke(hairlinePx(), p.floatingStroke)
         }
     }
-}
 
 /**
- * 页面底：雾蓝柔渐变 bgTop -> bgBottom（浅 #DFEAFB -> #F3F6FC，
- * 深 #242C3B -> #161A22）。玻璃「无」/纯黑时令牌层 bgTop == bgBottom，
- * 自然退化为纯色，无需此处分支。
+ * 页面底：纯色雾蓝（浅 #E9EFF9 / 深石板 / 纯黑），UI4 扁平化去渐变色带。
+ * 名字保留兼容全站调用；令牌层 bgTop == bgBottom == bg。
  */
-fun Context.bgGradient(p: Palette): GradientDrawable = GradientDrawable(
-    GradientDrawable.Orientation.TOP_BOTTOM,
-    intArrayOf(p.bgTop, p.bgBottom),
-)
+fun Context.bgGradient(p: Palette): GradientDrawable =
+    GradientDrawable().apply { setColor(p.bg) }
 
 /** 行按压态背景：常态透明、按压/聚焦雾灰，圆角与所在分组卡对齐裁剪。 */
 fun Context.rowPressedBg(p: Palette, radiusDp: Int = Palette.R_CARD): StateListDrawable =
@@ -483,24 +473,10 @@ fun Context.skeleton(p: Palette): View = LinearLayout(this).apply {
     }
 }
 
-/** 语言色点颜色（GitHub linguist 常用色，柔和版）。 */
-fun languageColor(lang: String?): Int = when (lang) {
-    "Kotlin" -> Color.rgb(169, 123, 255)
-    "Java" -> Color.rgb(176, 114, 25)
-    "TypeScript" -> Color.rgb(49, 120, 198)
-    "JavaScript" -> Color.rgb(220, 196, 60)
-    "Python" -> Color.rgb(53, 114, 165)
-    "Go" -> Color.rgb(0, 173, 216)
-    "Rust" -> Color.rgb(222, 165, 132)
-    "C", "C++" -> Color.rgb(243, 75, 125)
-    "HTML" -> Color.rgb(227, 76, 38)
-    "CSS" -> Color.rgb(86, 61, 124)
-    "Shell" -> Color.rgb(137, 224, 81)
-    "Vue" -> Color.rgb(65, 184, 131)
-    "Dart" -> Color.rgb(0, 180, 171)
-    "Swift" -> Color.rgb(240, 81, 56)
-    else -> Color.rgb(163, 160, 142)
-}
+/** 语言色点颜色（GitHub linguist 常用色）；色值单一事实源在 core.RepoIconLogic。 */
+fun languageColor(lang: String?): Int =
+    com.prism.githubclient.core.RepoIconLogic.languageColorArgb(lang)
+        ?: Color.rgb(163, 160, 142)
 
 /**
  * 全站时间显示（大王规则）：一天内相对时间，超过一天具体日期。
@@ -567,7 +543,7 @@ fun Context.segmentedControl(
                 background = if (on) {
                     rounded(if (p.dark) p.accentSoft else p.surface, Palette.R_PILL, p.divider)
                 } else null
-                elevation = if (on) dp(1).toFloat() else 0f
+                elevation = 0f // 扁平：选中胶囊靠实底+发丝边，不投影
                 setPadding(dp(10), dp(8), dp(10), dp(8))
                 isClickable = true
                 isFocusable = true

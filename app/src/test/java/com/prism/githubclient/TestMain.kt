@@ -3037,7 +3037,7 @@ private fun testPart5() {
             && !T.isPureBlack(T.DEFAULT.copy(mode = com.prism.githubclient.core.ThemeSettingsLogic.Mode.LIGHT, black = com.prism.githubclient.core.ThemeSettingsLogic.BlackMode.PURE), true))
         val light = T.tokens(T.DEFAULT.copy(mode = com.prism.githubclient.core.ThemeSettingsLogic.Mode.LIGHT), true)
         check("theme light bg e9eff9", light.bg == 0xFFE9EFF9.toInt() && !light.dark)
-        check("theme light bg gradient", light.bgTop != light.bgBottom)
+        check("theme light bg flat solid", light.bgTop == light.bg && light.bgBottom == light.bg)
         check("theme light surface white", light.surface == 0xFFFFFFFF.toInt())
         check("theme light accentSoft solid", T.alphaOf(light.accentSoft) == 255)
         check("theme light accent vivid blue", light.accent == 0xFF3565D6.toInt())
@@ -3058,6 +3058,10 @@ private fun testPart5() {
         check("theme glass stroke order", T.alphaOf(gNone.glassStroke) == 0
             && T.alphaOf(gExt.glassStroke) > T.alphaOf(gStd.glassStroke))
         check("theme glass none flat bg", gNone.bgTop == gNone.bg && gNone.bgBottom == gNone.bg)
+        check("theme flat bg all glass tiers", gStd.bgTop == gStd.bg && gStd.bgBottom == gStd.bg
+            && gExt.bgTop == gExt.bg && gExt.bgBottom == gExt.bg
+            && darkStd.bgTop == darkStd.bg && darkStd.bgBottom == darkStd.bg
+            && pure.bgTop == pure.bg && pure.bgBottom == pure.bg)
         val soft = T.tokens(T.DEFAULT.copy(color = com.prism.githubclient.core.ThemeSettingsLogic.ColorStyle.SOFT), false)
         val mono = T.tokens(T.DEFAULT.copy(color = com.prism.githubclient.core.ThemeSettingsLogic.ColorStyle.MONO), false)
         check("theme color styles differ", soft.accent != light.accent && mono.accent != light.accent)
@@ -3077,6 +3081,48 @@ private fun testPart5() {
         check("theme bar selected mist blue", light.barSelected == 0xFFDEE8FF.toInt())
         check("theme divider hairline light", light.divider == 0xFFE1E7F2.toInt())
         check("theme withAlpha", T.alphaOf(T.withAlpha(0xFF007AFF.toInt(), 128)) == 128)
+    }
+
+    // 仓库列表图标自适应（UI4 Slice B）：候选链/头像校验/首字母语言色片
+    run {
+        val R = com.prism.githubclient.core.RepoIconLogic
+        val cands = R.candidates("octo", "hello", "main", "https://avatars.githubusercontent.com/u/1?v=4")
+        check("repoicon raw icon first", cands.first() ==
+            "https://raw.githubusercontent.com/octo/hello/main/icon.png")
+        check("repoicon raw logo second", cands[1] ==
+            "https://raw.githubusercontent.com/octo/hello/main/logo.png")
+        check("repoicon avatar last sized", cands.last() ==
+            "https://avatars.githubusercontent.com/u/1?v=4&s=96" && cands.size == 3)
+        check("repoicon avatar derived from login",
+            R.candidates("octo", "hello", "dev", null).last() ==
+                "https://github.com/octo.png?size=96")
+        check("repoicon evil avatar url dropped",
+            R.avatarUrl("octo", "https://evil.example.com/a.png") ==
+                "https://github.com/octo.png?size=96")
+        check("repoicon http avatar dropped",
+            R.avatarUrl("octo", "http://avatars.githubusercontent.com/u/1") ==
+                "https://github.com/octo.png?size=96")
+        check("repoicon bad login no avatar", R.avatarUrl("-bad-", null) == null)
+        check("repoicon bad repo no raw chain",
+            R.candidates("octo", "../etc", "main", null).none { "raw.githubusercontent" in it })
+        check("repoicon branch slash kept",
+            R.candidates("octo", "hello", "feature/x", null).first()
+                .contains("/feature/x/icon.png"))
+        check("repoicon segment encoded", R.encodeSegment("a b+c") == "a%20b%2Bc")
+        check("repoicon initial skips symbols", R.initial(".github-io", "octo") == "G")
+        check("repoicon initial owner fallback", R.initial("---", "octo") == "O")
+        check("repoicon initial unknown", R.initial(null, null) == "?")
+        val kt = R.chip("octo", "hello", "Kotlin", dark = false)
+        val py = R.chip("octo", "hello", "Python", dark = false)
+        check("repoicon chip language colors differ", kt.bg != py.bg && kt.fg != py.fg)
+        check("repoicon chip deterministic", kt == R.chip("octo", "hello", "Kotlin", dark = false))
+        check("repoicon chip dark differs", kt.bg != R.chip("octo", "hello", "Kotlin", dark = true).bg)
+        check("repoicon chip no-lang varied by repo",
+            (1..8).map { R.chip("octo", "repo$it", null, dark = false).bg }.toSet().size > 1)
+        check("repoicon lang color known/unknown",
+            R.languageColorArgb("Kotlin") == 0xFFA97BFF.toInt()
+                && R.languageColorArgb("Brainfuck") == null
+                && R.languageColorArgb(null) == null)
     }
 
 
@@ -3472,6 +3518,7 @@ private fun testPart6() {
             "push:\${item.name} 可见仓" to "orgSelectedReposView",
             "push:\${t.owner}/\${t.repo}" to "repoDetailView",
             "push:<dynamic:b.name>" to "branchFileTreeView",
+            "push:<dynamic:cat.title>" to "repoCategoryView",
             "push:<dynamic:cs.displayName ?: cs.name>" to "codespaceDetailView",
             "push:<dynamic:e.displayPath.substringAfterLast('/')>" to "offlineZipTextView",
             "push:<dynamic:e.repo>" to "repoDetailView",
@@ -3687,7 +3734,7 @@ private fun testPart6() {
             "tab:搜索" to "searchHomeView",
             "tab:通知" to "notificationsView",
         )
-        check("route registry size", routes.size == 228)
+        check("route registry size", routes.size == 229)
         check("route registry unique", routes.toSet().size == routes.size)
         check("route registry handlers named", routes.all {
             it.second.isNotBlank() && it.second.all { c -> c.isLetterOrDigit() } })
