@@ -69,7 +69,15 @@ jobs:
           java -cp /tmp/testout/test.jar com.prism.githubclient.VaultTest
 
       - name: Robolectric path tests (notifications segment crash regression)
-        run: gradle :app:testDebugUnitTest --tests '*NotificationsCrashTest*' --no-daemon
+        run: |
+          set +e
+          gradle :app:testDebugUnitTest --tests '*NotificationsCrashTest*' --no-daemon --stacktrace > /tmp/robo.log 2>&1
+          code=$?
+          tail -60 /tmp/robo.log
+          if [ $code -ne 0 ]; then
+            grep -E 'FAILED|error:|Exception|Caused by|What went wrong' -A3 /tmp/robo.log | head -40 | while IFS= read -r line; do echo "::error::$line"; done
+          fi
+          exit $code
 
       - name: Decode keystore (if secret set)
         if: github.event_name != 'pull_request'
