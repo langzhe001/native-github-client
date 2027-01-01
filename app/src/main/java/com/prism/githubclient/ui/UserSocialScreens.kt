@@ -71,11 +71,19 @@ private fun MainActivity.userInfoRow(
     orientation = LinearLayout.VERTICAL
     setPadding(dp(16), dp(10), dp(14), dp(10))
     tag = Palette.PAD_CARD_H
-    addView(textView(title, Palette.T_HEADLINE, p.text, maxLines = 2))
+    minimumHeight = dp(Palette.ROW_MIN_H)
+    addView(textView(title, Palette.T_BODY, p.text, maxLines = 2))
     if (!subtitle.isNullOrBlank()) {
         addView(textView(subtitle, Palette.T_CAPTION, p.textFaint, mono = monoSubtitle))
     }
 }
+
+private fun MainActivity.userStatusRow(status: TextView): View =
+    LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(6), dp(2), dp(6), dp(10))
+        addView(status)
+    }
 
 /** 跳 github.com 官方页（系统浏览器，登录态在用户自己浏览器内，不带 Token）。 */
 internal fun MainActivity.openGithubWeb(path: String) {
@@ -143,9 +151,8 @@ fun MainActivity.userSocialHubView(login: String): View {
             push("赞助与成就") { sponsorView(login) }
         },
     )))
-    col.addView(textView(
-        "邮箱、密钥、账单、邀请数据不进页面缓存、不落盘；密钥只显示指纹。",
-        13f, p.textDim,
+    col.addView(banner(
+        p, "邮箱、密钥、账单、邀请数据不进页面缓存、不落盘；密钥只显示指纹。",
     ))
     return scroll
 }
@@ -157,7 +164,7 @@ fun MainActivity.blockedUsersView(): View {
     val status = textView("", 14f, p.textDim)
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     col.addView(pageHeader(p, "封锁名单", "已封锁用户 · 解封"))
-    col.addView(status)
+    col.addView(userStatusRow(status))
     col.addView(holder)
 
     fun load() {
@@ -211,7 +218,7 @@ fun MainActivity.emailsView(): View {
         "邮箱数据不进缓存、不落盘。添加后需到邮箱点验证链接；" +
             "主邮箱与已验证邮箱的删除可能被服务端拒绝，无权限时如实报错。",
     ))
-    col.addView(status)
+    col.addView(userStatusRow(status))
     col.addView(holder)
 
     fun load() {
@@ -316,7 +323,7 @@ fun MainActivity.socialAccountsView(login: String, isSelf: Boolean): View {
     val status = textView("", 14f, p.textDim)
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     col.addView(pageHeader(p, "社交账号链接", "@$login · 资料页展示的外部账号"))
-    col.addView(status)
+    col.addView(userStatusRow(status))
     col.addView(holder)
 
     fun load() {
@@ -401,7 +408,7 @@ fun MainActivity.sshKeysView(signing: Boolean): View {
         },
         BannerKind.WARNING,
     ))
-    col.addView(status)
+    col.addView(userStatusRow(status))
     col.addView(holder)
 
     fun keyRows(k: SshKeyInfo, reload: () -> Unit): List<View> = listOf(
@@ -500,7 +507,7 @@ fun MainActivity.gpgKeysView(): View {
         "GPG 公钥用于提交签名验证。只显示指纹与能力，公钥全文与邮箱明细不展示、不落盘；私钥绝不能粘贴到这里。",
         BannerKind.WARNING,
     ))
-    col.addView(status)
+    col.addView(userStatusRow(status))
     col.addView(holder)
 
     fun load() {
@@ -600,7 +607,7 @@ fun MainActivity.repoInvitationsView(): View {
     val status = textView("", 14f, p.textDim)
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     col.addView(pageHeader(p, "仓库邀请", "接受 / 拒绝别人发来的邀请"))
-    col.addView(status)
+    col.addView(userStatusRow(status))
     col.addView(holder)
 
     fun load() {
@@ -784,9 +791,11 @@ fun MainActivity.billingView(login: String): View {
                         for (item in value.items.take(50)) {
                             val obj = item as? Json.Obj
                             if (obj == null) {
-                                inner.addView(card(p).apply {
-                                    addView(textView(renderValue(item), 14f, p.text))
-                                })
+                                inner.addView(groupedSection(
+                                    p, UserSocialLogic.billingLabel(key),
+                                    R.drawable.ic_health,
+                                    listOf(userInfoRow(renderValue(item))),
+                                ))
                             } else {
                                 inner.addView(groupedSection(
                                     p, UserSocialLogic.billingLabel(key),

@@ -2,7 +2,6 @@ package com.prism.githubclient.ui
 
 import android.view.View
 import android.view.WindowManager
-import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.prism.githubclient.MainActivity
@@ -44,84 +43,83 @@ import com.prism.githubclient.core.FinalTailLogic
  * 保存即清框、请求结束清零；进屏 FLAG_SECURE 禁截屏。
  */
 
+/**
+ * 分段选择行（本批新屏共用，签名保持不变）。
+ * 实现收敛到地基 segmentedControl（持久安全、自身重建）；
+ * selected=-1 表示本行无选中。
+ */
 internal fun MainActivity.finalSegmentRow(
     labels: List<String>,
     selected: Int,
     onSelect: (Int) -> Unit,
-): View {
-    val row = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-        layoutParams = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
-        ).apply { bottomMargin = dp(12) }
+): View = segmentedControl(p, labels, selected, onSelect)
+
+/** 分组卡内的表单行：标签 + 输入控件（供 groupedSection 作行）。 */
+private fun MainActivity.csFieldRow(label: String, field: View): View =
+    LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(16), dp(4), dp(16), dp(10))
+        tag = Palette.PAD_CARD_H
+        addView(fieldLabel(p, label))
+        addView(field)
     }
-    labels.forEachIndexed { idx, label ->
-        val active = idx == selected
-        row.addView(Button(this).apply {
-            text = label
-            setTextColor(if (active) p.onAccent else p.textDim)
-            background = rounded(
-                if (active) p.accent else p.surface, Palette.R_PILL,
-                if (active) null else p.border,
-            )
-            setPadding(dp(8), dp(10), dp(8), dp(10))
-            layoutParams = LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f,
-            ).apply { if (idx > 0) leftMargin = dp(8) }
-            setOnClickListener { if (!active) onSelect(idx) }
-        })
+
+private fun MainActivity.csStatusRow(status: TextView): View =
+    LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(6), dp(2), dp(6), dp(10))
+        addView(status)
     }
-    return row
-}
+
+private fun MainActivity.csNote(text: String): View =
+    textView(text, Palette.T_CAPTION, p.textFaint).apply {
+        setPadding(dp(6), dp(2), dp(6), dp(10))
+    }
 
 // ---------------------------------------------------------------- Codespaces 枢纽与列表
 
 /** Codespaces 枢纽（我的页入口）。 */
 fun MainActivity.codespacesHubView(): View {
     val (scroll, col) = scrollColumn(p)
-    col.addView(groupLabel(p, "实例"))
-    col.addView(groupCard(p, listOf(
+    col.addView(pageHeader(p, "Codespaces", "云端开发环境与密钥"))
+    col.addView(groupedSection(p, "实例", R.drawable.ic_play, listOf(
         navRow(p, R.drawable.ic_play, "我的 Codespaces", "列表 / 启停 / 删除 / 导出") {
             push("我的 Codespaces") { myCodespacesView() }
         },
     )))
-    col.addView(groupLabel(p, "Secrets"))
-    col.addView(groupCard(p, listOf(
+    col.addView(groupedSection(p, "Secrets", R.drawable.ic_key, listOf(
         navRow(p, R.drawable.ic_key, "我的 Codespaces Secrets", "注入到我的 Codespaces 的密钥") {
             push("Codespaces Secrets") { userCodespaceSecretsView() }
         },
     )))
-    col.addView(textView(
+    col.addView(csNote(
         "仓库级 Codespaces 在仓库页「运维」里创建；组织级在组织页里。" +
             "编辑器本身跳 github.com 官方页打开，本应用不内嵌编辑器、不带 Token 跳转。",
-        13f, p.textDim,
     ))
     return scroll
 }
 
+/** 单个实例：分组段（信息行 + 详情/启动/停止导航行），状态决定启停行是否出现。 */
 private fun MainActivity.codespaceCard(
     cs: Codespace, status: TextView, reload: () -> Unit,
-): View = card(p).apply {
-    addView(textView(cs.displayName ?: cs.name, 16f, p.text, bold = true))
-    addView(textView(
+): View {
+    val rows = mutableListOf<View>()
+    rows.add(navRow(
+        p, R.drawable.ic_play, cs.displayName ?: cs.name,
         listOfNotNull(
             FinalTailLogic.codespaceStateLabel(cs.state),
             cs.repoFullName,
             cs.branch?.let { "分支 $it" },
             cs.machine,
             cs.location,
+            cs.lastUsedAt?.let { "最近使用 ${relativeTime(it, withTime = true)}" },
         ).joinToString(" · "),
-        13f, p.textDim,
-    ))
-    cs.lastUsedAt?.let {
-        addView(textView("最近使用 ${relativeTime(it, withTime = true)}", 13f, p.textFaint))
-    }
-    addView(spacer(6))
-    addView(ghostButton("详情") {
+        trailing = FinalTailLogic.codespaceStateLabel(cs.state),
+    ) {
         push(cs.displayName ?: cs.name) { codespaceDetailView(cs.name) }
     })
     if (FinalTailLogic.codespaceCanStart(cs.state)) {
-        addView(primaryButton("启动") {
+        rows.add(navRow(p, R.drawable.ic_play, "启动", cs.name) {
             runBg(status, "启动中…", {
                 api.startCodespace(cs.name)
                 "已请求启动 ${cs.name}"
@@ -129,7 +127,7 @@ private fun MainActivity.codespaceCard(
         })
     }
     if (FinalTailLogic.codespaceCanStop(cs.state)) {
-        addView(ghostButton("停止") {
+        rows.add(navRow(p, R.drawable.ic_circle, "停止", cs.name) {
             confirm("停止 Codespace", "停止 ${cs.name}？未保存的编辑器状态可能丢失。", "停止") {
                 runBg(status, "停止中…", {
                     api.stopCodespace(cs.name)
@@ -138,18 +136,15 @@ private fun MainActivity.codespaceCard(
             }
         })
     }
+    return groupedSection(p, cs.name, R.drawable.ic_play, rows)
 }
 
 fun MainActivity.myCodespacesView(): View {
     val (scroll, col) = scrollColumn(p)
     val status = textView("", 14f, p.textDim)
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-    col.addView(textView(
-        "需要 codespace 权限；无权限或未开通时服务端会报错并如实显示。",
-        13f, p.textDim,
-    ))
-    col.addView(spacer(8))
-    col.addView(status)
+    col.addView(pageHeader(p, "我的 Codespaces", "需要 codespace 权限；无权限或未开通时服务端会报错并如实显示。"))
+    col.addView(csStatusRow(status))
     col.addView(holder)
     fun load() {
         holder.removeAllViews()
@@ -159,10 +154,7 @@ fun MainActivity.myCodespacesView(): View {
                 orientation = LinearLayout.VERTICAL
             }
             if (items.isEmpty()) {
-                inner.addView(textView(
-                    "暂无 Codespaces。到仓库页「运维 → Codespaces」创建。",
-                    15f, p.textDim,
-                ))
+                inner.addView(emptyState(p, "暂无 Codespaces。到仓库页「运维 → Codespaces」创建。"))
             }
             for (cs in items) inner.addView(codespaceCard(cs, status) { load() })
             inner
@@ -176,7 +168,8 @@ fun MainActivity.codespaceDetailView(name: String): View {
     val (scroll, col) = scrollColumn(p)
     val status = textView("", 14f, p.textDim)
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-    col.addView(status)
+    col.addView(pageHeader(p, "Codespace 详情", name))
+    col.addView(csStatusRow(status))
     col.addView(holder)
     fun load() {
         holder.removeAllViews()
@@ -185,34 +178,45 @@ fun MainActivity.codespaceDetailView(name: String): View {
             val inner = LinearLayout(this@codespaceDetailView).apply {
                 orientation = LinearLayout.VERTICAL
             }
-            inner.addView(card(p).apply {
-                addView(textView(cs.displayName ?: cs.name, 18f, p.text, bold = true))
-                addView(textView(cs.name, 13f, p.textFaint, mono = true))
-                val lines = listOfNotNull(
-                    "状态：${FinalTailLogic.codespaceStateLabel(cs.state)}",
-                    cs.repoFullName?.let { "仓库：$it" },
-                    cs.branch?.let { "分支：$it" },
-                    cs.machine?.let { "机器：$it" },
-                    cs.location?.let { "区域：$it" },
-                    cs.idleTimeoutMinutes?.let { "空闲超时：$it 分钟" },
-                    cs.createdAt?.let { "创建：${relativeTime(it, withTime = true)}" },
-                    cs.lastUsedAt?.let { "最近使用：${relativeTime(it, withTime = true)}" },
-                    cs.retentionExpiresAt?.let { "保留到期：${relativeTime(it, withTime = true)}" },
-                )
-                for (line in lines) addView(textView(line, 14f, p.textDim))
+            inner.addView(heroCard(p).apply {
+                addView(textView(cs.displayName ?: cs.name, Palette.T_TITLE, p.text, bold = true))
+                addView(textView(cs.name, Palette.T_CAPTION, p.textFaint, mono = true))
+                addView(spacer(Palette.SPACE_S))
+                addView(badge(
+                    p, FinalTailLogic.codespaceStateLabel(cs.state),
+                    p.accentSoft, p.accent,
+                ))
             })
+            val kvRows = mutableListOf<View>()
+            kvRows.add(keyValueRow(p, "状态", FinalTailLogic.codespaceStateLabel(cs.state)))
+            cs.repoFullName?.let { kvRows.add(keyValueRow(p, "仓库", it)) }
+            cs.branch?.let { kvRows.add(keyValueRow(p, "分支", it)) }
+            cs.machine?.let { kvRows.add(keyValueRow(p, "机器", it)) }
+            cs.location?.let { kvRows.add(keyValueRow(p, "区域", it)) }
+            cs.idleTimeoutMinutes?.let { kvRows.add(keyValueRow(p, "空闲超时", "$it 分钟")) }
+            cs.createdAt?.let {
+                kvRows.add(keyValueRow(p, "创建", relativeTime(it, withTime = true)))
+            }
+            cs.lastUsedAt?.let {
+                kvRows.add(keyValueRow(p, "最近使用", relativeTime(it, withTime = true)))
+            }
+            cs.retentionExpiresAt?.let {
+                kvRows.add(keyValueRow(p, "保留到期", relativeTime(it, withTime = true)))
+            }
+            inner.addView(groupedSection(p, "实例信息", R.drawable.ic_play, kvRows))
             inner.addView(primaryButton("在网页打开编辑器") {
                 openGithubWeb("codespaces/${cs.name}")
             })
+            val actionRows = mutableListOf<View>()
             if (FinalTailLogic.codespaceCanStart(cs.state)) {
-                inner.addView(primaryButton("启动") {
+                actionRows.add(navRow(p, R.drawable.ic_play, "启动", cs.name) {
                     runBg(status, "启动中…", {
                         api.startCodespace(cs.name); "已请求启动"
                     }) { load() }
                 })
             }
             if (FinalTailLogic.codespaceCanStop(cs.state)) {
-                inner.addView(ghostButton("停止") {
+                actionRows.add(navRow(p, R.drawable.ic_circle, "停止", cs.name) {
                     confirm("停止 Codespace", "停止 ${cs.name}？", "停止") {
                         runBg(status, "停止中…", {
                             api.stopCodespace(cs.name); "已请求停止"
@@ -220,7 +224,7 @@ fun MainActivity.codespaceDetailView(name: String): View {
                     }
                 })
             }
-            inner.addView(ghostButton("导出未提交改动") {
+            actionRows.add(navRow(p, R.drawable.ic_download, "导出未提交改动", "导出为新分支，服务端异步执行") {
                 confirm(
                     "导出改动",
                     "把 ${cs.name} 的未提交改动导出为新分支？导出在服务端异步执行。",
@@ -234,7 +238,11 @@ fun MainActivity.codespaceDetailView(name: String): View {
                     })
                 }
             })
-            inner.addView(dangerButton(p, "删除 Codespace") {
+            if (actionRows.isNotEmpty()) {
+                inner.addView(groupedSection(p, "操作", R.drawable.ic_play, actionRows))
+            }
+            inner.addView(groupedSection(p, "危险区", R.drawable.ic_key, listOf(
+                navRow(p, R.drawable.ic_key, "删除 Codespace", "实例与未提交改动全部丢失", danger = true) {
                 confirmTyped(
                     "删除 Codespace",
                     "删除 ${cs.name} 后实例与未提交改动全部丢失，不可恢复。",
@@ -244,7 +252,8 @@ fun MainActivity.codespaceDetailView(name: String): View {
                         api.deleteCodespace(cs.name); "已删除 ${cs.name}"
                     }) { onBackPressed() }
                 }
-            })
+                },
+            )))
             inner
         }
     }
@@ -257,12 +266,11 @@ fun MainActivity.repoCodespacesView(repo: Repo): View {
     val (scroll, col) = scrollColumn(p)
     val status = textView("", 14f, p.textDim)
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-    col.addView(textView(
+    col.addView(pageHeader(
+        p, "仓库 Codespaces",
         "${repo.fullName} · 创建需要仓库写权限与 codespace 权限；计费按 GitHub 规则走账号额度。",
-        13f, p.textDim,
     ))
-    col.addView(spacer(8))
-    col.addView(status)
+    col.addView(csStatusRow(status))
     col.addView(holder)
     fun load() {
         holder.removeAllViews()
@@ -274,46 +282,44 @@ fun MainActivity.repoCodespacesView(repo: Repo): View {
             val inner = LinearLayout(this@repoCodespacesView).apply {
                 orientation = LinearLayout.VERTICAL
             }
-            inner.addView(sectionTitle(p, "本仓库 Codespaces ${items.size}"))
+            inner.addView(groupLabel(p, "本仓库 Codespaces ${items.size}", R.drawable.ic_play))
             if (items.isEmpty()) {
-                inner.addView(textView("暂无（或无权限查看全部）。", 15f, p.textDim))
+                inner.addView(emptyState(p, "暂无（或无权限查看全部）。"))
             }
             for (cs in items) inner.addView(codespaceCard(cs, status) { load() })
             if (machines.isNotEmpty()) {
-                inner.addView(sectionTitle(p, "可用机器类型"))
-                for (m in machines) {
-                    inner.addView(card(p).apply {
-                        addView(textView(m.displayName ?: m.name, 15f, p.text, bold = true))
-                        addView(textView(
+                inner.addView(groupedSection(
+                    p, "可用机器类型", R.drawable.ic_code,
+                    machines.map { m ->
+                        keyValueRow(
+                            p, m.displayName ?: m.name,
                             listOfNotNull(
-                                m.name,
                                 m.cpus?.let { "$it 核" },
                                 m.memoryGb?.let { "内存 ${it}GB" },
                                 m.storageGb?.let { "存储 ${it}GB" },
                                 m.prebuildAvailability?.let { "预构建 $it" },
-                            ).joinToString(" · "),
-                            13f, p.textDim, mono = true,
-                        ))
-                    })
-                }
+                            ).joinToString(" · ").ifBlank { m.name },
+                        )
+                    },
+                ))
             }
             inner
         }
     }
     load()
 
-    col.addView(sectionTitle(p, "创建 Codespace"))
     val refInput = input(p, "分支/ref（空=${repo.defaultBranch}）")
     val machineInput = input(p, "机器名（空=默认，如 basicLinux32gb）", mono = true)
     val locationInput = input(p, "区域（空=自动，如 EastUs）")
     val displayInput = input(p, "显示名（可空）")
     val idleInput = input(p, "空闲超时分钟 5..240（可空）")
-    col.addView(fieldLabel(p, "分支 / ref")); col.addView(refInput)
-    col.addView(fieldLabel(p, "机器类型")); col.addView(machineInput)
-    col.addView(fieldLabel(p, "区域")); col.addView(locationInput)
-    col.addView(fieldLabel(p, "显示名")); col.addView(displayInput)
-    col.addView(fieldLabel(p, "空闲超时（分钟）")); col.addView(idleInput)
-    col.addView(spacer(10))
+    col.addView(groupedSection(p, "创建 Codespace", R.drawable.ic_play, listOf(
+        csFieldRow("分支 / ref", refInput),
+        csFieldRow("机器类型", machineInput),
+        csFieldRow("区域", locationInput),
+        csFieldRow("显示名", displayInput),
+        csFieldRow("空闲超时（分钟）", idleInput),
+    )))
     col.addView(primaryButton("创建") {
         val idleText = idleInput.text.toString().trim()
         val idle = if (idleText.isEmpty()) null else idleText.toIntOrNull()
@@ -347,12 +353,11 @@ fun MainActivity.orgCodespacesView(org: String): View {
     val (scroll, col) = scrollColumn(p)
     val status = textView("", 14f, p.textDim)
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-    col.addView(textView(
+    col.addView(pageHeader(
+        p, "组织 Codespaces",
         "组织 @$org 的全部 Codespaces；需要组织管理员权限，无权限如实报错。",
-        13f, p.textDim,
     ))
-    col.addView(spacer(8))
-    col.addView(status)
+    col.addView(csStatusRow(status))
     col.addView(holder)
     fun load() {
         holder.removeAllViews()
@@ -361,7 +366,7 @@ fun MainActivity.orgCodespacesView(org: String): View {
             val inner = LinearLayout(this@orgCodespacesView).apply {
                 orientation = LinearLayout.VERTICAL
             }
-            if (items.isEmpty()) inner.addView(textView("组织内暂无 Codespaces。", 15f, p.textDim))
+            if (items.isEmpty()) inner.addView(emptyState(p, "组织内暂无 Codespaces。"))
             for (cs in items) inner.addView(codespaceCard(cs, status) { load() })
             inner
         }
@@ -397,16 +402,14 @@ private fun MainActivity.scopedSecretsView(
     val (scroll, col) = scrollColumn(p)
     val status = textView("", 14f, p.textDim)
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-    col.addView(card(p).apply {
-        addView(textView(title, 16f, p.text, bold = true))
-        addView(textView(note, 14f, p.textDim))
-        addView(textView(
-            "值经 sealed box 加密上传，GitHub 端不可读回；本屏已禁止截屏。" +
-                "保存后只能覆盖或删除。粘贴值后请清空剪贴板。",
-            14f, p.textDim,
-        ))
-    })
-    col.addView(status)
+    col.addView(pageHeader(p, title, note))
+    col.addView(banner(
+        p,
+        "值经 sealed box 加密上传，GitHub 端不可读回；本屏已禁止截屏。" +
+            "保存后只能覆盖或删除。粘贴值后请清空剪贴板。",
+        BannerKind.WARNING,
+    ))
+    col.addView(csStatusRow(status))
     col.addView(holder)
 
     val nameInput = input(p, "名称，如 API_TOKEN", mono = true)
@@ -431,57 +434,55 @@ private fun MainActivity.scopedSecretsView(
             val inner = LinearLayout(this@scopedSecretsView).apply {
                 orientation = LinearLayout.VERTICAL
             }
-            if (items.isEmpty()) inner.addView(textView("暂无 Secrets。", 15f, p.textDim))
+            if (items.isEmpty()) {
+                inner.addView(groupLabel(p, "Secrets", R.drawable.ic_key))
+                inner.addView(emptyState(p, "暂无 Secrets。"))
+            }
             for (item in items) {
-                inner.addView(card(p).apply {
-                    addView(textView(item.name, 15f, p.text, bold = true, mono = true))
-                    addView(textView(
-                        listOfNotNull(
-                            item.visibility?.let { "可见性 $it" },
-                            item.updatedAt?.let { "更新 ${relativeTime(it)}" },
-                        ).joinToString(" · ").ifBlank { "值不可读回" },
-                        13f, p.textDim,
-                    ))
-                    addView(spacer(6))
-                    addView(ghostButton("覆盖此 Secret") { nameInput.setText(item.name) })
-                    if (reposLoad != null && reposSet != null) {
-                        addView(ghostButton("可见仓库（selected）") {
-                            push("可见仓库") {
-                                secretReposView(item.name, reposLoad, reposSet)
-                            }
-                        })
-                    }
-                    addView(dangerButton(p, "删除") {
-                        confirm(
-                            "删除 Secret",
-                            "删除 ${item.name}？依赖它的工作流/Codespaces 将拿不到该值。",
-                            "删除",
-                        ) {
-                            runBg(status, "删除中…", {
-                                delete(item.name); "已删除 ${item.name}"
-                            }) { loadList() }
+                val rows = mutableListOf<View>()
+                rows.add(navRow(
+                    p, R.drawable.ic_key, item.name,
+                    listOfNotNull(
+                        item.visibility?.let { "可见性 $it" },
+                        item.updatedAt?.let { "更新 ${relativeTime(it)}" },
+                    ).joinToString(" · ").ifBlank { "值不可读回" } + " · 点按覆盖",
+                ) { nameInput.setText(item.name) })
+                if (reposLoad != null && reposSet != null) {
+                    rows.add(navRow(p, R.drawable.ic_repo, "可见仓库（selected）", item.name) {
+                        push("可见仓库") {
+                            secretReposView(item.name, reposLoad, reposSet)
                         }
                     })
+                }
+                rows.add(navRow(p, R.drawable.ic_key, "删除", item.name, danger = true) {
+                    confirm(
+                        "删除 Secret",
+                        "删除 ${item.name}？依赖它的工作流/Codespaces 将拿不到该值。",
+                        "删除",
+                    ) {
+                        runBg(status, "删除中…", {
+                            delete(item.name); "已删除 ${item.name}"
+                        }) { loadList() }
+                    }
                 })
+                inner.addView(groupedSection(p, item.name, R.drawable.ic_key, rows))
             }
             inner
         }
     }
     loadList()
 
-    col.addView(sectionTitle(p, "新增 / 更新"))
-    col.addView(fieldLabel(p, "名称")); col.addView(nameInput)
-    col.addView(fieldLabel(p, "值")); col.addView(valueInput)
+    val formRows = mutableListOf<View>()
+    formRows.add(csFieldRow("名称", nameInput))
+    formRows.add(csFieldRow("值", valueInput))
     if (orgStyle) {
-        col.addView(fieldLabel(p, "可见性"))
         renderVis()
-        col.addView(visHolder)
+        formRows.add(csFieldRow("可见性", visHolder))
     }
     if (orgStyle || allowRepoIds) {
-        col.addView(fieldLabel(p, "可见仓库 ID"))
-        col.addView(repoIdsInput)
+        formRows.add(csFieldRow("可见仓库 ID", repoIdsInput))
     }
-    col.addView(spacer(10))
+    col.addView(groupedSection(p, "新增 / 更新", R.drawable.ic_key, formRows))
     val saveBtn = primaryButton("加密保存") {}
     saveBtn.setOnClickListener {
         val name = nameInput.text.toString().trim()
@@ -538,12 +539,11 @@ private fun MainActivity.secretReposView(
     val (scroll, col) = scrollColumn(p)
     val status = textView("", 14f, p.textDim)
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-    col.addView(textView(
+    col.addView(pageHeader(
+        p, "可见仓库",
         "Secret $secretName 当前可见仓库（visibility=selected 时生效）。",
-        13f, p.textDim,
     ))
-    col.addView(spacer(8))
-    col.addView(status)
+    col.addView(csStatusRow(status))
     col.addView(holder)
     fun load() {
         holder.removeAllViews()
@@ -552,21 +552,22 @@ private fun MainActivity.secretReposView(
             val inner = LinearLayout(this@secretReposView).apply {
                 orientation = LinearLayout.VERTICAL
             }
-            if (repos.isEmpty()) inner.addView(textView("暂无可见仓库。", 15f, p.textDim))
-            for (r in repos) {
-                inner.addView(card(p).apply {
-                    addView(textView(r.fullName, 15f, p.text, bold = true))
-                    addView(textView("仓库 ID ${r.id}", 13f, p.textDim, mono = true))
-                })
+            if (repos.isEmpty()) {
+                inner.addView(emptyState(p, "暂无可见仓库。"))
+            } else {
+                inner.addView(groupedSection(
+                    p, "当前可见仓库 ${repos.size}", R.drawable.ic_repo,
+                    repos.map { r -> keyValueRow(p, r.fullName, "ID ${r.id}", monoValue = true) },
+                ))
             }
             inner
         }
     }
     load()
     val idsInput = input(p, "整表替换：仓库 ID 逗号分隔", mono = true)
-    col.addView(fieldLabel(p, "整表替换可见仓库"))
-    col.addView(idsInput)
-    col.addView(spacer(10))
+    col.addView(groupedSection(p, "整表替换可见仓库", R.drawable.ic_repo, listOf(
+        csFieldRow("仓库 ID（逗号分隔）", idsInput),
+    )))
     col.addView(primaryButton("保存整表") {
         val ids = FinalTailLogic.parseRepoIds(idsInput.text.toString())
         if (ids == null || ids.isEmpty()) {

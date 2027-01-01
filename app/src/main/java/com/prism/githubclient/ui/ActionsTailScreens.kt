@@ -1,9 +1,11 @@
 package com.prism.githubclient.ui
 
+import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.prism.githubclient.MainActivity
+import com.prism.githubclient.R
 import com.prism.githubclient.api.Job
 import com.prism.githubclient.api.Repo
 import com.prism.githubclient.api.RunDetail
@@ -73,20 +75,82 @@ import com.prism.githubclient.core.Json
 
 // ---- 通用小件（组织面共用）----
 
+/** 分组卡内边距行（说明/表单块），分隔线缩进与 navRow 对齐。组织面共用。 */
+internal fun MainActivity.actPadRow(init: LinearLayout.() -> Unit): View =
+    LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(16), dp(12), dp(16), dp(12))
+        tag = Palette.PAD_CARD_H
+        init()
+    }
+
+/** 分组卡内说明行。 */
+internal fun MainActivity.actDescRow(text: String, color: Int = p.textDim): View =
+    actPadRow { addView(textView(text, Palette.T_BODY_SMALL, color)) }
+
+/** 分组卡内按钮行：按钮全宽胶囊，边距由行内边距承担。 */
+internal fun MainActivity.actButtonRow(button: View): View = actPadRow {
+    (button.layoutParams as? LinearLayout.LayoutParams)?.bottomMargin = 0
+    addView(button)
+}
+
+/** 运行状态彩色胶囊（成功绿/失败红/进行中蓝/其余灰）。 */
+internal fun MainActivity.actStateBadge(status: String, conclusion: String?): View {
+    val (bg, fg) = when (conclusion ?: status) {
+        "success" -> p.successSoft to p.success
+        "failure", "timed_out", "startup_failure", "action_required" ->
+            p.dangerSoft to p.danger
+        "in_progress", "queued", "waiting", "pending", "requested" ->
+            p.accentSoft to p.accent
+        else -> p.surfaceMuted to p.textDim
+    }
+    return badge(p, actStateText(status, conclusion), bg, fg)
+}
+
+/**
+ * 循环选择行（row56）：左标签 + 右当前值彩色胶囊 + 箭头，点按切下一项。
+ * 返回行视图与当前值读取器；无可选项时点按无动作、值为空串。
+ */
 internal fun MainActivity.actCyclePicker(
     label: String, options: List<Pair<String, String>>, initialValue: String? = null,
 ): Pair<View, () -> String> {
     var idx = options.indexOfFirst { it.first == initialValue }.coerceAtLeast(0)
-    val btn = ghostButton(if (options.isEmpty()) "无可选项" else options[idx].second) {}
-    btn.setOnClickListener {
-        if (options.isEmpty()) return@setOnClickListener
-        idx = (idx + 1) % options.size
-        btn.text = options[idx].second
+    val valueBadge = badge(
+        p, if (options.isEmpty()) "无可选项" else options[idx].second,
+        p.accentSoft, p.accent,
+    )
+    val row = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        minimumHeight = dp(Palette.ROW_MIN_H)
+        setPadding(dp(16), dp(10), dp(14), dp(10))
+        background = rowPressedBg(p)
+        isClickable = true
+        isFocusable = true
+        contentDescription = label
+        tag = Palette.PAD_CARD_H
+        addView(textView(label, Palette.T_BODY, p.text, maxLines = 2).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f,
+            )
+        })
+        addView(valueBadge.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { leftMargin = dp(12) }
+        })
+        addView(textView("›", 20f, p.textFaint).apply {
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            setPadding(dp(6), 0, 0, 0)
+        })
+        setOnClickListener {
+            if (options.isEmpty()) return@setOnClickListener
+            idx = (idx + 1) % options.size
+            valueBadge.text = options[idx].second
+        }
     }
-    val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-    col.addView(fieldLabel(p, label))
-    col.addView(btn)
-    return col to { if (options.isEmpty()) "" else options[idx].first }
+    return row to { if (options.isEmpty()) "" else options[idx].first }
 }
 
 internal fun actFmtTime(iso: String?): String =
@@ -105,51 +169,52 @@ internal fun actStateText(status: String, conclusion: String?): String =
     else "$status / $conclusion"
 
 /** 区块加载失败卡：无权限/未开启如实报，不吞错。 */
-internal fun MainActivity.actErrorCard(what: String, e: Exception): View = card(p).apply {
-    addView(textView("$what 读取失败：${e.message}", 14f, p.danger))
-    addView(textView(
-        "此区多需仓库/组织管理权限；无权限或功能未开启时服务端会拒绝。",
-        13f, p.textDim,
+internal fun MainActivity.actErrorCard(what: String, e: Exception): View =
+    groupedSection(p, what, R.drawable.ic_health, listOf(
+        actPadRow {
+            addView(badge(p, "读取失败", p.dangerSoft, p.danger))
+            addView(spacer(6))
+            addView(textView("$what 读取失败：${e.message}", 14f, p.danger))
+            addView(textView(
+                "此区多需仓库/组织管理权限；无权限或功能未开启时服务端会拒绝。",
+                13f, p.textDim,
+            ))
+        },
     ))
-}
 
 // ---- 长尾总入口（挂 Actions 主页）----
 
 fun MainActivity.actionsTailHubView(repo: Repo): View {
     val (scroll, col) = scrollColumn(p)
-    col.addView(textView(
+    col.addView(pageHeader(
+        p, "Actions 长尾",
         "${repo.fullName} · 以下功能多需仓库管理或 Actions 写权限；无权限时各页如实显示失败原因。",
-        14f, p.textDim,
     ))
-    col.addView(spacer(10))
-    val entries = listOf(
-        Triple("权限细项", "allowed actions/access/选定清单/保留期/fork 审批", {
-            push("Actions 权限细项") { repoActionsPermsView(repo) }
-        }),
-        Triple("缓存", "用量、缓存列表/删除、存储与保留上限", {
+    col.addView(groupedSection(p, "功能", R.drawable.ic_play, listOf(
+        navRow(
+            p, R.drawable.ic_key, "权限细项",
+            "allowed actions/access/选定清单/保留期/fork 审批",
+        ) { push("Actions 权限细项") { repoActionsPermsView(repo) } },
+        navRow(p, R.drawable.ic_circle, "缓存", "用量、缓存列表/删除、存储与保留上限") {
             push("Actions 缓存") { repoCacheView(repo) }
-        }),
-        Triple("自托管 Runner", "列表/删除、注册与移除 token、下载包信息", {
-            push("自托管 Runner") { repoRunnersView(repo) }
-        }),
-        Triple("repository_dispatch 触发", "按 event_type 触发声明了该事件的工作流", {
-            push("repository_dispatch") { repoDispatchView(repo) }
-        }),
-        Triple("新建工作流文件", "在 .github/workflows/ 下新建 .yml 并提交", {
-            push("新建工作流文件") { workflowFileEditView(repo, null) }
-        }),
-    )
-    for ((title, desc, action) in entries) {
-        col.addView(card(p).apply {
-            addView(textView(title, 16f, p.text, bold = true))
-            addView(textView(desc, 14f, p.textDim))
-            setOnClickListener { action() }
-        })
-    }
-    col.addView(textView(
+        },
+        navRow(
+            p, R.drawable.ic_play, "自托管 Runner",
+            "列表/删除、注册与移除 token、下载包信息",
+        ) { push("自托管 Runner") { repoRunnersView(repo) } },
+        navRow(
+            p, R.drawable.ic_code, "repository_dispatch 触发",
+            "按 event_type 触发声明了该事件的工作流",
+        ) { push("repository_dispatch") { repoDispatchView(repo) } },
+        navRow(
+            p, R.drawable.ic_file, "新建工作流文件",
+            "在 .github/workflows/ 下新建 .yml 并提交",
+        ) { push("新建工作流文件") { workflowFileEditView(repo, null) } },
+    )))
+    col.addView(banner(
+        p,
         "工作流启用/停用、按工作流看运行与用量：点 Actions 主页某个工作流的「详情」。" +
             "运行尝试/批准/待审部署：在运行详情点「运行长尾」。",
-        13f, p.textDim,
     ))
     return scroll
 }
@@ -169,16 +234,32 @@ fun MainActivity.workflowDetailView(repo: Repo, workflow: Workflow): View {
         async(headHolder) {
             val wf = api.workflowById(repo.owner, repo.name, workflow.id)
             val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            inner.addView(card(p).apply {
-                addView(textView(wf.name.ifBlank { wf.path }, 17f, p.text, bold = true))
+            inner.addView(heroCard(p).apply {
+                addView(LinearLayout(this@workflowDetailView).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    addView(textView(
+                        wf.name.ifBlank { wf.path }, 17f, p.text, bold = true,
+                    ).apply {
+                        layoutParams = LinearLayout.LayoutParams(
+                            0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f,
+                        )
+                    })
+                    addView(badge(
+                        p, ActionsTailLogic.workflowStateLabel(wf.state),
+                        if (wf.state == "active") p.successSoft else p.dangerSoft,
+                        if (wf.state == "active") p.success else p.danger,
+                    ))
+                })
+                addView(spacer(6))
                 addView(textView(wf.path, 13f, p.textDim, mono = true))
-                addView(textView(
-                    ActionsTailLogic.workflowStateLabel(wf.state), 14f,
-                    if (wf.state == "active") p.success else p.danger, bold = true,
-                ))
             })
+            val opRows = mutableListOf<View>()
             if (wf.state == "active") {
-                inner.addView(dangerButton(p, "停用工作流") {
+                opRows.add(navRow(
+                    p, R.drawable.ic_circle, "停用工作流",
+                    "停用后触发不再运行，手动触发也会被拒", danger = true,
+                ) {
                     confirm(
                         "停用工作流",
                         "停用「${wf.name.ifBlank { wf.path }}」后其触发将不再运行，手动触发也会被拒。确认停用？",
@@ -191,7 +272,9 @@ fun MainActivity.workflowDetailView(repo: Repo, workflow: Workflow): View {
                     }
                 })
             } else {
-                inner.addView(primaryButton("启用工作流") {
+                opRows.add(navRow(
+                    p, R.drawable.ic_play, "启用工作流", "启用后触发恢复运行",
+                ) {
                     confirm(
                         "启用工作流",
                         "启用「${wf.name.ifBlank { wf.path }}」后其触发恢复运行。确认启用？",
@@ -204,14 +287,15 @@ fun MainActivity.workflowDetailView(repo: Repo, workflow: Workflow): View {
                     }
                 })
             }
-            inner.addView(ghostButton("手动触发") {
-                push("手动触发") { dispatchView(repo, wf) }
-            })
+            opRows.add(navRow(
+                p, R.drawable.ic_play, "手动触发", "填写 ref 与 inputs 后触发运行",
+            ) { push("手动触发") { dispatchView(repo, wf) } })
             if (ActionsTailLogic.isWorkflowPath(wf.path)) {
-                inner.addView(ghostButton("编辑工作流文件") {
-                    push("编辑工作流文件") { workflowFileEditView(repo, wf.path) }
-                })
+                opRows.add(navRow(
+                    p, R.drawable.ic_file, "编辑工作流文件", "编辑 YAML 并提交（红色确认）",
+                ) { push("编辑工作流文件") { workflowFileEditView(repo, wf.path) } })
             }
+            inner.addView(groupedSection(p, "操作", R.drawable.ic_play, opRows))
             inner
         }
     }
@@ -220,25 +304,30 @@ fun MainActivity.workflowDetailView(repo: Repo, workflow: Workflow): View {
         async(runsHolder) {
             val items = api.workflowRunsOf(repo.owner, repo.name, workflow.id, runsPage)
             val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            if (items.isEmpty()) inner.addView(textView("暂无运行记录", 15f, p.textDim))
-            for (run in items) {
-                inner.addView(card(p).apply {
-                    addView(textView(
-                        run.name.ifBlank { "运行 #${run.id}" }, 15f, p.text, bold = true,
-                    ))
-                    addView(textView(
-                        "${actStateText(run.status, run.conclusion)} · ${run.branch ?: ""} · " +
-                            "${run.event ?: ""} · ${actFmtTime(run.createdAt)}",
-                        13f, actStateColor(run.status, run.conclusion),
-                    ))
-                    setOnClickListener { push("运行详情") { runDetailView(repo, run) } }
-                })
-            }
-            if (items.size >= 30) {
-                inner.addView(ghostButton("下一页运行") { runsPage++; loadRuns() })
-            }
-            if (runsPage > 1) {
-                inner.addView(ghostButton("回到第一页") { runsPage = 1; loadRuns() })
+            if (items.isEmpty()) {
+                inner.addView(emptyState(p, "暂无运行记录"))
+            } else {
+                val runRows = mutableListOf<View>()
+                for (run in items) {
+                    runRows.add(navRow(
+                        p, R.drawable.ic_play, run.name.ifBlank { "运行 #${run.id}" },
+                        "${run.branch ?: ""} · ${run.event ?: ""} · ${actFmtTime(run.createdAt)}",
+                        trailing = actStateText(run.status, run.conclusion),
+                    ) { push("运行详情") { runDetailView(repo, run) } })
+                }
+                if (items.size >= 30) {
+                    runRows.add(navRow(
+                        p, R.drawable.ic_note, "下一页运行", "查看更早的运行记录",
+                    ) { runsPage++; loadRuns() })
+                }
+                if (runsPage > 1) {
+                    runRows.add(navRow(
+                        p, R.drawable.ic_note, "回到第一页", "回到最近的运行记录",
+                    ) { runsPage = 1; loadRuns() })
+                }
+                inner.addView(groupedSection(
+                    p, "运行记录（${items.size}）", R.drawable.ic_note, runRows,
+                ))
             }
             inner
         }
@@ -249,11 +338,12 @@ fun MainActivity.workflowDetailView(repo: Repo, workflow: Workflow): View {
             val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             try {
                 val timing = api.workflowTiming(repo.owner, repo.name, workflow.id)
-                inner.addView(card(p).apply {
-                    ActionsTailLogic.timingLines(timing).forEach {
-                        addView(textView(it, 14f, p.text))
-                    }
-                })
+                val lines = ActionsTailLogic.timingLines(timing)
+                inner.addView(groupedSection(
+                    p, "用量明细", R.drawable.ic_bar,
+                    if (lines.isEmpty()) listOf(keyValueRow(p, "用量", "暂无数据"))
+                    else lines.map { actDescRow(it, p.text) },
+                ))
             } catch (e: Exception) {
                 inner.addView(actErrorCard("工作流用量", e))
             }
@@ -261,11 +351,14 @@ fun MainActivity.workflowDetailView(repo: Repo, workflow: Workflow): View {
         }
     }
 
+    col.addView(pageHeader(
+        p, workflow.name.ifBlank { workflow.path }, "${repo.fullName} · ${workflow.path}",
+    ))
     col.addView(headHolder)
     col.addView(status)
-    col.addView(sectionTitle(p, "该工作流的运行"))
+    col.addView(groupLabel(p, "该工作流的运行", R.drawable.ic_note))
     col.addView(runsHolder)
-    col.addView(sectionTitle(p, "用量（timing）"))
+    col.addView(groupLabel(p, "用量（timing）", R.drawable.ic_bar))
     col.addView(timingHolder)
     loadHead(); loadRuns(); loadTiming()
     return scroll
@@ -276,13 +369,16 @@ fun MainActivity.workflowDetailView(repo: Repo, workflow: Workflow): View {
 fun MainActivity.workflowFileEditView(repo: Repo, existingPath: String?): View {
     val (scroll, col) = scrollColumn(p)
     val status = textView("", 14f, p.textDim)
-    col.addView(card(p).apply {
-        addView(textView(
-            "工作流文件提交后可能立即触发 Actions 运行，并以仓库权限执行其中命令。" +
-                "保存与删除都要输入文件名红色确认。需要 Workflows 写权限。",
-            14f, p.danger,
-        ))
-    })
+    col.addView(pageHeader(
+        p, if (existingPath == null) "新建工作流文件" else "编辑工作流文件",
+        "${repo.fullName} · .github/workflows/",
+    ))
+    col.addView(banner(
+        p,
+        "工作流文件提交后可能立即触发 Actions 运行，并以仓库权限执行其中命令。" +
+            "保存与删除都要输入文件名红色确认。需要 Workflows 写权限。",
+        BannerKind.DANGER,
+    ))
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     col.addView(holder)
     col.addView(status)
@@ -302,16 +398,16 @@ fun MainActivity.workflowFileEditView(repo: Repo, existingPath: String?): View {
                 existingText = null
             }
             val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            inner.addView(card(p).apply {
-                addView(textView(
+            inner.addView(groupedSection(p, "文件", R.drawable.ic_file, listOf(
+                keyValueRow(
+                    p, "状态",
                     when {
                         existingPath == null -> "新建工作流文件"
                         existingText == null -> "$existingPath 在分支 $branch0 上不存在，保存将新建。"
                         else -> "编辑 $existingPath（sha ${(existingSha ?: "").take(12)}）"
                     },
-                    15f, p.text, bold = true,
-                ))
-            })
+                ),
+            )))
             val pathInput = input(
                 p, "文件名，如 build.yml", existingPath ?: "", mono = true,
             )
@@ -325,21 +421,24 @@ fun MainActivity.workflowFileEditView(repo: Repo, existingPath: String?): View {
                 if (existingPath == null) "ci: add workflow" else "ci: update workflow",
                 mono = true,
             )
-            inner.addView(fieldLabel(p, "路径（.github/workflows/ 直下 .yml/.yaml）"))
-            inner.addView(pathInput)
-            inner.addView(fieldLabel(p, "分支"))
-            inner.addView(branchInput)
-            inner.addView(fieldLabel(p, "内容（YAML，空格缩进，不能用 Tab）"))
-            inner.addView(editor)
-            inner.addView(ghostButton("用模板填充编辑器（覆盖当前内容）") {
-                val name = pathInput.text.toString()
-                    .substringAfterLast('/').substringBeforeLast('.')
-                editor.setText(ActionsTailLogic.workflowTemplate(name))
-                status.text = "已生成模板，可继续编辑后保存"
+            inner.addView(groupLabel(p, "路径与内容", R.drawable.ic_code))
+            inner.addView(card(p).apply {
+                addView(fieldLabel(p, "路径（.github/workflows/ 直下 .yml/.yaml）"))
+                addView(pathInput)
+                addView(fieldLabel(p, "分支"))
+                addView(branchInput)
+                addView(fieldLabel(p, "内容（YAML，空格缩进，不能用 Tab）"))
+                addView(editor)
+                addView(spacer(8))
+                addView(ghostButton("用模板填充编辑器（覆盖当前内容）") {
+                    val name = pathInput.text.toString()
+                        .substringAfterLast('/').substringBeforeLast('.')
+                    editor.setText(ActionsTailLogic.workflowTemplate(name))
+                    status.text = "已生成模板，可继续编辑后保存"
+                })
+                addView(fieldLabel(p, "提交信息"))
+                addView(messageInput)
             })
-            inner.addView(fieldLabel(p, "提交信息"))
-            inner.addView(messageInput)
-            inner.addView(spacer(8))
             inner.addView(dangerButton(p, "保存工作流文件") {
                 val path = ActionsTailLogic.normalizeWorkflowPath(
                     pathInput.text.toString(),
@@ -427,26 +526,26 @@ fun MainActivity.runTailView(repo: Repo, run: WorkflowRun): View {
             val detail = api.runAttemptDetail(repo.owner, repo.name, run.id, attempt)
             val jobs = api.runAttemptJobs(repo.owner, repo.name, run.id, attempt)
             val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            inner.addView(card(p).apply {
-                addView(textView(
-                    "尝试 #$attempt · ${actStateText(detail.run.status, detail.run.conclusion)}",
-                    15f, actStateColor(detail.run.status, detail.run.conclusion), bold = true,
-                ))
-                addView(textView(
-                    "开始 ${actFmtTime(detail.runStartedAt)} · 更新 ${actFmtTime(detail.updatedAt)}",
-                    13f, p.textDim,
-                ))
-            })
-            if (jobs.isEmpty()) inner.addView(textView("该尝试暂无 job", 15f, p.textDim))
+            inner.addView(groupedSection(p, "尝试 #$attempt", R.drawable.ic_play, listOf(
+                keyValueRow(
+                    p, "状态", actStateText(detail.run.status, detail.run.conclusion),
+                    valueColor = actStateColor(detail.run.status, detail.run.conclusion),
+                ),
+                keyValueRow(p, "开始", actFmtTime(detail.runStartedAt)),
+                keyValueRow(p, "更新", actFmtTime(detail.updatedAt)),
+            )))
+            if (jobs.isEmpty()) inner.addView(emptyState(p, "该尝试暂无 job"))
             for (job in jobs) inner.addView(actJobCard(repo, job))
-            inner.addView(ghostButton("下载该尝试日志 zip") {
+            inner.addView(groupedSection(p, "日志", R.drawable.ic_download, listOf(
+                navRow(p, R.drawable.ic_download, "下载该尝试日志 zip", "进下载中心流式下载") {
                 enqueueDownload(DownloadRecord(
                     id = "", kind = DownloadKind.RUN_LOGS,
                     owner = repo.owner, repo = repo.name, refId = run.id,
                     aux1 = attempt.toString(),
                     fileName = "run-${run.id}-attempt-$attempt-logs.zip",
                 ))
-            })
+                },
+            )))
             inner
         }
     }
@@ -459,16 +558,17 @@ fun MainActivity.runTailView(repo: Repo, run: WorkflowRun): View {
             inner.addView(actRunDetailCard(detail))
             val attempts = ActionsTailLogic.attemptNumbers(detail.runAttempt)
             if (attempts.size > 1 || detail.runAttempt > 1) {
-                inner.addView(fieldLabel(p, "查看尝试（点击切换）"))
                 val (picker, value) = actCyclePicker(
-                    "尝试号",
+                    "尝试号（点击切换）",
                     attempts.map { it.toString() to "尝试 #$it" },
                     detail.runAttempt.toString(),
                 )
-                inner.addView(picker)
-                inner.addView(ghostButton("查看所选尝试") {
-                    loadAttempt(value().toLongOrNull() ?: detail.runAttempt)
-                })
+                inner.addView(groupedSection(p, "查看尝试", R.drawable.ic_note, listOf(
+                    picker,
+                    navRow(p, R.drawable.ic_note, "查看所选尝试", "加载所选尝试的详情与 Jobs") {
+                        loadAttempt(value().toLongOrNull() ?: detail.runAttempt)
+                    },
+                )))
             }
             if (selectedAttempt == 0L) {
                 // 首次进入默认展示当前尝试（post 到主线程再加载，避免嵌套 async）
@@ -483,11 +583,12 @@ fun MainActivity.runTailView(repo: Repo, run: WorkflowRun): View {
             val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             try {
                 val timing = api.runTiming(repo.owner, repo.name, run.id)
-                inner.addView(card(p).apply {
-                    ActionsTailLogic.timingLines(timing).forEach {
-                        addView(textView(it, 14f, p.text))
-                    }
-                })
+                val lines = ActionsTailLogic.timingLines(timing)
+                inner.addView(groupedSection(
+                    p, "用量明细", R.drawable.ic_bar,
+                    if (lines.isEmpty()) listOf(keyValueRow(p, "用量", "暂无数据"))
+                    else lines.map { actDescRow(it, p.text) },
+                ))
             } catch (e: Exception) {
                 inner.addView(actErrorCard("运行用量", e))
             }
@@ -495,10 +596,19 @@ fun MainActivity.runTailView(repo: Repo, run: WorkflowRun): View {
         }
     }
 
+    col.addView(pageHeader(
+        p, "运行长尾",
+        "${run.name.ifBlank { "运行 #${run.id}" }} · ${repo.fullName}",
+    ))
     col.addView(headHolder)
-    col.addView(sectionTitle(p, "操作"))
-    col.addView(ghostButton("刷新详情与用量") { loadHead(); loadTiming() })
-    col.addView(ghostButton("批准等待中的运行（fork PR）") {
+    val runOpRows = mutableListOf<View>()
+    runOpRows.add(navRow(
+        p, R.drawable.ic_play, "刷新详情与用量", "重新读取运行详情与 timing",
+    ) { loadHead(); loadTiming() })
+    runOpRows.add(navRow(
+        p, R.drawable.ic_check, "批准等待中的运行（fork PR）",
+        "批准后将执行外部贡献者代码",
+    ) {
         confirm(
             "批准运行",
             "批准运行 #${run.id}？仅等待审批的 fork PR 运行可批准，批准后将执行外部贡献者代码。",
@@ -510,10 +620,13 @@ fun MainActivity.runTailView(repo: Repo, run: WorkflowRun): View {
             }) { loadHead() }
         }
     })
-    col.addView(ghostButton("待审部署（环境审批）") {
-        push("待审部署") { pendingDeploymentsView(repo, run.id) }
-    })
-    col.addView(dangerButton(p, "强制取消运行") {
+    runOpRows.add(navRow(
+        p, R.drawable.ic_check, "待审部署（环境审批）", "批准或拒绝等待中的环境部署",
+    ) { push("待审部署") { pendingDeploymentsView(repo, run.id) } })
+    runOpRows.add(navRow(
+        p, R.drawable.ic_circle, "强制取消运行",
+        "普通取消长时间无效时使用，运行将被终止", danger = true,
+    ) {
         confirm(
             "强制取消运行",
             "强制取消运行 #${run.id}？普通取消长时间无效时使用，运行将被终止。",
@@ -525,7 +638,10 @@ fun MainActivity.runTailView(repo: Repo, run: WorkflowRun): View {
             }) { loadHead() }
         }
     })
-    col.addView(dangerButton(p, "删除运行日志") {
+    runOpRows.add(navRow(
+        p, R.drawable.ic_note, "删除运行日志",
+        "运行记录与产物保留，日志删除后不可恢复", danger = true,
+    ) {
         confirm(
             "删除运行日志",
             "删除运行 #${run.id} 的全部日志？运行记录与产物保留，日志删除后不可恢复。",
@@ -537,22 +653,31 @@ fun MainActivity.runTailView(repo: Repo, run: WorkflowRun): View {
             })
         }
     })
+    col.addView(groupedSection(p, "操作", R.drawable.ic_play, runOpRows))
     col.addView(status)
-    col.addView(sectionTitle(p, "尝试详情与 Jobs"))
+    col.addView(groupLabel(p, "尝试详情与 Jobs", R.drawable.ic_note))
     col.addView(attemptHolder)
-    col.addView(sectionTitle(p, "用量（timing）"))
+    col.addView(groupLabel(p, "用量（timing）", R.drawable.ic_bar))
     col.addView(timingHolder)
     loadHead(); loadTiming()
     return scroll
 }
 
-private fun MainActivity.actRunDetailCard(detail: RunDetail): View = card(p).apply {
+private fun MainActivity.actRunDetailCard(detail: RunDetail): View = heroCard(p).apply {
     val run = detail.run
-    addView(textView(run.name.ifBlank { "运行 #${run.id}" }, 17f, p.text, bold = true))
-    addView(textView(
-        actStateText(run.status, run.conclusion), 14f,
-        actStateColor(run.status, run.conclusion), bold = true,
-    ))
+    addView(LinearLayout(this@actRunDetailCard).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        addView(textView(
+            run.name.ifBlank { "运行 #${run.id}" }, 17f, p.text, bold = true,
+        ).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f,
+            )
+        })
+        addView(actStateBadge(run.status, run.conclusion))
+    })
+    addView(spacer(6))
     val lines = listOfNotNull(
         "运行号 #${detail.runNumber} · 当前尝试 #${detail.runAttempt} · 运行 ID ${run.id}",
         "分支 ${run.branch ?: "未知"} · 事件 ${run.event ?: "未知"}",
@@ -564,33 +689,37 @@ private fun MainActivity.actRunDetailCard(detail: RunDetail): View = card(p).app
     lines.forEach { addView(textView(it, 13f, p.textDim)) }
 }
 
-internal fun MainActivity.actJobCard(repo: Repo, job: Job): View = card(p).apply {
-    addView(textView(job.name.ifBlank { "job #${job.id}" }, 15f, p.text, bold = true))
-    addView(textView(
-        actStateText(job.status, job.conclusion), 13f,
-        actStateColor(job.status, job.conclusion),
+internal fun MainActivity.actJobCard(repo: Repo, job: Job): View {
+    val rows = mutableListOf<View>()
+    rows.add(keyValueRow(
+        p, "状态", actStateText(job.status, job.conclusion),
+        valueColor = actStateColor(job.status, job.conclusion),
     ))
-    val meta = listOfNotNull(
-        job.runnerName?.takeIf { it.isNotBlank() }?.let { "Runner $it" },
-        job.labels.takeIf { it.isNotEmpty() }?.joinToString(", ", "标签 "),
-        job.startedAt?.let { "开始 ${actFmtTime(it)}" },
-        job.completedAt?.let { "结束 ${actFmtTime(it)}" },
-    )
-    meta.forEach { addView(textView(it, 13f, p.textDim)) }
+    job.runnerName?.takeIf { it.isNotBlank() }?.let {
+        rows.add(keyValueRow(p, "Runner", it))
+    }
+    if (job.labels.isNotEmpty()) {
+        rows.add(keyValueRow(p, "标签", job.labels.joinToString(", ")))
+    }
+    job.startedAt?.let { rows.add(keyValueRow(p, "开始", actFmtTime(it))) }
+    job.completedAt?.let { rows.add(keyValueRow(p, "结束", actFmtTime(it))) }
     if (job.steps.isEmpty()) {
-        addView(textView("暂无步骤记录", 13f, p.textDim))
+        rows.add(keyValueRow(p, "步骤", "暂无步骤记录"))
     } else {
         for (step in job.steps) {
-            addView(textView(
-                "${step.number}. ${step.name} — ${actStateText(step.status, step.conclusion)}",
-                13f, actStateColor(step.status, step.conclusion),
+            rows.add(keyValueRow(
+                p, "${step.number}. ${step.name}",
+                actStateText(step.status, step.conclusion),
+                valueColor = actStateColor(step.status, step.conclusion),
             ))
         }
     }
-    addView(spacer(6))
-    addView(ghostButton("Job 详情 / 重跑") {
+    rows.add(navRow(p, R.drawable.ic_play, "Job 详情 / 重跑", "查看 job 详情或单独重跑") {
         push("Job 详情") { jobDetailView(repo, job.id) }
     })
+    return groupedSection(
+        p, job.name.ifBlank { "job #${job.id}" }, R.drawable.ic_play, rows,
+    )
 }
 
 // ---- 单 Job 详情/重跑 ----
@@ -608,9 +737,15 @@ fun MainActivity.jobDetailView(repo: Repo, jobId: Long): View {
             inner
         }
     }
+    col.addView(pageHeader(p, "Job 详情", "job #$jobId · ${repo.fullName}"))
     col.addView(holder)
-    col.addView(ghostButton("刷新 Job 详情") { load() })
-    col.addView(ghostButton("重跑该 Job") {
+    val jobOpRows = mutableListOf<View>()
+    jobOpRows.add(navRow(p, R.drawable.ic_play, "刷新 Job 详情", "重新读取 job 状态与步骤") {
+        load()
+    })
+    jobOpRows.add(navRow(
+        p, R.drawable.ic_play, "重跑该 Job", "仅已完成运行中的 job 可单独重跑",
+    ) {
         confirm(
             "重跑 Job",
             "重跑 job #$jobId？仅已完成运行中的 job 可单独重跑。",
@@ -622,11 +757,9 @@ fun MainActivity.jobDetailView(repo: Repo, jobId: Long): View {
             }) { load() }
         }
     })
+    col.addView(groupedSection(p, "操作", R.drawable.ic_play, jobOpRows))
     col.addView(status)
-    col.addView(textView(
-        "查看该 Job 日志：在运行详情的 Jobs 列表点「查看日志」。",
-        13f, p.textDim,
-    ))
+    col.addView(banner(p, "查看该 Job 日志：在运行详情的 Jobs 列表点「查看日志」。"))
     load()
     return scroll
 }
@@ -643,29 +776,31 @@ fun MainActivity.pendingDeploymentsView(repo: Repo, runId: Long): View {
             val items = api.pendingDeployments(repo.owner, repo.name, runId)
             val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             if (items.isEmpty()) {
-                inner.addView(textView(
-                    "暂无待审部署（运行未在等待环境审批，或已处理）。",
-                    15f, p.textDim,
+                inner.addView(emptyState(
+                    p, "暂无待审部署（运行未在等待环境审批，或已处理）。",
                 ))
             }
             val commentInput = input(p, "审批备注（可空）")
             for (item in items) {
-                inner.addView(card(p).apply {
-                    addView(textView(
-                        "环境 ${item.environmentName.ifBlank { "#${item.environmentId}" }}",
-                        16f, p.text, bold = true,
+                val deployRows = mutableListOf<View>()
+                if (item.waitTimerMinutes > 0) {
+                    deployRows.add(keyValueRow(
+                        p, "等待计时", "${item.waitTimerMinutes} 分钟",
                     ))
-                    val lines = listOfNotNull(
-                        if (item.waitTimerMinutes > 0)
-                            "等待计时 ${item.waitTimerMinutes} 分钟" else null,
-                        item.reviewers.takeIf { it.isNotEmpty() }
-                            ?.joinToString(", ", "评审人 "),
-                        if (item.canApprove) "当前账号可审批"
-                        else "当前账号不可审批（服务端标记）",
-                    )
-                    lines.forEach { addView(textView(it, 13f, p.textDim)) }
-                    addView(spacer(6))
-                    addView(primaryButton("批准部署到 ${item.environmentName}") {
+                }
+                if (item.reviewers.isNotEmpty()) {
+                    deployRows.add(keyValueRow(
+                        p, "评审人", item.reviewers.joinToString(", "),
+                    ))
+                }
+                deployRows.add(keyValueRow(
+                    p, "审批权限",
+                    if (item.canApprove) "当前账号可审批"
+                    else "当前账号不可审批（服务端标记）",
+                    valueColor = if (item.canApprove) p.success else p.danger,
+                ))
+                deployRows.add(actButtonRow(
+                    primaryButton("批准部署到 ${item.environmentName}") {
                         confirm(
                             "批准部署",
                             "批准运行 #$runId 部署到环境「${item.environmentName}」？批准后部署将继续执行。",
@@ -680,8 +815,10 @@ fun MainActivity.pendingDeploymentsView(repo: Repo, runId: Long): View {
                                 "已批准部署到 ${item.environmentName}"
                             }) { load() }
                         }
-                    })
-                    addView(dangerButton(p, "拒绝部署到 ${item.environmentName}") {
+                    },
+                ))
+                deployRows.add(actButtonRow(
+                    dangerButton(p, "拒绝部署到 ${item.environmentName}") {
                         confirm(
                             "拒绝部署",
                             "拒绝运行 #$runId 部署到环境「${item.environmentName}」？该部署将被取消。",
@@ -696,21 +833,31 @@ fun MainActivity.pendingDeploymentsView(repo: Repo, runId: Long): View {
                                 "已拒绝部署到 ${item.environmentName}"
                             }) { load() }
                         }
-                    })
-                })
+                    },
+                ))
+                inner.addView(groupedSection(
+                    p,
+                    "环境 ${item.environmentName.ifBlank { "#${item.environmentId}" }}",
+                    R.drawable.ic_check, deployRows,
+                ))
             }
             if (items.isNotEmpty()) {
-                inner.addView(fieldLabel(p, "审批备注 comment"))
-                inner.addView(commentInput)
+                inner.addView(groupLabel(p, "审批备注", R.drawable.ic_text))
+                inner.addView(card(p).apply {
+                    addView(fieldLabel(p, "审批备注 comment"))
+                    addView(commentInput)
+                })
             }
             inner
         }
     }
-    col.addView(textView(
+    col.addView(pageHeader(
+        p, "待审部署",
         "运行 #$runId 等待环境审批的部署。批准后部署继续，拒绝后该部署取消。",
-        14f, p.textDim,
     ))
-    col.addView(ghostButton("刷新待审部署") { load() })
+    col.addView(groupedSection(p, "操作", R.drawable.ic_check, listOf(
+        navRow(p, R.drawable.ic_check, "刷新待审部署", "重新读取待审环境部署") { load() },
+    )))
     col.addView(holder)
     col.addView(status)
     load()
@@ -722,26 +869,26 @@ fun MainActivity.pendingDeploymentsView(repo: Repo, runId: Long): View {
 fun MainActivity.repoDispatchView(repo: Repo): View {
     val (scroll, col) = scrollColumn(p)
     val status = textView("", 14f, p.textDim)
-    col.addView(card(p).apply {
-        addView(textView(
-            "向 ${repo.fullName} 发送 repository_dispatch 事件。" +
-                "只有声明了 on: repository_dispatch（可带 types 过滤）的工作流会被触发，" +
-                "且只在默认分支上生效。",
-            14f, p.textDim,
-        ))
-    })
+    col.addView(pageHeader(p, "repository_dispatch", repo.fullName))
+    col.addView(banner(
+        p,
+        "向 ${repo.fullName} 发送 repository_dispatch 事件。" +
+            "只有声明了 on: repository_dispatch（可带 types 过滤）的工作流会被触发，" +
+            "且只在默认分支上生效。",
+    ))
     val eventInput = input(p, "event_type，如 deploy-prod", mono = true)
     val payloadInput = input(
         p, "client_payload JSON 对象（可空，顶层至多 10 属性）",
         mono = true, minLines = 5,
     )
+    col.addView(groupLabel(p, "事件", R.drawable.ic_code))
     col.addView(card(p).apply {
         addView(fieldLabel(p, "event_type"))
         addView(eventInput)
         addView(fieldLabel(p, "client_payload（JSON 对象，可空）"))
         addView(payloadInput)
-        addView(spacer(10))
-        addView(primaryButton("发送 repository_dispatch") {
+    })
+    col.addView(primaryButton("发送 repository_dispatch") {
             val eventType = eventInput.text.toString().trim()
             ActionsTailLogic.validateEventType(eventType)?.let {
                 status.text = it
@@ -766,9 +913,8 @@ fun MainActivity.repoDispatchView(repo: Repo): View {
                     "已发送 $eventType，匹配的工作流稍后出现在最近运行中"
                 })
             }
-        })
-        addView(status)
     })
+    col.addView(status)
     return scroll
 }
 
@@ -799,18 +945,15 @@ internal fun MainActivity.actSelectedActionsCard(
         p, "每行一个模式，如 actions/* 或 owner/repo@*",
         patterns.joinToString("\n"), mono = true, minLines = 4,
     )
-    return card(p).apply {
-        addView(textView("选定 Actions 清单", 16f, p.text, bold = true))
-        addView(textView(
-            "仅当 allowed_actions = selected 时生效；清单外 Actions 将被拒绝运行。",
-            13f, p.textDim,
-        ))
-        addView(ghRow)
-        addView(verRow)
-        addView(fieldLabel(p, "允许模式 patterns_allowed（每行一个）"))
-        addView(patternsInput)
-        addView(spacer(8))
-        addView(primaryButton("保存选定清单") {
+    return groupedSection(p, "选定 Actions 清单", R.drawable.ic_key, listOf(
+        actDescRow("仅当 allowed_actions = selected 时生效；清单外 Actions 将被拒绝运行。"),
+        ghRow,
+        verRow,
+        actPadRow {
+            addView(fieldLabel(p, "允许模式 patterns_allowed（每行一个）"))
+            addView(patternsInput)
+        },
+        actButtonRow(primaryButton("保存选定清单") {
             val parsed = ActionsTailLogic.parsePatterns(patternsInput.text.toString())
             if (parsed == null) {
                 status.text = "模式清单格式不对：每行一个模式，不能含空格"
@@ -828,8 +971,8 @@ internal fun MainActivity.actSelectedActionsCard(
                     "已保存选定 Actions 清单"
                 }) { reload() }
             }
-        })
-    }
+        }),
+    ))
 }
 
 internal fun MainActivity.actRetentionCard(
@@ -846,16 +989,14 @@ internal fun MainActivity.actRetentionCard(
     val daysInput = input(
         p, "保留天数", (obj.long("days") ?: 90).toString(), mono = true,
     )
-    return card(p).apply {
-        addView(textView("产物与日志保留期", 16f, p.text, bold = true))
-        addView(textView(
-            "当前 ${obj.long("days") ?: "未知"} 天。调小后超期产物/日志将被清理。",
-            13f, p.textDim,
-        ))
-        addView(fieldLabel(p, "保留天数 days"))
-        addView(daysInput)
-        addView(spacer(8))
-        addView(primaryButton("保存保留期") {
+    return groupedSection(p, "产物与日志保留期", R.drawable.ic_note, listOf(
+        keyValueRow(p, "当前保留期", "${obj.long("days") ?: "未知"} 天"),
+        actDescRow("调小后超期产物/日志将被清理。"),
+        actPadRow {
+            addView(fieldLabel(p, "保留天数 days"))
+            addView(daysInput)
+        },
+        actButtonRow(primaryButton("保存保留期") {
             val days = daysInput.text.toString().trim().toLongOrNull()
             if (days == null) {
                 status.text = "保留天数必须是整数"
@@ -875,8 +1016,8 @@ internal fun MainActivity.actRetentionCard(
                     "已保存保留期 $days 天"
                 }) { reload() }
             }
-        })
-    }
+        }),
+    ))
 }
 
 internal fun MainActivity.actForkApprovalCard(
@@ -894,15 +1035,13 @@ internal fun MainActivity.actForkApprovalCard(
         "审批策略 approval_policy（点击切换）",
         ActionsTailLogic.forkApprovalOptions, obj.str("approval_policy"),
     )
-    return card(p).apply {
-        addView(textView("fork PR 贡献者审批", 16f, p.text, bold = true))
-        addView(textView(
+    return groupedSection(p, "fork PR 贡献者审批", R.drawable.ic_person, listOf(
+        actDescRow(
             "公开仓 fork PR 工作流运行前是否需维护者批准。" +
                 "当前：${ActionsTailLogic.labelOf(ActionsTailLogic.forkApprovalOptions, obj.str("approval_policy"))}",
-            13f, p.textDim,
-        ))
-        addView(picker)
-        addView(primaryButton("保存审批策略") {
+        ),
+        picker,
+        actButtonRow(primaryButton("保存审批策略") {
             confirm(
                 "保存审批策略",
                 "fork PR 审批策略改为：\n${ActionsTailLogic.labelOf(ActionsTailLogic.forkApprovalOptions, value())}",
@@ -913,8 +1052,8 @@ internal fun MainActivity.actForkApprovalCard(
                     "已保存 fork PR 审批策略"
                 }) { reload() }
             }
-        })
-    }
+        }),
+    ))
 }
 
 internal fun MainActivity.actForkPrivateCard(
@@ -950,19 +1089,17 @@ internal fun MainActivity.actForkPrivateCard(
             "require_approval_for_fork_pr_workflows", requireApproval,
         )
     } else null
-    return card(p).apply {
-        addView(textView("私有仓 fork PR 工作流", 16f, p.text, bold = true))
-        addView(textView(
-            "控制私有/内部仓 fork PR 是否运行工作流及是否下发令牌与密钥。" +
-                "后两项打开等于把写权限/密钥交给外部代码，请慎重。",
-            13f, p.danger,
-        ))
-        addView(runRow)
-        addView(tokenRow)
-        addView(secretRow)
-        approvalPair?.let { addView(it.first) }
-        addView(spacer(8))
-        addView(dangerButton(p, "保存 fork 工作流设置") {
+    val forkRows = mutableListOf<View>()
+    forkRows.add(actDescRow(
+        "控制私有/内部仓 fork PR 是否运行工作流及是否下发令牌与密钥。" +
+            "后两项打开等于把写权限/密钥交给外部代码，请慎重。",
+        p.danger,
+    ))
+    forkRows.add(runRow)
+    forkRows.add(tokenRow)
+    forkRows.add(secretRow)
+    approvalPair?.let { forkRows.add(it.first) }
+    forkRows.add(actButtonRow(dangerButton(p, "保存 fork 工作流设置") {
             confirm(
                 "保存 fork 工作流设置",
                 "运行 fork 工作流：${if (runSwitch.isChecked) "是" else "否"}\n" +
@@ -981,8 +1118,8 @@ internal fun MainActivity.actForkPrivateCard(
                     "已保存私有仓 fork 工作流设置"
                 }) { reload() }
             }
-        })
-    }
+    }))
+    return groupedSection(p, "私有仓 fork PR 工作流", R.drawable.ic_key, forkRows)
 }
 
 internal fun MainActivity.actWorkflowPermCard(
@@ -1006,12 +1143,10 @@ internal fun MainActivity.actWorkflowPermCard(
         "can_approve_pull_request_reviews",
         obj.bool("can_approve_pull_request_reviews") ?: false,
     )
-    return card(p).apply {
-        addView(textView("默认 workflow 权限", 16f, p.text, bold = true))
-        addView(writeRow)
-        addView(approveRow)
-        addView(spacer(8))
-        addView(primaryButton("保存 workflow 权限") {
+    return groupedSection(p, "默认 workflow 权限", R.drawable.ic_check, listOf(
+        writeRow,
+        approveRow,
+        actButtonRow(primaryButton("保存 workflow 权限") {
             confirm(
                 "保存 workflow 权限",
                 "默认权限：${if (writeSwitch.isChecked) "write" else "read"}\n" +
@@ -1026,8 +1161,8 @@ internal fun MainActivity.actWorkflowPermCard(
                     "已保存默认 workflow 权限"
                 }) { reload() }
             }
-        })
-    }
+        }),
+    ))
 }
 
 // ---- 仓库权限细项页 ----
@@ -1060,12 +1195,11 @@ fun MainActivity.repoActionsPermsView(repo: Repo): View {
                         shaPinning,
                     )
                 } else null
-                inner.addView(card(p).apply {
-                    addView(textView("Actions 总开关与允许范围", 16f, p.text, bold = true))
-                    addView(enabledRow)
-                    addView(allowedPicker)
-                    shaPair?.let { addView(it.first) }
-                    addView(primaryButton("保存总开关与允许范围") {
+                val totalRows = mutableListOf<View>()
+                totalRows.add(enabledRow)
+                totalRows.add(allowedPicker)
+                shaPair?.let { totalRows.add(it.first) }
+                totalRows.add(actButtonRow(primaryButton("保存总开关与允许范围") {
                         confirm(
                             "保存 Actions 权限",
                             "Actions：${if (enabledSwitch.isChecked) "启用" else "禁用"}\n" +
@@ -1083,8 +1217,10 @@ fun MainActivity.repoActionsPermsView(repo: Repo): View {
                                 "已保存 Actions 总开关与允许范围"
                             }) { load() }
                         }
-                    })
-                })
+                }))
+                inner.addView(groupedSection(
+                    p, "Actions 总开关与允许范围", R.drawable.ic_play, totalRows,
+                ))
             } catch (e: Exception) {
                 inner.addView(actErrorCard("Actions 总开关", e))
             }
@@ -1095,18 +1231,17 @@ fun MainActivity.repoActionsPermsView(repo: Repo): View {
                     "访问级别 access_level（点击切换）",
                     ActionsTailLogic.accessLevelOptions, access.str("access_level"),
                 )
-                inner.addView(card(p).apply {
-                    addView(textView("仓库外工作流访问级别", 16f, p.text, bold = true))
-                    addView(textView(
-                        "其他仓库的可复用工作流访问本仓的范围。当前：" +
-                            ActionsTailLogic.labelOf(
-                                ActionsTailLogic.accessLevelOptions,
-                                access.str("access_level"),
-                            ),
-                        13f, p.textDim,
-                    ))
-                    addView(picker)
-                    addView(primaryButton("保存访问级别") {
+                inner.addView(groupedSection(
+                    p, "仓库外工作流访问级别", R.drawable.ic_repo, listOf(
+                        actDescRow(
+                            "其他仓库的可复用工作流访问本仓的范围。当前：" +
+                                ActionsTailLogic.labelOf(
+                                    ActionsTailLogic.accessLevelOptions,
+                                    access.str("access_level"),
+                                ),
+                        ),
+                        picker,
+                        actButtonRow(primaryButton("保存访问级别") {
                         confirm(
                             "保存访问级别",
                             "access_level 改为 ${value()}，确认保存？",
@@ -1117,8 +1252,9 @@ fun MainActivity.repoActionsPermsView(repo: Repo): View {
                                 "已保存访问级别"
                             }) { load() }
                         }
-                    })
-                })
+                        }),
+                    ),
+                ))
             } catch (e: Exception) {
                 inner.addView(actErrorCard("访问级别", e))
             }
@@ -1155,11 +1291,13 @@ fun MainActivity.repoActionsPermsView(repo: Repo): View {
             inner
         }
     }
-    col.addView(textView(
+    col.addView(pageHeader(
+        p, "Actions 权限细项",
         "${repo.fullName} · 需要仓库管理（Administration）权限；保存后自动回读。",
-        14f, p.textDim,
     ))
-    col.addView(ghostButton("刷新权限细项") { load() })
+    col.addView(groupedSection(p, "操作", R.drawable.ic_key, listOf(
+        navRow(p, R.drawable.ic_key, "刷新权限细项", "重新读取全部权限细项") { load() },
+    )))
     col.addView(holder)
     col.addView(status)
     load()
@@ -1194,20 +1332,20 @@ internal fun MainActivity.actCacheLimitsCard(
         p, "保留上限天数",
         (retention.long("max_cache_retention_days") ?: 7).toString(), mono = true,
     )
-    return card(p).apply {
-        addView(textView("缓存上限", 16f, p.text, bold = true))
-        addView(textView(
-            "当前存储上限 ${storage.long("max_cache_size_gb") ?: "未知"} GB · " +
-                "保留上限 ${retention.long("max_cache_retention_days") ?: "未知"} 天。" +
-                "组织/企业策略可能限制可设范围，超限服务端会拒绝。",
-            13f, p.textDim,
-        ))
-        addView(fieldLabel(p, "存储上限 max_cache_size_gb"))
-        addView(gbInput)
-        addView(fieldLabel(p, "保留上限 max_cache_retention_days"))
-        addView(daysInput)
-        addView(spacer(8))
-        addView(primaryButton("保存缓存上限") {
+    return groupedSection(p, "缓存上限", R.drawable.ic_circle, listOf(
+        keyValueRow(
+            p, "当前上限",
+            "存储 ${storage.long("max_cache_size_gb") ?: "未知"} GB · " +
+                "保留 ${retention.long("max_cache_retention_days") ?: "未知"} 天",
+        ),
+        actDescRow("组织/企业策略可能限制可设范围，超限服务端会拒绝。"),
+        actPadRow {
+            addView(fieldLabel(p, "存储上限 max_cache_size_gb"))
+            addView(gbInput)
+            addView(fieldLabel(p, "保留上限 max_cache_retention_days"))
+            addView(daysInput)
+        },
+        actButtonRow(primaryButton("保存缓存上限") {
             val gb = gbInput.text.toString().trim().toLongOrNull()
             val days = daysInput.text.toString().trim().toLongOrNull()
             if (gb == null || days == null) {
@@ -1233,8 +1371,8 @@ internal fun MainActivity.actCacheLimitsCard(
                     "已保存缓存上限"
                 }) { reload() }
             }
-        })
-    }
+        }),
+    ))
 }
 
 // ---- 仓库缓存页 ----
@@ -1253,16 +1391,16 @@ fun MainActivity.repoCacheView(repo: Repo): View {
             val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             try {
                 val usage = api.repoCacheUsage(repo.owner, repo.name)
-                inner.addView(card(p).apply {
-                    addView(textView("缓存用量", 16f, p.text, bold = true))
-                    addView(textView(
-                        "活跃缓存 ${usage.long("active_caches_count") ?: 0} 个 · " +
+                inner.addView(groupedSection(p, "缓存用量", R.drawable.ic_circle, listOf(
+                    keyValueRow(
+                        p, "活跃缓存",
+                        "${usage.long("active_caches_count") ?: 0} 个 · " +
                             ActionsTailLogic.fmtBytes(
                                 usage.long("active_caches_size_in_bytes") ?: 0,
-                            ) + "（约 5 分钟刷新一次）",
-                        14f, p.text,
-                    ))
-                })
+                            ),
+                    ),
+                    actDescRow("用量约 5 分钟刷新一次。"),
+                )))
             } catch (e: Exception) {
                 inner.addView(actErrorCard("缓存用量", e))
             }
@@ -1286,18 +1424,24 @@ fun MainActivity.repoCacheView(repo: Repo): View {
         async(listHolder) {
             val items = api.repoCaches(repo.owner, repo.name, key, ref)
             val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            if (items.isEmpty()) inner.addView(textView("暂无缓存", 15f, p.textDim))
-            for (entry in items) {
-                inner.addView(card(p).apply {
-                    addView(textView(entry.key, 14f, p.text, bold = true, mono = true))
-                    addView(textView(
-                        "${ActionsTailLogic.fmtBytes(entry.sizeBytes)} · ${entry.ref ?: ""}\n" +
-                            "创建 ${actFmtTime(entry.createdAt)} · " +
-                            "最近访问 ${actFmtTime(entry.lastAccessedAt)}",
-                        13f, p.textDim,
-                    ))
-                    addView(spacer(6))
-                    addView(dangerButton(p, "删除该缓存") {
+            if (items.isEmpty()) {
+                inner.addView(emptyState(p, "暂无缓存"))
+            } else {
+                val cacheRows = mutableListOf<View>()
+                for (entry in items) {
+                    cacheRows.add(actPadRow {
+                        addView(textView(entry.key, 14f, p.text, bold = true, mono = true))
+                        addView(textView(
+                            "${ActionsTailLogic.fmtBytes(entry.sizeBytes)} · ${entry.ref ?: ""}\n" +
+                                "创建 ${actFmtTime(entry.createdAt)} · " +
+                                "最近访问 ${actFmtTime(entry.lastAccessedAt)}",
+                            13f, p.textDim,
+                        ))
+                    })
+                    cacheRows.add(navRow(
+                        p, R.drawable.ic_circle, "删除该缓存",
+                        entry.key, trailing = "删除", danger = true,
+                    ) {
                         confirm(
                             "删除缓存",
                             "删除缓存「${entry.key}」？删除后下次运行需重新生成。",
@@ -1309,26 +1453,36 @@ fun MainActivity.repoCacheView(repo: Repo): View {
                             }) { loadList(); loadUsage() }
                         }
                     })
-                })
+                }
+                inner.addView(groupedSection(
+                    p, "缓存（${items.size}）", R.drawable.ic_circle, cacheRows,
+                ))
             }
             inner
         }
     }
 
+    col.addView(pageHeader(p, "Actions 缓存", repo.fullName))
     col.addView(usageHolder)
-    col.addView(sectionTitle(p, "缓存列表"))
+    col.addView(groupLabel(p, "缓存列表", R.drawable.ic_circle))
     col.addView(card(p).apply {
         addView(fieldLabel(p, "key 过滤"))
         addView(keyInput)
         addView(fieldLabel(p, "ref 过滤"))
         addView(refInput)
-        addView(spacer(8))
-        addView(ghostButton("按条件查询") { loadList() })
-        addView(dangerButton(p, "按 key 删除缓存") {
+    })
+    col.addView(groupedSection(p, "查询与删除", R.drawable.ic_search, listOf(
+        navRow(p, R.drawable.ic_search, "按条件查询", "按上方 key / ref 过滤缓存列表") {
+            loadList()
+        },
+        navRow(
+            p, R.drawable.ic_circle, "按 key 删除缓存",
+            "删除上方 key 的全部缓存", danger = true,
+        ) {
             val key = keyInput.text.toString().trim()
             if (key.isEmpty()) {
                 status.text = "先填写要删除的缓存 key"
-                return@dangerButton
+                return@navRow
             }
             confirm(
                 "按 key 删除缓存",
@@ -1344,8 +1498,8 @@ fun MainActivity.repoCacheView(repo: Repo): View {
                     if (count >= 0) "已删除 $count 个缓存" else "已请求按 key 删除缓存"
                 }) { loadList(); loadUsage() }
             }
-        })
-    })
+        },
+    )))
     col.addView(listHolder)
     col.addView(status)
     loadUsage(); loadList()
@@ -1378,30 +1532,46 @@ internal fun MainActivity.actRunnersView(
             val items = list()
             val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             if (items.isEmpty()) {
-                inner.addView(textView(
-                    "暂无自托管 Runner（GitHub 托管 Runner 不在此列）。",
-                    15f, p.textDim,
+                inner.addView(emptyState(
+                    p, "暂无自托管 Runner（GitHub 托管 Runner 不在此列）。",
                 ))
-            }
-            for (runner in items) {
-                inner.addView(card(p).apply {
-                    addView(textView(
-                        runner.name.ifBlank { "Runner #${runner.id}" },
-                        16f, p.text, bold = true,
-                    ))
-                    addView(textView(
-                        "${runner.os} · ${runner.status}" +
-                            if (runner.busy) " · 忙碌中" else " · 空闲",
-                        14f, if (runner.status == "online") p.success else p.textDim,
-                    ))
-                    if (runner.labels.isNotEmpty()) {
+            } else {
+                val runnerRows = mutableListOf<View>()
+                for (runner in items) {
+                    runnerRows.add(actPadRow {
+                        addView(LinearLayout(this@actRunnersView).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = Gravity.CENTER_VERTICAL
+                            addView(textView(
+                                runner.name.ifBlank { "Runner #${runner.id}" },
+                                16f, p.text, bold = true,
+                            ).apply {
+                                layoutParams = LinearLayout.LayoutParams(
+                                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f,
+                                )
+                            })
+                            addView(badge(
+                                p, runner.status,
+                                if (runner.status == "online") p.successSoft
+                                else p.surfaceMuted,
+                                if (runner.status == "online") p.success else p.textDim,
+                            ))
+                        })
                         addView(textView(
-                            "标签 ${runner.labels.joinToString(", ")}",
-                            13f, p.textDim, mono = true,
+                            "${runner.os} · " + if (runner.busy) "忙碌中" else "空闲",
+                            14f, p.textDim,
                         ))
-                    }
-                    addView(spacer(6))
-                    addView(dangerButton(p, "删除该 Runner") {
+                        if (runner.labels.isNotEmpty()) {
+                            addView(textView(
+                                "标签 ${runner.labels.joinToString(", ")}",
+                                13f, p.textDim, mono = true,
+                            ))
+                        }
+                    })
+                    runnerRows.add(navRow(
+                        p, R.drawable.ic_play, "删除该 Runner",
+                        runner.name, trailing = "删除", danger = true,
+                    ) {
                         confirm(
                             "删除 Runner",
                             "删除 Runner「${runner.name}」？其上正在运行的 job 将被终止，" +
@@ -1414,7 +1584,10 @@ internal fun MainActivity.actRunnersView(
                             }) { loadList() }
                         }
                     })
-                })
+                }
+                inner.addView(groupedSection(
+                    p, "Runner（${items.size}）", R.drawable.ic_play, runnerRows,
+                ))
             }
             inner
         }
@@ -1424,17 +1597,23 @@ internal fun MainActivity.actRunnersView(
         async(downloadsHolder) {
             val items = downloads()
             val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            if (items.isEmpty()) inner.addView(textView("暂无下载包信息", 15f, p.textDim))
-            for (d in items) {
-                inner.addView(card(p).apply {
-                    addView(textView(
-                        "${d.os} / ${d.architecture}", 15f, p.text, bold = true,
-                    ))
-                    addView(textView(d.filename, 13f, p.textDim, mono = true))
-                    d.sha256?.let {
-                        addView(textView("SHA256 $it", 12f, p.textDim, mono = true))
-                    }
-                })
+            if (items.isEmpty()) {
+                inner.addView(emptyState(p, "暂无下载包信息"))
+            } else {
+                inner.addView(groupedSection(
+                    p, "下载包（${items.size}）", R.drawable.ic_download,
+                    items.map { d ->
+                        actPadRow {
+                            addView(textView(
+                                "${d.os} / ${d.architecture}", 15f, p.text, bold = true,
+                            ))
+                            addView(textView(d.filename, 13f, p.textDim, mono = true))
+                            d.sha256?.let {
+                                addView(textView("SHA256 $it", 12f, p.textDim, mono = true))
+                            }
+                        }
+                    },
+                ))
             }
             inner
         }
@@ -1448,8 +1627,17 @@ internal fun MainActivity.actRunnersView(
                 runOnUiThread {
                     status.text = ""
                     tokenHolder.removeAllViews()
-                    tokenHolder.addView(card(p).apply {
-                        addView(textView(kindLabel, 16f, p.danger, bold = true))
+                    tokenHolder.addView(heroCard(p).apply {
+                        addView(LinearLayout(this@actRunnersView).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = Gravity.CENTER_VERTICAL
+                            addView(textView(kindLabel, 16f, p.danger, bold = true).apply {
+                                layoutParams = LinearLayout.LayoutParams(
+                                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f,
+                                )
+                            })
+                            addView(badge(p, "只展示一次", p.dangerSoft, p.danger))
+                        })
                         addView(textView(
                             "只展示这一次，不保存。过期时间 ${actFmtTime(expiresAt)}。" +
                                 "请立即在 Runner 机器上使用，离开本页后无法再查看。",
@@ -1468,13 +1656,17 @@ internal fun MainActivity.actRunnersView(
         }.start()
     }
 
-    col.addView(textView(
-        "$title · 需要管理权限。注册 token 用于在自有机器上把 Runner 注册进来。",
-        14f, p.textDim,
+    col.addView(pageHeader(
+        p, title,
+        "需要管理权限。注册 token 用于在自有机器上把 Runner 注册进来。",
     ))
-    col.addView(ghostButton("刷新 Runner 列表") { loadList() })
+    col.addView(groupedSection(p, "操作", R.drawable.ic_play, listOf(
+        navRow(p, R.drawable.ic_play, "刷新 Runner 列表", "重新读取自托管 Runner 列表") {
+            loadList()
+        },
+    )))
     col.addView(listHolder)
-    col.addView(sectionTitle(p, "注册 / 移除 token"))
+    col.addView(groupLabel(p, "注册 / 移除 token", R.drawable.ic_key))
     col.addView(card(p).apply {
         addView(textView(
             "token 有效期约 1 小时，只展示一次且不保存；生成新 token 不影响已注册 Runner。",
@@ -1499,10 +1691,10 @@ internal fun MainActivity.actRunnersView(
     })
     col.addView(tokenHolder)
     col.addView(status)
-    col.addView(sectionTitle(p, "Runner 下载包信息"))
-    col.addView(textView(
+    col.addView(groupLabel(p, "Runner 下载包信息", R.drawable.ic_download))
+    col.addView(banner(
+        p,
         "只展示官方包名与校验和，不在本应用内下载；请在 Runner 机器上从 GitHub 官方渠道获取并核对 SHA256。",
-        13f, p.textDim,
     ))
     col.addView(downloadsHolder)
     loadList(); loadDownloads()

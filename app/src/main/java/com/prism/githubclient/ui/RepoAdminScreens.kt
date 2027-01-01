@@ -4,9 +4,11 @@ import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.prism.githubclient.MainActivity
+import com.prism.githubclient.R
 import com.prism.githubclient.api.Collaborator
 import com.prism.githubclient.api.DeployKey
 import com.prism.githubclient.api.Environment
@@ -62,31 +64,111 @@ import com.prism.githubclient.net.ApiException
  * 含 secret 输入的屏设 FLAG_SECURE。危险/削弱保护的操作经 confirm。
  */
 
-fun MainActivity.repoAdminView(repo: Repo): View {
-    val (scroll, col) = scrollColumn(p)
-    col.addView(textView(
-        "${repo.fullName} · 高级设置多为管理员权限，普通协作者可能只能查看或被拒绝（403/404）。",
-        14f, p.textDim,
-    ))
-    col.addView(spacer(10))
-    val entries = listOf(
-        Triple("协作者与邀请", "添加/移除协作者，处理待接受邀请与权限", { push("协作者与邀请") { collaboratorsView(repo) } }),
-        Triple("分支保护", "PR 评审、状态检查、禁止强推/删除等规则", { push("分支保护") { branchProtectionView(repo) } }),
-        Triple("GitHub Pages", "启用/停用站点、发布源、自定义域名、构建记录", { push("GitHub Pages") { pagesView(repo) } }),
-        Triple("Webhook", "事件推送地址、secret、ping 测试", { push("Webhook") { webhooksView(repo) } }),
-        Triple("Deploy Keys", "给服务器/CI 用的仓库级 SSH 公钥", { push("Deploy Keys") { deployKeysView(repo) } }),
-        Triple("环境", "部署环境与环境级 Secrets/Variables", { push("环境") { environmentsView(repo) } }),
-        Triple("Autolinks", "前缀自动外链，如 TICKET-123", { push("Autolinks") { autolinksView(repo) } }),
-        Triple("仓库团队", "有权访问本仓库的组织团队与权限", { push("仓库团队") { repoTeamsView(repo) } }),
-        Triple("Fork 同步与服务端合并", "同步上游分支、服务端合并分支", { push("同步与合并") { mergeToolsView(repo) } }),
-    )
-    for ((title, desc, action) in entries) {
-        col.addView(card(p).apply {
-            addView(textView(title, 16f, p.text, bold = true))
-            addView(textView(desc, 14f, p.textDim))
-            setOnClickListener { action() }
+// ---- DSH 分组骨架小件（本文件私有） ----
+
+/** 分组卡内的表单行：一行装一组字段，内边距对齐 navRow。 */
+private fun MainActivity.adminFormRow(build: LinearLayout.() -> Unit): View =
+    LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(16), dp(12), dp(16), dp(12))
+        tag = Palette.PAD_CARD_H
+        build()
+    }
+
+/** 分组卡内列表项之间的发丝分隔线（左缩进对齐文字，与 groupCard 一致）。 */
+private fun MainActivity.adminDivider(): View = View(this).apply {
+    setBackgroundColor(p.divider)
+    layoutParams = LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams.MATCH_PARENT, hairlinePx(),
+    ).apply { leftMargin = dp(Palette.PAD_CARD_H + Palette.ICON_CHIP + Palette.ICON_GAP) }
+}
+
+/** 分组卡内的说明/空状态行。 */
+private fun MainActivity.adminTextRow(text: String, color: Int): View =
+    textView(text, Palette.T_BODY, color).apply {
+        setPadding(dp(16), dp(14), dp(16), dp(14))
+        tag = Palette.PAD_CARD_H
+    }
+
+/** 彩色图标片（36dp / r12，身份色与 navRow 同源）。 */
+private fun MainActivity.adminChip(iconRes: Int): View = LinearLayout(this).apply {
+    gravity = Gravity.CENTER
+    background = rounded(p.chipColors(iconRes).first, Palette.R_CHIP)
+    layoutParams = LinearLayout.LayoutParams(dp(Palette.ICON_CHIP), dp(Palette.ICON_CHIP))
+        .apply { rightMargin = dp(Palette.ICON_GAP) }
+    addView(ImageView(this@adminChip).apply {
+        setImageResource(iconRes)
+        setColorFilter(p.chipColors(iconRes).second)
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        layoutParams = LinearLayout.LayoutParams(dp(Palette.ICON), dp(Palette.ICON))
+    })
+}
+
+/** 不可点的分组行：彩色图标片 + 标题/副标题 + 右侧值（无假箭头）。 */
+private fun MainActivity.adminChipRow(
+    iconRes: Int, title: String, subtitle: String? = null,
+    trailing: String? = null, titleColor: Int? = null, monoTitle: Boolean = false,
+): View = LinearLayout(this).apply {
+    orientation = LinearLayout.HORIZONTAL
+    gravity = Gravity.CENTER_VERTICAL
+    minimumHeight = dp(Palette.ROW_MIN_H)
+    setPadding(dp(16), dp(10), dp(14), dp(10))
+    tag = Palette.PAD_CARD_H + Palette.ICON_CHIP + Palette.ICON_GAP
+    addView(adminChip(iconRes))
+    addView(LinearLayout(this@adminChipRow).apply {
+        orientation = LinearLayout.VERTICAL
+        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        addView(textView(title, Palette.T_BODY, titleColor ?: p.text, mono = monoTitle, maxLines = 2))
+        if (!subtitle.isNullOrBlank()) {
+            addView(textView(subtitle, Palette.T_CAPTION, p.textFaint, maxLines = 2))
+        }
+    })
+    if (!trailing.isNullOrBlank()) {
+        addView(textView(trailing, Palette.T_BODY, p.textFaint, maxLines = 1).apply {
+            setPadding(dp(8), 0, dp(4), 0)
         })
     }
+}
+
+fun MainActivity.repoAdminView(repo: Repo): View {
+    val (scroll, col) = scrollColumn(p)
+    col.addView(pageHeader(
+        p, "高级设置",
+        "${repo.fullName} · 多为管理员权限，普通协作者可能只能查看或被拒绝（403/404）。",
+    ))
+    col.addView(groupedSection(p, "访问与保护", R.drawable.ic_key, listOf(
+        navRow(p, R.drawable.ic_person, "协作者与邀请", "添加/移除协作者，处理待接受邀请与权限") {
+            push("协作者与邀请") { collaboratorsView(repo) }
+        },
+        navRow(p, R.drawable.ic_check, "分支保护", "PR 评审、状态检查、禁止强推/删除等规则") {
+            push("分支保护") { branchProtectionView(repo) }
+        },
+        navRow(p, R.drawable.ic_person, "仓库团队", "有权访问本仓库的组织团队与权限") {
+            push("仓库团队") { repoTeamsView(repo) }
+        },
+    )))
+    col.addView(groupedSection(p, "发布与集成", R.drawable.ic_play, listOf(
+        navRow(p, R.drawable.ic_book, "GitHub Pages", "启用/停用站点、发布源、自定义域名、构建记录") {
+            push("GitHub Pages") { pagesView(repo) }
+        },
+        navRow(p, R.drawable.ic_bell, "Webhook", "事件推送地址、secret、ping 测试") {
+            push("Webhook") { webhooksView(repo) }
+        },
+        navRow(p, R.drawable.ic_key, "Deploy Keys", "给服务器/CI 用的仓库级 SSH 公钥") {
+            push("Deploy Keys") { deployKeysView(repo) }
+        },
+        navRow(p, R.drawable.ic_folder, "环境", "部署环境与环境级 Secrets/Variables") {
+            push("环境") { environmentsView(repo) }
+        },
+    )))
+    col.addView(groupedSection(p, "工具", R.drawable.ic_search, listOf(
+        navRow(p, R.drawable.ic_search, "Autolinks", "前缀自动外链，如 TICKET-123") {
+            push("Autolinks") { autolinksView(repo) }
+        },
+        navRow(p, R.drawable.ic_repo, "Fork 同步与服务端合并", "同步上游分支、服务端合并分支") {
+            push("同步与合并") { mergeToolsView(repo) }
+        },
+    )))
     return scroll
 }
 
@@ -171,19 +253,18 @@ private val INVITE_PERMS = listOf(
 
 private fun MainActivity.collaboratorsView(repo: Repo): View {
     val (scroll, col) = scrollColumn(p)
+    col.addView(pageHeader(p, "协作者与邀请", repo.fullName))
     val status = textView("", 14f, p.textDim)
     col.addView(status)
 
-    col.addView(sectionTitle(p, "协作者"))
     val collabHolder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-    col.addView(collabHolder)
+    col.addView(groupedSection(p, "协作者", R.drawable.ic_person, listOf(collabHolder)))
     val inviteHolder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
-    col.addView(sectionTitle(p, "添加协作者 / 修改权限"))
     val usernameInput = input(p, "GitHub 用户名", mono = true)
     val permChoice = CycleChoice(COLLAB_PERMS, "push")
     val permBtn = cycleButton("权限", permChoice)
-    col.addView(card(p).apply {
+    val addForm = adminFormRow {
         addView(fieldLabel(p, "用户名"))
         addView(usernameInput)
         addView(fieldLabel(p, "权限（五档，点击按钮轮换）"))
@@ -216,10 +297,9 @@ private fun MainActivity.collaboratorsView(repo: Repo): View {
                 ) { submit() }
             } else submit()
         })
-    })
-
-    col.addView(sectionTitle(p, "待接受邀请"))
-    col.addView(inviteHolder)
+    }
+    col.addView(groupedSection(p, "添加协作者 / 修改权限", R.drawable.ic_person, listOf(addForm)))
+    col.addView(groupedSection(p, "待接受邀请", R.drawable.ic_bell, listOf(inviteHolder)))
 
     loadCollaborators(repo, collabHolder, status)
     loadInvitations(repo, inviteHolder, status)
@@ -231,21 +311,25 @@ private fun MainActivity.loadCollaborators(repo: Repo, holder: LinearLayout, sta
     async(holder) {
         val items = api.collaborators(repo.owner, repo.name)
         val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        if (items.isEmpty()) inner.addView(textView("暂无协作者", 15f, p.textDim))
-        for (item in items) inner.addView(collaboratorRow(repo, item, status) {
-            loadCollaborators(repo, holder, status)
-        })
+        if (items.isEmpty()) inner.addView(adminTextRow("暂无协作者", p.textDim))
+        items.forEachIndexed { i, item ->
+            if (i > 0) inner.addView(adminDivider())
+            inner.addView(collaboratorRow(repo, item, status) {
+                loadCollaborators(repo, holder, status)
+            })
+        }
         inner
     }
 }
 
 private fun MainActivity.collaboratorRow(
     repo: Repo, item: Collaborator, status: TextView, onChanged: () -> Unit,
-): View = card(p).apply {
+): View = adminFormRow {
     val row = LinearLayout(this@collaboratorRow).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
     }
+    row.addView(adminChip(R.drawable.ic_person))
     val texts = LinearLayout(this@collaboratorRow).apply {
         orientation = LinearLayout.VERTICAL
         layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -277,10 +361,13 @@ private fun MainActivity.loadInvitations(repo: Repo, holder: LinearLayout, statu
     async(holder) {
         val items = api.invitations(repo.owner, repo.name)
         val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        if (items.isEmpty()) inner.addView(textView("暂无待接受邀请", 15f, p.textDim))
-        for (item in items) inner.addView(invitationRow(repo, item, status) {
-            loadInvitations(repo, holder, status)
-        })
+        if (items.isEmpty()) inner.addView(adminTextRow("暂无待接受邀请", p.textDim))
+        items.forEachIndexed { i, item ->
+            if (i > 0) inner.addView(adminDivider())
+            inner.addView(invitationRow(repo, item, status) {
+                loadInvitations(repo, holder, status)
+            })
+        }
         inner
     }
 }
@@ -289,9 +376,23 @@ private fun MainActivity.invitationRow(
     repo: Repo, item: Invitation, status: TextView, onChanged: () -> Unit,
 ): View {
     val choice = CycleChoice(INVITE_PERMS, item.permission)
-    return card(p).apply {
-        addView(textView("@${item.invitee}", 15f, p.text, bold = true))
-        addView(textView("邀请权限：${invitationPermLabel(item.permission)} · 尚未接受", 13f, p.textDim))
+    return adminFormRow {
+        addView(LinearLayout(this@invitationRow).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(adminChip(R.drawable.ic_bell))
+            addView(LinearLayout(this@invitationRow).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f,
+                )
+                addView(textView("@${item.invitee}", Palette.T_BODY, p.text, bold = true))
+                addView(textView(
+                    "邀请权限：${invitationPermLabel(item.permission)} · 尚未接受",
+                    Palette.T_CAPTION, p.textFaint,
+                ))
+            })
+        })
         addView(spacer(6))
         addView(cycleButton("改权限为", choice))
         val row = LinearLayout(this@invitationRow).apply { orientation = LinearLayout.HORIZONTAL }
@@ -336,6 +437,7 @@ private fun MainActivity.invitationRow(
 
 private fun MainActivity.branchProtectionView(repo: Repo): View {
     val (scroll, col) = scrollColumn(p)
+    col.addView(pageHeader(p, "分支保护", repo.fullName))
     val status = textView("", 14f, p.textDim)
     val branchInput = input(p, "分支名", repo.defaultBranch, mono = true)
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -348,7 +450,7 @@ private fun MainActivity.branchProtectionView(repo: Repo): View {
         }
     }
 
-    col.addView(card(p).apply {
+    val branchForm = adminFormRow {
         addView(fieldLabel(p, "分支名"))
         addView(branchInput)
         addView(spacer(8))
@@ -366,7 +468,8 @@ private fun MainActivity.branchProtectionView(repo: Repo): View {
                 "评审豁免名单等会尽量原样保留；关闭某个开关即移除对应规则块。",
             13f, p.textDim,
         ))
-    })
+    }
+    col.addView(groupedSection(p, "选择分支", R.drawable.ic_code, listOf(branchForm)))
     col.addView(status)
     col.addView(holder)
     load(repo.defaultBranch)
@@ -480,14 +583,34 @@ private fun MainActivity.buildBranchForm(
     val checksObj = prot?.obj("required_status_checks")
     val checkNames = checkNamesOf(checksObj)
 
-    col.addView(sectionTitle(p, "分支 $branch 的保护现状"))
-    col.addView(card(p).apply {
-        if (prot == null) {
-            addView(textView(
-                "该分支尚未启用保护规则。填好下方表单保存即启用。",
-                15f, p.text,
+    col.addView(heroCard(p).apply {
+        addView(LinearLayout(this@buildBranchForm).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(adminChip(R.drawable.ic_check))
+            addView(LinearLayout(this@buildBranchForm).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f,
+                )
+                addView(textView(branch, Palette.T_TITLE, p.text, bold = true, mono = true))
+                addView(textView(
+                    if (prot == null) "尚未启用保护规则" else "保护规则已启用",
+                    Palette.T_CAPTION, p.textDim,
+                ))
+            })
+            addView(badge(
+                p, if (prot == null) "未保护" else "已保护",
+                if (prot == null) p.amberSoft else p.successSoft,
+                if (prot == null) p.amber else p.success,
             ))
-        } else {
+        })
+    })
+    if (prot == null) {
+        col.addView(banner(p, "该分支尚未启用保护规则。填好下方表单保存即启用。", BannerKind.WARNING))
+    } else {
+        col.addView(groupedSection(p, "保护现状", R.drawable.ic_check, run {
+            val rows = mutableListOf<View>()
             val lines = listOf(
                 "PR 评审：" + if (reviews == null) "未要求" else
                     "要求 ${reviews.long("required_approving_review_count") ?: 0} 人批准" +
@@ -503,9 +626,17 @@ private fun MainActivity.buildBranchForm(
                 "线性历史：" + if (enabledOf(prot, "required_linear_history")) "要求" else "不要求",
                 "锁定分支：" + if (enabledOf(prot, "lock_branch")) "已锁定（只读）" else "否",
             )
-            for (line in lines) addView(textView(line, 14f, p.text))
-        }
-    })
+            for (line in lines) {
+                val sep = line.indexOf('：')
+                if (sep > 0 && line.length <= 42) {
+                    rows.add(keyValueRow(p, line.substring(0, sep), line.substring(sep + 1)))
+                } else {
+                    rows.add(adminTextRow(line, p.text))
+                }
+            }
+            rows
+        }))
+    }
 
     val (reviewRow, reviewSw) = switchRow(
         p, "合并前要求 PR 评审", "关闭即移除评审要求块", reviews != null,
@@ -545,21 +676,24 @@ private fun MainActivity.buildBranchForm(
         !enabledOf(prot, "allow_deletions"),
     )
 
-    col.addView(sectionTitle(p, "编辑规则"))
-    col.addView(card(p).apply {
-        addView(reviewRow)
-        addView(fieldLabel(p, "所需批准人数（0-6）"))
-        addView(countInput)
-        addView(dismissRow)
-        addView(codeOwnerRow)
-        addView(checksRow)
-        addView(fieldLabel(p, "状态检查名（逗号分隔）"))
-        addView(checksInput)
-        addView(strictRow)
-        addView(enforceRow)
-        addView(noForceRow)
-        addView(noDeleteRow)
-    })
+    col.addView(groupedSection(p, "编辑规则", R.drawable.ic_check, listOf(
+        reviewRow,
+        adminFormRow {
+            addView(fieldLabel(p, "所需批准人数（0-6）"))
+            addView(countInput)
+        },
+        dismissRow,
+        codeOwnerRow,
+        checksRow,
+        adminFormRow {
+            addView(fieldLabel(p, "状态检查名（逗号分隔）"))
+            addView(checksInput)
+        },
+        strictRow,
+        enforceRow,
+        noForceRow,
+        noDeleteRow,
+    )))
 
     col.addView(primaryButton("保存保护规则") {
         val reviewCount = countInput.text.toString().trim().toIntOrNull()
@@ -636,6 +770,7 @@ private fun MainActivity.buildBranchForm(
 
 private fun MainActivity.pagesView(repo: Repo): View {
     val (scroll, col) = scrollColumn(p)
+    col.addView(pageHeader(p, "GitHub Pages", repo.fullName))
     val status = textView("", 14f, p.textDim)
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     col.addView(status)
@@ -672,25 +807,41 @@ private fun MainActivity.buildPagesForm(
     val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     val source = info?.obj("source")
 
-    col.addView(sectionTitle(p, "Pages 现状"))
-    col.addView(card(p).apply {
-        if (info == null) {
-            addView(textView("尚未启用 GitHub Pages。填好下方表单点启用。", 15f, p.text))
-        } else {
-            addView(textView("状态：${info.str("status") ?: "未知"}", 15f, p.text, bold = true))
-            info.str("html_url")?.let { addView(textView("站点：$it", 14f, p.accent, mono = true)) }
-            addView(textView(
-                "发布源：分支 ${source?.str("branch") ?: "?"} · 目录 ${source?.str("path") ?: "/"}",
-                14f, p.text,
-            ))
-            addView(textView(
-                "自定义域名：${info.str("cname") ?: "无"} · 强制 HTTPS：" +
-                    if (info.bool("https_enforced") == true) "开" else "关",
-                14f, p.text,
-            ))
-            info.str("build_type")?.let { addView(textView("构建类型：$it", 13f, p.textDim)) }
-        }
+    col.addView(heroCard(p).apply {
+        addView(LinearLayout(this@buildPagesForm).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(adminChip(R.drawable.ic_book))
+            addView(LinearLayout(this@buildPagesForm).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f,
+                )
+                addView(textView("GitHub Pages", Palette.T_TITLE, p.text, bold = true))
+                addView(textView(
+                    if (info == null) "尚未启用，填好下方表单点启用"
+                    else "状态：${info.str("status") ?: "未知"}",
+                    Palette.T_CAPTION, p.textDim,
+                ))
+            })
+            if (info != null) addView(badge(p, info.str("status") ?: "未知", p.successSoft, p.success))
+        })
     })
+    if (info != null) {
+        val rows = mutableListOf<View>()
+        info.str("html_url")?.let { rows.add(keyValueRow(p, "站点", it, valueColor = p.accent, monoValue = true)) }
+        rows.add(keyValueRow(
+            p, "发布源",
+            "分支 ${source?.str("branch") ?: "?"} · 目录 ${source?.str("path") ?: "/"}",
+        ))
+        rows.add(keyValueRow(p, "自定义域名", info.str("cname") ?: "无"))
+        rows.add(keyValueRow(
+            p, "强制 HTTPS",
+            if (info.bool("https_enforced") == true) "开" else "关",
+        ))
+        info.str("build_type")?.let { rows.add(keyValueRow(p, "构建类型", it)) }
+        col.addView(groupedSection(p, "Pages 现状", R.drawable.ic_book, rows))
+    }
 
     val branchInput = input(
         p, "发布分支", source?.str("branch") ?: repo.defaultBranch, mono = true,
@@ -705,17 +856,7 @@ private fun MainActivity.buildPagesForm(
         info?.bool("https_enforced") ?: false,
     )
 
-    col.addView(sectionTitle(p, if (info == null) "启用 Pages" else "修改 Pages 设置"))
-    col.addView(card(p).apply {
-        addView(fieldLabel(p, "发布分支"))
-        addView(branchInput)
-        addView(fieldLabel(p, "发布目录（GitHub 只允许 / 或 /docs）"))
-        addView(cycleButton("目录", pathChoice))
-        addView(fieldLabel(p, "自定义域名（清空即移除；需先在 DNS 处指向 GitHub Pages）"))
-        addView(cnameInput)
-        addView(httpsRow)
-        addView(spacer(8))
-        addView(primaryButton(if (info == null) "启用 Pages" else "保存 Pages 设置") {
+    val pagesSaveBtn = primaryButton(if (info == null) "启用 Pages" else "保存 Pages 设置") {
             val branch = branchInput.text.toString().trim()
             if (branch.isEmpty() || branch.any { it.isWhitespace() }) {
                 status.text = "发布分支不能为空且不能含空格"
@@ -743,8 +884,22 @@ private fun MainActivity.buildPagesForm(
                     "已保存 Pages 设置"
                 }
             }) { onReload() }
-        })
-    })
+    }
+    col.addView(groupedSection(
+        p, if (info == null) "启用 Pages" else "修改 Pages 设置", R.drawable.ic_book,
+        listOf(
+            adminFormRow {
+                addView(fieldLabel(p, "发布分支"))
+                addView(branchInput)
+                addView(fieldLabel(p, "发布目录（GitHub 只允许 / 或 /docs）"))
+                addView(cycleButton("目录", pathChoice))
+                addView(fieldLabel(p, "自定义域名（清空即移除；需先在 DNS 处指向 GitHub Pages）"))
+                addView(cnameInput)
+            },
+            httpsRow,
+            adminFormRow { addView(pagesSaveBtn) },
+        ),
+    ))
 
     if (info != null) {
         col.addView(dangerButton(p, "停用 Pages") {
@@ -762,8 +917,7 @@ private fun MainActivity.buildPagesForm(
     }
 
     if (info != null) {
-        col.addView(sectionTitle(p, "请求构建"))
-        col.addView(card(p).apply {
+        val buildForm = adminFormRow {
             addView(textView(
                 if (latestBuild == null) "最近构建：无记录"
                 else "最近构建：${latestBuild.str("status") ?: "未知"} · " +
@@ -782,31 +936,27 @@ private fun MainActivity.buildPagesForm(
                 }) { onReload() }
             })
             addView(ghostButton("刷新构建状态") { onReload() })
-        })
+        }
+        col.addView(groupedSection(p, "请求构建", R.drawable.ic_play, listOf(buildForm)))
     }
 
-    col.addView(sectionTitle(p, "构建记录"))
-    when {
-        info == null -> col.addView(textView("启用 Pages 后显示构建记录", 14f, p.textDim))
-        buildsError != null -> col.addView(textView("构建记录读取失败：$buildsError", 14f, p.danger))
-        builds.isEmpty() -> col.addView(textView("暂无构建记录", 14f, p.textDim))
-        else -> for (b in builds) {
-            col.addView(card(p).apply {
-                val st = b.str("status") ?: "未知"
-                addView(textView(
-                    "$st · ${fmtAdminTime(b.str("created_at"))}", 15f,
-                    if (st == "built") p.success else if (st == "errored") p.danger else p.text,
-                    bold = true,
-                ))
-                b.str("commit")?.let {
-                    addView(textView("提交 ${it.take(12)}", 13f, p.textDim, mono = true))
-                }
-                b.obj("error")?.str("message")?.takeIf { it.isNotBlank() }?.let {
-                    addView(textView(it, 13f, p.danger))
-                }
-            })
+    col.addView(groupedSection(p, "构建记录", R.drawable.ic_play, when {
+        info == null -> listOf(adminTextRow("启用 Pages 后显示构建记录", p.textDim))
+        buildsError != null -> listOf(adminTextRow("构建记录读取失败：$buildsError", p.danger))
+        builds.isEmpty() -> listOf(adminTextRow("暂无构建记录", p.textDim))
+        else -> builds.map { b ->
+            val st = b.str("status") ?: "未知"
+            val sub = listOfNotNull(
+                b.str("commit")?.let { "提交 ${it.take(12)}" },
+                b.obj("error")?.str("message")?.takeIf { it.isNotBlank() },
+            ).joinToString(" · ").ifEmpty { null }
+            adminChipRow(
+                R.drawable.ic_play, "$st · ${fmtAdminTime(b.str("created_at"))}", sub,
+                titleColor = if (st == "built") p.success
+                    else if (st == "errored") p.danger else p.text,
+            )
         }
-    }
+    }))
     return col
 }
 
@@ -815,22 +965,18 @@ private fun MainActivity.buildPagesForm(
 private fun MainActivity.webhooksView(repo: Repo): View {
     window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
     val (scroll, col) = scrollColumn(p)
+    col.addView(pageHeader(p, "Webhook", repo.fullName))
     val status = textView("", 14f, p.textDim)
-
-    col.addView(card(p).apply {
-        addView(textView("保密说明", 16f, p.text, bold = true))
-        addView(textView(
-            "Webhook secret 只在保存时发送一次，服务端不回显，本应用不保存、不回显；" +
-                "编辑已有 Webhook 时 secret 框为空，留空表示保持原 secret 不变，填新值即轮换。" +
-                "本屏已禁止截屏与录屏。接收端务必用 secret 校验签名（X-Hub-Signature-256）。",
-            14f, p.textDim,
-        ))
-    })
+    col.addView(banner(
+        p,
+        "保密说明：Webhook secret 只在保存时发送一次，服务端不回显，本应用不保存、不回显；" +
+            "编辑已有 Webhook 时 secret 框为空，留空表示保持原 secret 不变，填新值即轮换。" +
+            "本屏已禁止截屏与录屏。接收端务必用 secret 校验签名（X-Hub-Signature-256）。",
+    ))
     col.addView(status)
 
-    col.addView(sectionTitle(p, "已有 Webhook"))
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-    col.addView(holder)
+    col.addView(groupedSection(p, "已有 Webhook", R.drawable.ic_bell, listOf(holder)))
 
     // 表单状态：editingId 为 null 是新建，否则编辑该 hook。
     var editingId: Long? = null
@@ -862,8 +1008,9 @@ private fun MainActivity.webhooksView(repo: Repo): View {
         async(holder) {
             val items = api.webhooks(repo.owner, repo.name)
             val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            if (items.isEmpty()) inner.addView(textView("暂无 Webhook", 15f, p.textDim))
-            for (item in items) {
+            if (items.isEmpty()) inner.addView(adminTextRow("暂无 Webhook", p.textDim))
+            items.forEachIndexed { i, item ->
+                if (i > 0) inner.addView(adminDivider())
                 inner.addView(webhookRow(repo, item, status,
                     onEdit = { hook ->
                         editingId = hook.id
@@ -926,21 +1073,23 @@ private fun MainActivity.webhooksView(repo: Repo): View {
         }
     }
 
-    col.addView(sectionTitle(p, "新建 / 编辑 Webhook"))
-    col.addView(card(p).apply {
-        addView(fieldLabel(p, "接收地址 Payload URL"))
-        addView(urlInput)
-        addView(fieldLabel(p, "事件（逗号分隔，常用 push / pull_request / issues / release / workflow_run）"))
-        addView(eventsInput)
-        addView(fieldLabel(p, "Secret（可空，不回显）"))
-        addView(secretInput)
-        addView(fieldLabel(p, "内容类型"))
-        addView(typeBtn)
-        addView(activeRow)
-        addView(spacer(8))
-        addView(saveBtn)
-        addView(cancelBtn)
-    })
+    col.addView(groupedSection(p, "新建 / 编辑 Webhook", R.drawable.ic_bell, listOf(
+        adminFormRow {
+            addView(fieldLabel(p, "接收地址 Payload URL"))
+            addView(urlInput)
+            addView(fieldLabel(p, "事件（逗号分隔，常用 push / pull_request / issues / release / workflow_run）"))
+            addView(eventsInput)
+            addView(fieldLabel(p, "Secret（可空，不回显）"))
+            addView(secretInput)
+            addView(fieldLabel(p, "内容类型"))
+            addView(typeBtn)
+        },
+        activeRow,
+        adminFormRow {
+            addView(saveBtn)
+            addView(cancelBtn)
+        },
+    )))
 
     load()
     return scroll
@@ -949,13 +1098,24 @@ private fun MainActivity.webhooksView(repo: Repo): View {
 private fun MainActivity.webhookRow(
     repo: Repo, item: Webhook, status: TextView,
     onEdit: (Webhook) -> Unit, onChanged: (Long) -> Unit,
-): View = card(p).apply {
-    addView(textView(item.url, 15f, p.text, bold = true, mono = true))
-    addView(textView(
-        "#${item.id} · ${if (item.active) "启用" else "停用"} · ${item.contentType} · " +
-            item.events.joinToString(", "),
-        13f, if (item.active) p.textDim else p.danger,
-    ))
+): View = adminFormRow {
+    addView(LinearLayout(this@webhookRow).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        addView(adminChip(R.drawable.ic_bell))
+        addView(LinearLayout(this@webhookRow).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f,
+            )
+            addView(textView(item.url, Palette.T_BODY, p.text, bold = true, mono = true))
+            addView(textView(
+                "#${item.id} · ${if (item.active) "启用" else "停用"} · ${item.contentType} · " +
+                    item.events.joinToString(", "),
+                Palette.T_CAPTION, if (item.active) p.textFaint else p.danger,
+            ))
+        })
+    })
     addView(spacer(6))
     val row = LinearLayout(this@webhookRow).apply { orientation = LinearLayout.HORIZONTAL }
     fun cell(btn: Button): Button = btn.apply {
@@ -1003,20 +1163,23 @@ private val DEPLOY_KEY_PREFIXES = listOf(
 
 private fun MainActivity.deployKeysView(repo: Repo): View {
     val (scroll, col) = scrollColumn(p)
+    col.addView(pageHeader(p, "Deploy Keys", repo.fullName))
     val status = textView("", 14f, p.textDim)
     col.addView(status)
 
-    col.addView(sectionTitle(p, "已有 Deploy Keys"))
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-    col.addView(holder)
+    col.addView(groupedSection(p, "已有 Deploy Keys", R.drawable.ic_key, listOf(holder)))
 
     fun load() {
         holder.removeAllViews()
         async(holder) {
             val items = api.deployKeys(repo.owner, repo.name)
             val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            if (items.isEmpty()) inner.addView(textView("暂无 Deploy Key", 15f, p.textDim))
-            for (item in items) inner.addView(deployKeyRow(repo, item, status) { load() })
+            if (items.isEmpty()) inner.addView(adminTextRow("暂无 Deploy Key", p.textDim))
+            items.forEachIndexed { i, item ->
+                if (i > 0) inner.addView(adminDivider())
+                inner.addView(deployKeyRow(repo, item, status) { load() })
+            }
             inner
         }
     }
@@ -1029,19 +1192,7 @@ private fun MainActivity.deployKeysView(repo: Repo): View {
         p, "只读", "默认开；关闭则持有私钥的机器可向本仓库推送，慎关", true,
     )
 
-    col.addView(sectionTitle(p, "添加 Deploy Key"))
-    col.addView(card(p).apply {
-        addView(textView(
-            "只填公钥（.pub 文件内容）。私钥绝不能上传，本应用会拒绝含 PRIVATE KEY 的内容。",
-            13f, p.danger,
-        ))
-        addView(fieldLabel(p, "标题"))
-        addView(titleInput)
-        addView(fieldLabel(p, "公钥"))
-        addView(keyInput)
-        addView(readOnlyRow)
-        addView(spacer(8))
-        addView(primaryButton("添加 Deploy Key") {
+    val addKeyBtn = primaryButton("添加 Deploy Key") {
             val title = titleInput.text.toString().trim()
             val key = keyInput.text.toString().trim()
             if (title.isEmpty()) {
@@ -1074,8 +1225,21 @@ private fun MainActivity.deployKeysView(repo: Repo): View {
                     "确认这台机器确实需要写权限？",
                 confirmLabel = "确认添加可写钥匙",
             ) { submit() }
-        })
-    })
+    }
+    col.addView(groupedSection(p, "添加 Deploy Key", R.drawable.ic_key, listOf(
+        adminFormRow {
+            addView(textView(
+                "只填公钥（.pub 文件内容）。私钥绝不能上传，本应用会拒绝含 PRIVATE KEY 的内容。",
+                13f, p.danger,
+            ))
+            addView(fieldLabel(p, "标题"))
+            addView(titleInput)
+            addView(fieldLabel(p, "公钥"))
+            addView(keyInput)
+        },
+        readOnlyRow,
+        adminFormRow { addView(addKeyBtn) },
+    )))
 
     load()
     return scroll
@@ -1083,11 +1247,12 @@ private fun MainActivity.deployKeysView(repo: Repo): View {
 
 private fun MainActivity.deployKeyRow(
     repo: Repo, item: DeployKey, status: TextView, onChanged: () -> Unit,
-): View = card(p).apply {
+): View = adminFormRow {
     val row = LinearLayout(this@deployKeyRow).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
     }
+    row.addView(adminChip(R.drawable.ic_key))
     val texts = LinearLayout(this@deployKeyRow).apply {
         orientation = LinearLayout.VERTICAL
         layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -1122,12 +1287,12 @@ private fun MainActivity.deployKeyRow(
 
 private fun MainActivity.environmentsView(repo: Repo): View {
     val (scroll, col) = scrollColumn(p)
+    col.addView(pageHeader(p, "环境", repo.fullName))
     val status = textView("", 14f, p.textDim)
     col.addView(status)
 
-    col.addView(sectionTitle(p, "已有环境"))
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-    col.addView(holder)
+    col.addView(groupedSection(p, "已有环境", R.drawable.ic_folder, listOf(holder)))
 
     val nameInput = input(p, "环境名，如 production", mono = true)
     val waitInput = input(p, "等待分钟（可空；新建默认 0，更新留空不改）", mono = true)
@@ -1146,8 +1311,9 @@ private fun MainActivity.environmentsView(repo: Repo): View {
         async(holder) {
             val items = api.environments(repo.owner, repo.name)
             val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            if (items.isEmpty()) inner.addView(textView("暂无环境", 15f, p.textDim))
-            for (item in items) {
+            if (items.isEmpty()) inner.addView(adminTextRow("暂无环境", p.textDim))
+            items.forEachIndexed { i, item ->
+                if (i > 0) inner.addView(adminDivider())
                 inner.addView(environmentRow(repo, item, status,
                     onEdit = { env ->
                         nameInput.setText(env.name)
@@ -1163,8 +1329,7 @@ private fun MainActivity.environmentsView(repo: Repo): View {
         }
     }
 
-    col.addView(sectionTitle(p, "新建 / 更新环境"))
-    col.addView(card(p).apply {
+    val envForm = adminFormRow {
         addView(fieldLabel(p, "环境名（同名保存即更新该环境）"))
         addView(nameInput)
         addView(fieldLabel(p, "部署等待时间（分钟，0-43200；工作流命中环境后先等这么久）"))
@@ -1204,7 +1369,8 @@ private fun MainActivity.environmentsView(repo: Repo): View {
                 load()
             }
         })
-    })
+    }
+    col.addView(groupedSection(p, "新建 / 更新环境", R.drawable.ic_folder, listOf(envForm)))
 
     load()
     return scroll
@@ -1213,9 +1379,24 @@ private fun MainActivity.environmentsView(repo: Repo): View {
 private fun MainActivity.environmentRow(
     repo: Repo, item: Environment, status: TextView,
     onEdit: (Environment) -> Unit, onChanged: () -> Unit,
-): View = card(p).apply {
-    addView(textView(item.name, 16f, p.text, bold = true))
-    addView(textView("点击管理该环境的环境级 Secrets / Variables", 13f, p.textDim))
+): View = adminFormRow {
+    addView(LinearLayout(this@environmentRow).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        addView(adminChip(R.drawable.ic_folder))
+        addView(LinearLayout(this@environmentRow).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f,
+            )
+            addView(textView(item.name, Palette.T_BODY, p.text, bold = true))
+            addView(textView(
+                "点击管理该环境的环境级 Secrets / Variables",
+                Palette.T_CAPTION, p.textFaint,
+            ))
+        })
+        addView(textView("›", 20f, p.textFaint))
+    })
     addView(spacer(6))
     val row = LinearLayout(this@environmentRow).apply { orientation = LinearLayout.HORIZONTAL }
     row.addView(adminSmallButton("编辑等待/防自审") { onEdit(item) }.apply {
@@ -1255,21 +1436,19 @@ private fun MainActivity.environmentRow(
 private fun MainActivity.envSecretsView(repo: Repo, envName: String): View {
     window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
     val (scroll, col) = scrollColumn(p)
-
-    col.addView(card(p).apply {
-        addView(textView("保密说明", 16f, p.text, bold = true))
-        addView(textView(
-            "环境 ${envName} 的 Secrets 经 sealed box 加密上传，GitHub 端不可读回，" +
-                "本应用不保存明文、不写日志；保存后只能覆盖或删除。本屏已禁止截屏与录屏。" +
-                "Variables 非保密：值明文存储，不要放密钥。",
-            14f, p.textDim,
-        ))
-    })
+    col.addView(pageHeader(p, "环境 $envName", "${repo.fullName} · 环境级 Secrets / Variables"))
+    col.addView(banner(
+        p,
+        "保密说明：环境 ${envName} 的 Secrets 经 sealed box 加密上传，GitHub 端不可读回，" +
+            "本应用不保存明文、不写日志；保存后只能覆盖或删除。本屏已禁止截屏与录屏。" +
+            "Variables 非保密：值明文存储，不要放密钥。",
+    ))
 
     // ---------- 环境级 Secrets ----------
-    col.addView(sectionTitle(p, "Secrets（环境 $envName）"))
     val secretsHolder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-    col.addView(secretsHolder)
+    col.addView(groupedSection(
+        p, "Secrets（环境 $envName）", R.drawable.ic_key, listOf(secretsHolder),
+    ))
 
     val secretNameInput = input(p, "名称，如 API_TOKEN", mono = true)
     val secretValueInput = input(p, "值（加密上传，不可读回）", password = true)
@@ -1280,8 +1459,9 @@ private fun MainActivity.envSecretsView(repo: Repo, envName: String): View {
         async(secretsHolder) {
             val items = api.envSecrets(repo.owner, repo.name, envName)
             val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            if (items.isEmpty()) inner.addView(textView("该环境暂无 Secret", 15f, p.textDim))
-            for (item in items) {
+            if (items.isEmpty()) inner.addView(adminTextRow("该环境暂无 Secret", p.textDim))
+            items.forEachIndexed { i, item ->
+                if (i > 0) inner.addView(adminDivider())
                 inner.addView(envSecretRow(repo, envName, item, secretStatus,
                     onChanged = { loadSecrets() },
                     onPickName = { secretNameInput.setText(it) },
@@ -1321,21 +1501,23 @@ private fun MainActivity.envSecretsView(repo: Repo, envName: String): View {
             }
         }.start()
     }
-    col.addView(card(p).apply {
-        addView(textView("新增 / 更新 Secret", 16f, p.text, bold = true))
-        addView(fieldLabel(p, "名称"))
-        addView(secretNameInput)
-        addView(fieldLabel(p, "值"))
-        addView(secretValueInput)
-        addView(spacer(10))
-        addView(secretSaveBtn)
-        addView(secretStatus)
-    })
+    col.addView(groupedSection(p, "新增 / 更新 Secret", R.drawable.ic_key, listOf(
+        adminFormRow {
+            addView(fieldLabel(p, "名称"))
+            addView(secretNameInput)
+            addView(fieldLabel(p, "值"))
+            addView(secretValueInput)
+            addView(spacer(10))
+            addView(secretSaveBtn)
+            addView(secretStatus)
+        },
+    )))
 
     // ---------- 环境级 Variables ----------
-    col.addView(sectionTitle(p, "Variables（环境 $envName，非保密）"))
     val variablesHolder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-    col.addView(variablesHolder)
+    col.addView(groupedSection(
+        p, "Variables（环境 $envName，非保密）", R.drawable.ic_text, listOf(variablesHolder),
+    ))
 
     val varNameInput = input(p, "名称，如 DEPLOY_ENV", mono = true)
     val varValueInput = input(p, "值（明文可见）")
@@ -1346,8 +1528,9 @@ private fun MainActivity.envSecretsView(repo: Repo, envName: String): View {
         async(variablesHolder) {
             val items = api.envVariables(repo.owner, repo.name, envName)
             val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            if (items.isEmpty()) inner.addView(textView("该环境暂无 Variable", 15f, p.textDim))
-            for (item in items) {
+            if (items.isEmpty()) inner.addView(adminTextRow("该环境暂无 Variable", p.textDim))
+            items.forEachIndexed { i, item ->
+                if (i > 0) inner.addView(adminDivider())
                 inner.addView(envVariableRow(repo, envName, item, varStatus,
                     onChanged = { loadVariables() },
                     onPick = { n, v -> varNameInput.setText(n); varValueInput.setText(v) },
@@ -1388,16 +1571,17 @@ private fun MainActivity.envSecretsView(repo: Repo, envName: String): View {
             }
         }.start()
     }
-    col.addView(card(p).apply {
-        addView(textView("新增 / 更新 Variable", 16f, p.text, bold = true))
-        addView(fieldLabel(p, "名称"))
-        addView(varNameInput)
-        addView(fieldLabel(p, "值（非保密，协作者可见）"))
-        addView(varValueInput)
-        addView(spacer(10))
-        addView(varSaveBtn)
-        addView(varStatus)
-    })
+    col.addView(groupedSection(p, "新增 / 更新 Variable", R.drawable.ic_text, listOf(
+        adminFormRow {
+            addView(fieldLabel(p, "名称"))
+            addView(varNameInput)
+            addView(fieldLabel(p, "值（非保密，协作者可见）"))
+            addView(varValueInput)
+            addView(spacer(10))
+            addView(varSaveBtn)
+            addView(varStatus)
+        },
+    )))
 
     return scroll
 }
@@ -1405,11 +1589,12 @@ private fun MainActivity.envSecretsView(repo: Repo, envName: String): View {
 private fun MainActivity.envSecretRow(
     repo: Repo, envName: String, item: SecretInfo, status: TextView,
     onChanged: () -> Unit, onPickName: (String) -> Unit,
-): View = card(p).apply {
+): View = adminFormRow {
     val row = LinearLayout(this@envSecretRow).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
     }
+    row.addView(adminChip(R.drawable.ic_key))
     val texts = LinearLayout(this@envSecretRow).apply {
         orientation = LinearLayout.VERTICAL
         layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -1439,11 +1624,12 @@ private fun MainActivity.envSecretRow(
 private fun MainActivity.envVariableRow(
     repo: Repo, envName: String, item: VariableInfo, status: TextView,
     onChanged: () -> Unit, onPick: (String, String) -> Unit,
-): View = card(p).apply {
+): View = adminFormRow {
     val row = LinearLayout(this@envVariableRow).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
     }
+    row.addView(adminChip(R.drawable.ic_text))
     val texts = LinearLayout(this@envVariableRow).apply {
         orientation = LinearLayout.VERTICAL
         layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)

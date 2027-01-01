@@ -53,12 +53,53 @@ import com.prism.githubclient.core.Json
  * 无权限时各页如实显示服务端错误，不吞错。
  */
 
+
+/** 分组卡内的表单行：标签 + 输入控件（供 groupedSection 作行）。 */
+private fun MainActivity.finFieldRow(label: String, field: View): View =
+    LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(16), dp(4), dp(16), dp(10))
+        tag = Palette.PAD_CARD_H
+        addView(fieldLabel(p, label))
+        addView(field)
+    }
+
+private fun MainActivity.finInfoRow(
+    title: String, subtitle: String? = null,
+    monoSubtitle: Boolean = false, danger: Boolean = false,
+): View = LinearLayout(this).apply {
+    orientation = LinearLayout.VERTICAL
+    minimumHeight = dp(Palette.ROW_MIN_H)
+    setPadding(dp(16), dp(10), dp(14), dp(10))
+    tag = Palette.PAD_CARD_H
+    addView(textView(title, Palette.T_BODY, if (danger) p.danger else p.text, maxLines = 3))
+    if (!subtitle.isNullOrBlank()) {
+        addView(textView(subtitle, Palette.T_CAPTION, p.textFaint, mono = monoSubtitle))
+    }
+}
+
+/** 分组卡内的等宽正文行（Meta / 模板 / HTML 源码等长文本）。 */
+private fun MainActivity.finBodyRow(text: String, mono: Boolean = true): View =
+    LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(16), dp(10), dp(16), dp(12))
+        tag = Palette.PAD_CARD_H
+        addView(textView(text, Palette.T_CAPTION, p.textDim, mono = mono))
+    }
+
+private fun MainActivity.finStatusRow(status: TextView): View =
+    LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(6), dp(2), dp(6), dp(10))
+        addView(status)
+    }
+
 // ---------------------------------------------------------------- 平台工具枢纽
 
 fun MainActivity.platformToolsView(): View {
     val (scroll, col) = scrollColumn(p)
-    col.addView(groupLabel(p, "额度与平台"))
-    col.addView(groupCard(p, listOf(
+    col.addView(pageHeader(p, "平台工具", "额度、模板、渲染与企业只读面"))
+    col.addView(groupedSection(p, "额度与平台", R.drawable.ic_health, listOf(
         navRow(p, R.drawable.ic_health, "限流额度", "各资源桶剩余 / 上限 / 重置时间") {
             push("限流额度") { rateLimitView() }
         },
@@ -69,8 +110,7 @@ fun MainActivity.platformToolsView(): View {
             push("Emoji 表") { emojisView() }
         },
     )))
-    col.addView(groupLabel(p, "模板与渲染"))
-    col.addView(groupCard(p, listOf(
+    col.addView(groupedSection(p, "模板与渲染", R.drawable.ic_file, listOf(
         navRow(p, R.drawable.ic_file, "gitignore 模板", "浏览官方模板内容") {
             push("gitignore 模板") { gitignoreTemplatesView() }
         },
@@ -81,8 +121,7 @@ fun MainActivity.platformToolsView(): View {
             push("Markdown 渲染") { markdownRenderView() }
         },
     )))
-    col.addView(groupLabel(p, "企业（只读）"))
-    col.addView(groupCard(p, listOf(
+    col.addView(groupedSection(p, "企业（只读）", R.drawable.ic_repo, listOf(
         navRow(p, R.drawable.ic_repo, "企业只读面", "Actions 权限 / Runner / 审计日志") {
             push("企业只读") { enterpriseView() }
         },
@@ -93,27 +132,26 @@ fun MainActivity.platformToolsView(): View {
 fun MainActivity.rateLimitView(): View {
     val (scroll, col) = scrollColumn(p)
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-    col.addView(textView(
-        "查询本身不计额度。重置时间为服务端返回的 epoch 秒。",
-        13f, p.textDim,
-    ))
-    col.addView(spacer(8))
+    col.addView(pageHeader(p, "限流额度", "查询本身不计额度。重置时间为服务端返回的 epoch 秒。"))
     col.addView(holder)
     async(holder) {
         val buckets = api.rateLimit()
         val inner = LinearLayout(this@rateLimitView).apply {
             orientation = LinearLayout.VERTICAL
         }
-        if (buckets.isEmpty()) inner.addView(textView("无数据。", 15f, p.textDim))
-        for (b in buckets) {
-            inner.addView(card(p).apply {
-                addView(textView(b.name, 15f, p.text, bold = true, mono = true))
-                addView(textView(FinalTailLogic.ratePercentLabel(b), 14f, p.textDim))
-                addView(textView(
-                    "已用 ${b.used} · 重置 epoch ${b.resetEpochSec}",
-                    13f, p.textFaint, mono = true,
-                ))
-            })
+        if (buckets.isEmpty()) {
+            inner.addView(emptyState(p, "无数据。"))
+        } else {
+            inner.addView(groupedSection(
+                p, "额度桶 ${buckets.size}", R.drawable.ic_health,
+                buckets.map { b ->
+                    finInfoRow(
+                        b.name,
+                        "${FinalTailLogic.ratePercentLabel(b)} · 已用 ${b.used} · 重置 epoch ${b.resetEpochSec}",
+                        monoSubtitle = true,
+                    )
+                },
+            ))
         }
         inner
     }
@@ -122,6 +160,7 @@ fun MainActivity.rateLimitView(): View {
 
 fun MainActivity.metaView(): View {
     val (scroll, col) = scrollColumn(p)
+    col.addView(pageHeader(p, "Meta", "官方域名 / IP 段 / 服务状态"))
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     col.addView(holder)
     async(holder) {
@@ -129,25 +168,28 @@ fun MainActivity.metaView(): View {
         val inner = LinearLayout(this@metaView).apply {
             orientation = LinearLayout.VERTICAL
         }
-        for ((k, v) in m.map.entries) {
-            inner.addView(card(p).apply {
-                addView(textView(k, 14f, p.text, bold = true, mono = true))
-                val text = when (v) {
-                    is Json.Arr -> v.items.mapNotNull { (it as? Json.Str)?.value }
-                        .joinToString("\n").ifBlank { "（空）" }
-                    is Json.Str -> v.value
-                    is Json.Bool -> v.value.toString()
-                    else -> v.render()
-                }
-                addView(textView(
-                    if (text.length > 2000) text.take(2000) + "\n…（已截断）" else text,
-                    12f, p.textDim, mono = true,
-                ))
-            })
+        if (m.map.isEmpty()) {
+            inner.addView(emptyState(p, "无 Meta 数据。"))
         }
-        inner.addView(ghostButton("Octocat / Zen 彩蛋") {
-            push("彩蛋") { octocatZenView() }
-        })
+        for ((k, v) in m.map.entries) {
+            val text = when (v) {
+                is Json.Arr -> v.items.mapNotNull { (it as? Json.Str)?.value }
+                    .joinToString("\n").ifBlank { "（空）" }
+                is Json.Str -> v.value
+                is Json.Bool -> v.value.toString()
+                else -> v.render()
+            }
+            inner.addView(groupedSection(p, k, R.drawable.ic_search, listOf(
+                finBodyRow(
+                    if (text.length > 2000) text.take(2000) + "\n…（已截断）" else text,
+                ),
+            )))
+        }
+        inner.addView(groupedSection(p, "彩蛋", R.drawable.ic_note, listOf(
+            navRow(p, R.drawable.ic_note, "Octocat / Zen 彩蛋") {
+                push("彩蛋") { octocatZenView() }
+            },
+        )))
         inner
     }
     return scroll
@@ -155,6 +197,7 @@ fun MainActivity.metaView(): View {
 
 private fun MainActivity.octocatZenView(): View {
     val (scroll, col) = scrollColumn(p)
+    col.addView(pageHeader(p, "彩蛋", "Octocat / Zen"))
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     col.addView(holder)
     async(holder) {
@@ -163,14 +206,13 @@ private fun MainActivity.octocatZenView(): View {
         val inner = LinearLayout(this@octocatZenView).apply {
             orientation = LinearLayout.VERTICAL
         }
-        inner.addView(card(p).apply {
-            addView(textView("Zen", 15f, p.text, bold = true))
-            addView(textView(z.trim(), 14f, p.textDim))
+        inner.addView(groupLabel(p, "Zen", R.drawable.ic_note))
+        inner.addView(heroCard(p).apply {
+            addView(textView(z.trim(), Palette.T_HEADLINE, p.text))
         })
-        inner.addView(card(p).apply {
-            addView(textView("Octocat", 15f, p.text, bold = true))
-            addView(textView(cat.trim().take(3000), 10f, p.textDim, mono = true))
-        })
+        inner.addView(groupedSection(p, "Octocat", R.drawable.ic_code, listOf(
+            finBodyRow(cat.trim().take(3000)),
+        )))
         inner
     }
     return scroll
@@ -180,8 +222,12 @@ fun MainActivity.emojisView(): View {
     val (scroll, col) = scrollColumn(p)
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     val searchInput = input(p, "按名称过滤，如 rocket")
-    col.addView(searchInput)
-    col.addView(spacer(8))
+    col.addView(pageHeader(p, "Emoji 表", "emoji 名与图片地址（只展示不请求）"))
+    col.addView(groupedSection(p, "过滤", R.drawable.ic_search, listOf(
+        finFieldRow("名称", searchInput),
+    )))
+    val filterBtn = primaryButton("过滤") {}
+    col.addView(filterBtn)
     col.addView(holder)
     fun load(filter: String) {
         holder.removeAllViews()
@@ -194,26 +240,27 @@ fun MainActivity.emojisView(): View {
             val inner = LinearLayout(this@emojisView).apply {
                 orientation = LinearLayout.VERTICAL
             }
-            inner.addView(textView(
-                "共 ${all.size} 个，显示 ${items.size} 个。图片地址只展示，应用不请求。",
-                13f, p.textDim,
-            ))
-            for ((name, url) in items) {
-                inner.addView(card(p).apply {
-                    addView(textView(":$name:", 14f, p.text, bold = true, mono = true))
-                    addView(textView(url, 11f, p.textFaint, mono = true))
-                })
+            if (items.isEmpty()) {
+                inner.addView(emptyState(p, "没有匹配的 Emoji。"))
+            } else {
+                inner.addView(groupedSection(
+                    p, "共 ${all.size} 个，显示 ${items.size} 个", R.drawable.ic_note,
+                    items.map { (name, url) ->
+                        finInfoRow(":$name:", url, monoSubtitle = true)
+                    },
+                ))
             }
             inner
         }
     }
+    filterBtn.setOnClickListener { load(searchInput.text.toString().trim()) }
     load("")
-    col.addView(primaryButton("过滤") { load(searchInput.text.toString().trim()) })
     return scroll
 }
 
 fun MainActivity.gitignoreTemplatesView(): View {
     val (scroll, col) = scrollColumn(p)
+    col.addView(pageHeader(p, "gitignore 模板", "浏览官方模板内容"))
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     col.addView(holder)
     async(holder) {
@@ -221,13 +268,17 @@ fun MainActivity.gitignoreTemplatesView(): View {
         val inner = LinearLayout(this@gitignoreTemplatesView).apply {
             orientation = LinearLayout.VERTICAL
         }
-        for (name in names) {
-            inner.addView(card(p).apply {
-                addView(textView(name, 15f, p.text, bold = true))
-                setOnClickListener {
-                    push(name) { templateTextView(name) { api.gitignoreTemplate(name) } }
-                }
-            })
+        if (names.isEmpty()) {
+            inner.addView(emptyState(p, "暂无模板。"))
+        } else {
+            inner.addView(groupedSection(
+                p, "模板 ${names.size}", R.drawable.ic_file,
+                names.map { name ->
+                    navRow(p, R.drawable.ic_file, name) {
+                        push(name) { templateTextView(name) { api.gitignoreTemplate(name) } }
+                    }
+                },
+            ))
         }
         inner
     }
@@ -236,6 +287,7 @@ fun MainActivity.gitignoreTemplatesView(): View {
 
 fun MainActivity.licenseTemplatesView(): View {
     val (scroll, col) = scrollColumn(p)
+    col.addView(pageHeader(p, "许可证模板", "浏览官方许可证全文"))
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     col.addView(holder)
     async(holder) {
@@ -243,23 +295,26 @@ fun MainActivity.licenseTemplatesView(): View {
         val inner = LinearLayout(this@licenseTemplatesView).apply {
             orientation = LinearLayout.VERTICAL
         }
-        for (lic in items) {
-            inner.addView(card(p).apply {
-                addView(textView(lic.name, 15f, p.text, bold = true))
-                addView(textView(
-                    listOfNotNull(lic.key, lic.spdxId).joinToString(" · "),
-                    13f, p.textDim, mono = true,
-                ))
-                setOnClickListener {
-                    push(lic.name) {
-                        templateTextView(lic.name) {
-                            val full = api.licenseTemplate(lic.key)
-                            listOfNotNull(full.description, full.body)
-                                .joinToString("\n\n")
+        if (items.isEmpty()) {
+            inner.addView(emptyState(p, "暂无许可证模板。"))
+        } else {
+            inner.addView(groupedSection(
+                p, "许可证 ${items.size}", R.drawable.ic_book,
+                items.map { lic ->
+                    navRow(
+                        p, R.drawable.ic_book, lic.name,
+                        listOfNotNull(lic.key, lic.spdxId).joinToString(" · "),
+                    ) {
+                        push(lic.name) {
+                            templateTextView(lic.name) {
+                                val full = api.licenseTemplate(lic.key)
+                                listOfNotNull(full.description, full.body)
+                                    .joinToString("\n\n")
+                            }
                         }
                     }
-                }
-            })
+                },
+            ))
         }
         inner
     }
@@ -268,6 +323,7 @@ fun MainActivity.licenseTemplatesView(): View {
 
 private fun MainActivity.templateTextView(title: String, load: () -> String): View {
     val (scroll, col) = scrollColumn(p)
+    col.addView(pageHeader(p, title))
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     col.addView(holder)
     async(holder) {
@@ -275,14 +331,11 @@ private fun MainActivity.templateTextView(title: String, load: () -> String): Vi
         val inner = LinearLayout(this@templateTextView).apply {
             orientation = LinearLayout.VERTICAL
         }
-        inner.addView(card(p).apply {
-            addView(textView(title, 16f, p.text, bold = true))
-            addView(spacer(6))
-            addView(textView(
+        inner.addView(groupedSection(p, "全文", R.drawable.ic_file, listOf(
+            finBodyRow(
                 if (text.length > 20000) text.take(20000) + "\n…（已截断）" else text,
-                12f, p.text, mono = true,
-            ))
-        })
+            ),
+        )))
         inner
     }
     return scroll
@@ -305,15 +358,17 @@ fun MainActivity.markdownRenderView(): View {
         })
     }
     renderMode()
-    col.addView(textView(
+    col.addView(pageHeader(p, "Markdown 渲染", "POST /markdown 服务端渲染校验"))
+    col.addView(banner(
+        p,
         "服务端渲染为 HTML 后只展示源码校验，不内嵌 WebView 渲染；" +
             "日常阅读仍用应用内本地 Markdown 渲染。",
-        13f, p.textDim,
     ))
-    col.addView(fieldLabel(p, "模式")); col.addView(modeHolder)
-    col.addView(fieldLabel(p, "文本")); col.addView(textInput)
-    col.addView(fieldLabel(p, "仓库上下文")); col.addView(contextInput)
-    col.addView(spacer(10))
+    col.addView(groupedSection(p, "渲染", R.drawable.ic_note, listOf(
+        finFieldRow("模式", modeHolder),
+        finFieldRow("文本", textInput),
+        finFieldRow("仓库上下文", contextInput),
+    )))
     col.addView(primaryButton("渲染") {
         val text = textInput.text.toString()
         if (text.isBlank()) {
@@ -330,17 +385,17 @@ fun MainActivity.markdownRenderView(): View {
                 else api.renderMarkdown(text, mode, ctx)
                 runOnUiThread {
                     status.text = "渲染完成"
-                    resultHolder.addView(card(p).apply {
-                        addView(textView("HTML 源码", 15f, p.text, bold = true))
-                        addView(textView(html.take(8000), 12f, p.text, mono = true))
-                    })
+                    resultHolder.addView(groupedSection(
+                        p, "HTML 源码", R.drawable.ic_code,
+                        listOf(finBodyRow(html.take(8000))),
+                    ))
                 }
             } catch (e: Exception) {
                 runOnUiThread { status.text = "失败：${e.message}" }
             }
         }.start()
     })
-    col.addView(status)
+    col.addView(finStatusRow(status))
     col.addView(resultHolder)
     return scroll
 }
@@ -352,13 +407,15 @@ fun MainActivity.enterpriseView(): View {
     val status = textView("", 14f, p.textDim)
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     val slugInput = input(p, "企业 slug，如 my-enterprise", mono = true)
-    col.addView(textView(
+    col.addView(pageHeader(p, "企业只读", "Actions 权限 / Runner / 审计日志"))
+    col.addView(banner(
+        p,
         "只读查看企业 Actions 权限、Runner 与审计日志。需要企业管理员权限；" +
             "无权限或企业不存在时如实报错。策略修改跳网页，不在应用内写。",
-        13f, p.textDim,
     ))
-    col.addView(fieldLabel(p, "企业 slug")); col.addView(slugInput)
-    col.addView(spacer(10))
+    col.addView(groupedSection(p, "查询", R.drawable.ic_repo, listOf(
+        finFieldRow("企业 slug", slugInput),
+    )))
     col.addView(primaryButton("查询") {
         val slug = slugInput.text.toString().trim()
         FinalTailLogic.validateEnterpriseSlug(slug)?.let {
@@ -371,12 +428,11 @@ fun MainActivity.enterpriseView(): View {
                 orientation = LinearLayout.VERTICAL
             }
             fun section(title: String, load: () -> String) {
-                inner.addView(card(p).apply {
-                    addView(textView(title, 15f, p.text, bold = true))
-                    val text = runCatching { load() }
-                        .getOrElse { "无权限或不存在：${it.message}" }
-                    addView(textView(text.take(3000), 12f, p.textDim, mono = true))
-                })
+                val text = runCatching { load() }
+                    .getOrElse { "无权限或不存在：${it.message}" }
+                inner.addView(groupedSection(p, title, R.drawable.ic_health, listOf(
+                    finBodyRow(text.take(3000)),
+                )))
             }
             section("Actions 总权限") { api.enterpriseActionsPermissions(slug).render() }
             section("允许的 Actions") { api.enterpriseSelectedActions(slug).render() }
@@ -411,16 +467,18 @@ fun MainActivity.enterpriseView(): View {
                     "${it.name} · ${FinalTailLogic.codespaceStateLabel(it.state)} · ${it.repoFullName ?: ""}"
                 }
             }
-            inner.addView(ghostButton("企业审计日志（只读）") {
-                push("企业审计日志") { enterpriseAuditLogView(slug) }
-            })
-            inner.addView(ghostButton("在网页打开企业设置") {
-                openGithubWeb("enterprises/$slug/settings")
-            })
+            inner.addView(groupedSection(p, "更多", R.drawable.ic_search, listOf(
+                navRow(p, R.drawable.ic_search, "企业审计日志（只读）") {
+                    push("企业审计日志") { enterpriseAuditLogView(slug) }
+                },
+                navRow(p, R.drawable.ic_search, "在网页打开企业设置") {
+                    openGithubWeb("enterprises/$slug/settings")
+                },
+            )))
             inner
         }
     })
-    col.addView(status)
+    col.addView(finStatusRow(status))
     col.addView(holder)
     return scroll
 }
@@ -429,12 +487,14 @@ private fun MainActivity.enterpriseAuditLogView(slug: String): View {
     val (scroll, col) = scrollColumn(p)
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     val phraseInput = input(p, "过滤 phrase（可空，如 action:repo.create）")
-    col.addView(textView(
-        "审计日志敏感，不进页面缓存、不落盘。需要企业管理员权限。",
-        13f, p.textDim,
+    col.addView(pageHeader(p, "企业审计日志", slug))
+    col.addView(banner(
+        p, "审计日志敏感，不进页面缓存、不落盘。需要企业管理员权限。",
+        BannerKind.WARNING,
     ))
-    col.addView(fieldLabel(p, "过滤")); col.addView(phraseInput)
-    col.addView(spacer(10))
+    col.addView(groupedSection(p, "过滤", R.drawable.ic_search, listOf(
+        finFieldRow("过滤 phrase", phraseInput),
+    )))
     fun load() {
         holder.removeAllViews()
         async(holder) {
@@ -444,21 +504,23 @@ private fun MainActivity.enterpriseAuditLogView(slug: String): View {
             val inner = LinearLayout(this@enterpriseAuditLogView).apply {
                 orientation = LinearLayout.VERTICAL
             }
-            if (items.isEmpty()) inner.addView(textView("暂无审计记录。", 15f, p.textDim))
-            for (item in items) {
-                inner.addView(card(p).apply {
-                    addView(textView(
-                        item.str("action") ?: "事件", 14f, p.text, bold = true, mono = true,
-                    ))
-                    addView(textView(
-                        listOfNotNull(
-                            item.str("actor")?.let { "@$it" },
-                            item.str("repo"),
-                            item.long("@timestamp")?.let { "epoch ${it / 1000}" },
-                        ).joinToString(" · "),
-                        13f, p.textDim,
-                    ))
-                })
+            if (items.isEmpty()) {
+                inner.addView(emptyState(p, "暂无审计记录。"))
+            } else {
+                inner.addView(groupedSection(
+                    p, "审计记录 ${items.size}", R.drawable.ic_search,
+                    items.map { item ->
+                        finInfoRow(
+                            item.str("action") ?: "事件",
+                            listOfNotNull(
+                                item.str("actor")?.let { "@$it" },
+                                item.str("repo"),
+                                item.long("@timestamp")?.let { "epoch ${it / 1000}" },
+                            ).joinToString(" · "),
+                            monoSubtitle = true,
+                        )
+                    },
+                ))
             }
             inner
         }
@@ -476,7 +538,8 @@ fun MainActivity.repoActivityView(repo: Repo): View {
     val (scroll, col) = scrollColumn(p)
     val status = textView("", 14f, p.textDim)
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-    col.addView(status)
+    col.addView(pageHeader(p, "仓库活动", repo.fullName))
+    col.addView(finStatusRow(status))
     col.addView(holder)
     async(holder) {
         val activity = runCatching { api.repoActivity(repo.owner, repo.name) }
@@ -486,41 +549,43 @@ fun MainActivity.repoActivityView(repo: Repo): View {
         val inner = LinearLayout(this@repoActivityView).apply {
             orientation = LinearLayout.VERTICAL
         }
-        inner.addView(sectionTitle(p, "CODEOWNERS 错误 ${errors.size}"))
-        if (errors.isEmpty()) {
-            inner.addView(textView("无错误（或仓库无 CODEOWNERS 文件）。", 14f, p.textDim))
-        }
-        for (e in errors) {
-            inner.addView(card(p).apply {
-                addView(textView(
-                    e.str("message") ?: e.render(), 13f, p.danger,
-                ))
-                e.long("line")?.let { addView(textView("第 $it 行", 12f, p.textFaint)) }
-            })
-        }
-        inner.addView(sectionTitle(p, "仓库活动 ${activity.size}"))
-        if (activity.isEmpty()) inner.addView(textView("暂无活动记录。", 14f, p.textDim))
-        for (a in activity) {
-            inner.addView(card(p).apply {
-                addView(textView(
-                    listOfNotNull(
-                        a.str("activity_type"),
-                        a.obj("actor")?.str("login")?.let { "@$it" },
-                        a.str("ref"),
-                    ).joinToString(" · ").ifBlank { "活动" },
-                    14f, p.text, bold = true,
-                ))
-                a.str("timestamp")?.let {
-                    addView(textView(relativeTime(it, withTime = true), 13f, p.textFaint))
+        inner.addView(groupedSection(
+            p, "CODEOWNERS 错误 ${errors.size}", R.drawable.ic_health,
+            if (errors.isEmpty()) {
+                listOf(finInfoRow("无错误（或仓库无 CODEOWNERS 文件）。"))
+            } else {
+                errors.map { e ->
+                    finInfoRow(
+                        e.str("message") ?: e.render(),
+                        e.long("line")?.let { "第 $it 行" },
+                        danger = true,
+                    )
                 }
-            })
-        }
+            },
+        ))
+        inner.addView(groupedSection(
+            p, "仓库活动 ${activity.size}", R.drawable.ic_radar,
+            if (activity.isEmpty()) {
+                listOf(finInfoRow("暂无活动记录。"))
+            } else {
+                activity.map { a ->
+                    finInfoRow(
+                        listOfNotNull(
+                            a.str("activity_type"),
+                            a.obj("actor")?.str("login")?.let { "@$it" },
+                            a.str("ref"),
+                        ).joinToString(" · ").ifBlank { "活动" },
+                        a.str("timestamp")?.let { relativeTime(it, withTime = true) },
+                    )
+                }
+            },
+        ))
         inner
     }
     val userInput = input(p, "用户名")
-    col.addView(sectionTitle(p, "协作者权限查询"))
-    col.addView(fieldLabel(p, "用户名")); col.addView(userInput)
-    col.addView(spacer(10))
+    col.addView(groupedSection(p, "协作者权限查询", R.drawable.ic_person, listOf(
+        finFieldRow("用户名", userInput),
+    )))
     col.addView(primaryButton("查询权限") {
         val user = userInput.text.toString().trim().removePrefix("@")
         if (user.isEmpty()) {
@@ -539,12 +604,12 @@ fun MainActivity.repoActivityView(repo: Repo): View {
 fun MainActivity.repoOrgSecretsReadView(repo: Repo): View {
     val (scroll, col) = scrollColumn(p)
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-    col.addView(textView(
+    col.addView(pageHeader(p, "组织 Secrets 只读", repo.fullName))
+    col.addView(banner(
+        p,
         "${repo.fullName} 可用的组织级 Secrets（只回名称）与 Variables（明文）。" +
             "修改到组织页「组织 Secrets / Variables」。",
-        13f, p.textDim,
     ))
-    col.addView(spacer(8))
     col.addView(holder)
     async(holder) {
         val secrets = runCatching { api.repoOrganizationSecrets(repo.owner, repo.name) }
@@ -554,24 +619,27 @@ fun MainActivity.repoOrgSecretsReadView(repo: Repo): View {
         val inner = LinearLayout(this@repoOrgSecretsReadView).apply {
             orientation = LinearLayout.VERTICAL
         }
-        inner.addView(sectionTitle(p, "组织 Secrets ${secrets.size}"))
-        if (secrets.isEmpty()) inner.addView(textView("无可用组织 Secrets。", 14f, p.textDim))
-        for (s in secrets) {
-            inner.addView(card(p).apply {
-                addView(textView(s.name, 14f, p.text, bold = true, mono = true))
-                s.updatedAt?.let {
-                    addView(textView("更新 ${relativeTime(it)}", 13f, p.textFaint))
+        inner.addView(groupedSection(
+            p, "组织 Secrets ${secrets.size}", R.drawable.ic_key,
+            if (secrets.isEmpty()) {
+                listOf(finInfoRow("无可用组织 Secrets。"))
+            } else {
+                secrets.map { sec ->
+                    finInfoRow(
+                        sec.name,
+                        sec.updatedAt?.let { "更新 ${relativeTime(it)}" },
+                    )
                 }
-            })
-        }
-        inner.addView(sectionTitle(p, "组织 Variables ${variables.size}"))
-        if (variables.isEmpty()) inner.addView(textView("无可用组织 Variables。", 14f, p.textDim))
-        for (v in variables) {
-            inner.addView(card(p).apply {
-                addView(textView(v.name, 14f, p.text, bold = true, mono = true))
-                addView(textView(v.value, 13f, p.textDim, mono = true))
-            })
-        }
+            },
+        ))
+        inner.addView(groupedSection(
+            p, "组织 Variables ${variables.size}", R.drawable.ic_text,
+            if (variables.isEmpty()) {
+                listOf(finInfoRow("无可用组织 Variables。"))
+            } else {
+                variables.map { v -> keyValueRow(p, v.name, v.value, monoValue = true) }
+            },
+        ))
         inner
     }
     return scroll
@@ -584,10 +652,11 @@ fun MainActivity.envVariableDetailView(repo: Repo): View {
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     val envInput = input(p, "环境名，如 production")
     val nameInput = input(p, "Variable 名，如 DEPLOY_ENV", mono = true)
-    col.addView(sectionTitle(p, "环境 Variable 详情"))
-    col.addView(fieldLabel(p, "环境")); col.addView(envInput)
-    col.addView(fieldLabel(p, "名称")); col.addView(nameInput)
-    col.addView(spacer(10))
+    col.addView(pageHeader(p, "环境 Variable", repo.fullName))
+    col.addView(groupedSection(p, "环境 Variable 详情", R.drawable.ic_text, listOf(
+        finFieldRow("环境", envInput),
+        finFieldRow("名称", nameInput),
+    )))
     col.addView(primaryButton("查询") {
         val env = envInput.text.toString().trim()
         val name = nameInput.text.toString().trim()
@@ -602,28 +671,28 @@ fun MainActivity.envVariableDetailView(repo: Repo): View {
                 orientation = LinearLayout.VERTICAL
             }
             if (v == null) {
-                inner.addView(textView("不存在该环境 Variable。", 15f, p.textDim))
+                inner.addView(emptyState(p, "不存在该环境 Variable。"))
             } else {
-                inner.addView(card(p).apply {
-                    addView(textView(v.name, 15f, p.text, bold = true, mono = true))
-                    addView(textView(v.value, 14f, p.text, mono = true))
-                    v.updatedAt?.let {
-                        addView(textView("更新 ${relativeTime(it)}", 13f, p.textFaint))
-                    }
-                })
+                inner.addView(groupedSection(p, "详情", R.drawable.ic_text, listOf(
+                    keyValueRow(p, v.name, v.value, monoValue = true),
+                    finInfoRow(
+                        "更新时间",
+                        v.updatedAt?.let { relativeTime(it, withTime = true) },
+                    ),
+                )))
             }
             inner
         }
     })
-    col.addView(status)
+    col.addView(finStatusRow(status))
     col.addView(holder)
 
-    col.addView(sectionTitle(p, "发行说明预览（GET）"))
     val tagInput = input(p, "tag 名，如 v1.0.0", mono = true)
     val prevInput = input(p, "上一 tag（可空）", mono = true)
-    col.addView(fieldLabel(p, "Tag")); col.addView(tagInput)
-    col.addView(fieldLabel(p, "上一 Tag")); col.addView(prevInput)
-    col.addView(spacer(10))
+    col.addView(groupedSection(p, "发行说明预览（GET）", R.drawable.ic_tag, listOf(
+        finFieldRow("Tag", tagInput),
+        finFieldRow("上一 Tag", prevInput),
+    )))
     col.addView(primaryButton("生成预览") {
         val tag = tagInput.text.toString().trim()
         if (tag.isEmpty()) {
@@ -639,9 +708,8 @@ fun MainActivity.envVariableDetailView(repo: Repo): View {
             val inner = LinearLayout(this@envVariableDetailView).apply {
                 orientation = LinearLayout.VERTICAL
             }
-            inner.addView(card(p).apply {
-                addView(textView("生成说明", 15f, p.text, bold = true))
-                addView(spacer(6))
+            inner.addView(groupLabel(p, "生成说明", R.drawable.ic_tag))
+            inner.addView(heroCard(p).apply {
                 addView(markdownView(body.ifBlank { "（空）" }, repo.mdCtx()))
             })
             inner
@@ -657,14 +725,16 @@ fun MainActivity.gitRefToolsView(repo: Repo): View {
     val refInput = input(p, "ref，如 heads/feature-x 或 tags/v1.0", mono = true)
     val shaInput = input(p, "目标 sha（更新时填）", mono = true)
     val (forceRow, forceSwitch) = switchRow(p, "强制更新（force）", "非快进也强推，危险", false)
-    col.addView(textView(
-        "通用 ref 操作直接改仓库引用，误操作会丢分支/标签。更新与删除都要二次确认。",
-        13f, p.danger,
+    col.addView(pageHeader(p, "Git Ref 工具", repo.fullName))
+    col.addView(banner(
+        p, "通用 ref 操作直接改仓库引用，误操作会丢分支/标签。更新与删除都要二次确认。",
+        BannerKind.DANGER,
     ))
-    col.addView(fieldLabel(p, "Ref")); col.addView(refInput)
-    col.addView(fieldLabel(p, "目标 SHA")); col.addView(shaInput)
-    col.addView(forceRow)
-    col.addView(spacer(10))
+    col.addView(groupedSection(p, "Ref", R.drawable.ic_tag, listOf(
+        finFieldRow("Ref", refInput),
+        finFieldRow("目标 SHA", shaInput),
+        forceRow,
+    )))
     col.addView(primaryButton("更新 Ref") {
         val ref = refInput.text.toString().trim()
         val sha = shaInput.text.toString().trim()
@@ -691,7 +761,7 @@ fun MainActivity.gitRefToolsView(repo: Repo): View {
             })
         }
     })
-    col.addView(status)
+    col.addView(finStatusRow(status))
     return scroll
 }
 
@@ -717,20 +787,23 @@ fun MainActivity.createAdvisoryView(repo: Repo): View {
     val patchedInput = input(p, "修复版本（可空）", mono = true)
     val cveInput = input(p, "CVE 编号（可空）", mono = true)
     val cweInput = input(p, "CWE 列表逗号分隔（可空，如 CWE-79）", mono = true)
-    col.addView(textView(
-        "新建为草稿公告；需仓库管理员且已开启私密漏洞报告。发布/关闭在网页完成。",
-        13f, p.textDim,
+    col.addView(pageHeader(p, "新建安全公告", repo.fullName))
+    col.addView(banner(
+        p, "新建为草稿公告；需仓库管理员且已开启私密漏洞报告。发布/关闭在网页完成。",
     ))
-    col.addView(fieldLabel(p, "标题")); col.addView(summaryInput)
-    col.addView(fieldLabel(p, "描述")); col.addView(descInput)
-    col.addView(fieldLabel(p, "严重程度")); col.addView(sevHolder)
-    col.addView(fieldLabel(p, "受影响生态")); col.addView(ecoInput)
-    col.addView(fieldLabel(p, "受影响包名")); col.addView(pkgInput)
-    col.addView(fieldLabel(p, "受影响版本范围")); col.addView(rangeInput)
-    col.addView(fieldLabel(p, "修复版本")); col.addView(patchedInput)
-    col.addView(fieldLabel(p, "CVE")); col.addView(cveInput)
-    col.addView(fieldLabel(p, "CWE")); col.addView(cweInput)
-    col.addView(spacer(10))
+    col.addView(groupedSection(p, "公告", R.drawable.ic_health, listOf(
+        finFieldRow("标题", summaryInput),
+        finFieldRow("描述", descInput),
+        finFieldRow("严重程度", sevHolder),
+    )))
+    col.addView(groupedSection(p, "受影响范围", R.drawable.ic_health, listOf(
+        finFieldRow("受影响生态", ecoInput),
+        finFieldRow("受影响包名", pkgInput),
+        finFieldRow("受影响版本范围", rangeInput),
+        finFieldRow("修复版本", patchedInput),
+        finFieldRow("CVE", cveInput),
+        finFieldRow("CWE", cweInput),
+    )))
     col.addView(primaryButton("创建草稿公告") {
         val form = FinalTailLogic.AdvisoryForm(
             summary = summaryInput.text.toString(),
@@ -755,7 +828,7 @@ fun MainActivity.createAdvisoryView(repo: Repo): View {
             })
         }
     })
-    col.addView(status)
+    col.addView(finStatusRow(status))
     return scroll
 }
 
@@ -765,9 +838,8 @@ fun MainActivity.orgInvitationsView(org: String): View {
     val (scroll, col) = scrollColumn(p)
     val status = textView("", 14f, p.textDim)
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-    col.addView(textView("组织 @$org 待接受邀请；需要管理员权限。", 13f, p.textDim))
-    col.addView(spacer(8))
-    col.addView(status)
+    col.addView(pageHeader(p, "组织邀请", "组织 @$org 待接受邀请；需要管理员权限。"))
+    col.addView(finStatusRow(status))
     col.addView(holder)
     fun load() {
         holder.removeAllViews()
@@ -776,31 +848,33 @@ fun MainActivity.orgInvitationsView(org: String): View {
             val inner = LinearLayout(this@orgInvitationsView).apply {
                 orientation = LinearLayout.VERTICAL
             }
-            if (items.isEmpty()) inner.addView(textView("暂无待接受邀请。", 15f, p.textDim))
-            for (item in items) {
-                val id = item.long("id") ?: 0
-                inner.addView(card(p).apply {
-                    addView(textView(
+            if (items.isEmpty()) {
+                inner.addView(emptyState(p, "暂无待接受邀请。"))
+            } else {
+                val rows = mutableListOf<View>()
+                for (item in items) {
+                    val id = item.long("id") ?: 0
+                    rows.add(finInfoRow(
                         item.str("email") ?: item.obj("invitee")?.str("login")
                             ?: "邀请 #$id",
-                        15f, p.text, bold = true,
-                    ))
-                    addView(textView(
                         listOfNotNull(
                             item.str("role"),
                             item.str("created_at")?.let { relativeTime(it) },
                         ).joinToString(" · "),
-                        13f, p.textDim,
                     ))
-                    addView(spacer(6))
-                    addView(dangerButton(p, "撤销邀请") {
+                    rows.add(navRow(
+                        p, R.drawable.ic_person, "撤销邀请 #$id", danger = true,
+                    ) {
                         confirm("撤销邀请", "撤销邀请 #$id？", "撤销") {
                             runBg(status, "撤销中…", {
                                 api.cancelOrgInvitation(org, id); "已撤销邀请 #$id"
                             }) { load() }
                         }
                     })
-                })
+                }
+                inner.addView(groupedSection(
+                    p, "待接受邀请 ${items.size}", R.drawable.ic_person, rows,
+                ))
             }
             inner
         }
@@ -812,25 +886,28 @@ fun MainActivity.orgInvitationsView(org: String): View {
 fun MainActivity.orgClassicProjectsView(org: String): View {
     val (scroll, col) = scrollColumn(p)
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-    col.addView(textView(
-        "经典 Projects 官方已下线，此列表多为空；现行看板用 Projects（GraphQL）。",
-        13f, p.textDim,
+    col.addView(pageHeader(p, "经典 Projects", "@$org"))
+    col.addView(banner(
+        p, "经典 Projects 官方已下线，此列表多为空；现行看板用 Projects（GraphQL）。",
     ))
-    col.addView(spacer(8))
     col.addView(holder)
     async(holder) {
         val items = api.orgClassicProjects(org)
         val inner = LinearLayout(this@orgClassicProjectsView).apply {
             orientation = LinearLayout.VERTICAL
         }
-        if (items.isEmpty()) inner.addView(textView("无经典 Projects。", 15f, p.textDim))
-        for (item in items) {
-            inner.addView(card(p).apply {
-                addView(textView(item.str("name") ?: "项目", 15f, p.text, bold = true))
-                item.str("body")?.takeIf { it.isNotBlank() }?.let {
-                    addView(textView(it, 13f, p.textDim))
-                }
-            })
+        if (items.isEmpty()) {
+            inner.addView(emptyState(p, "无经典 Projects。"))
+        } else {
+            inner.addView(groupedSection(
+                p, "经典 Projects ${items.size}", R.drawable.ic_book,
+                items.map { item ->
+                    finInfoRow(
+                        item.str("name") ?: "项目",
+                        item.str("body")?.takeIf { it.isNotBlank() },
+                    )
+                },
+            ))
         }
         inner
     }
@@ -843,8 +920,10 @@ fun MainActivity.teamByIdView(): View {
     val status = textView("", 14f, p.textDim)
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     val idInput = input(p, "团队数字 ID", mono = true)
-    col.addView(fieldLabel(p, "团队 ID")); col.addView(idInput)
-    col.addView(spacer(10))
+    col.addView(pageHeader(p, "按 ID 查团队", "旧式路径：成员与仓库"))
+    col.addView(groupedSection(p, "查询", R.drawable.ic_person, listOf(
+        finFieldRow("团队 ID", idInput),
+    )))
     col.addView(primaryButton("查询") {
         val id = idInput.text.toString().trim().toLongOrNull()
         if (id == null || id <= 0) {
@@ -858,18 +937,23 @@ fun MainActivity.teamByIdView(): View {
             val inner = LinearLayout(this@teamByIdView).apply {
                 orientation = LinearLayout.VERTICAL
             }
-            inner.addView(sectionTitle(p, "成员 ${members.size}"))
-            for (u in members) {
-                inner.addView(card(p).apply {
-                    addView(textView("@${u.login}", 15f, p.text, bold = true))
-                })
-            }
-            inner.addView(sectionTitle(p, "仓库 ${repos.size}"))
+            inner.addView(groupedSection(
+                p, "成员 ${members.size}", R.drawable.ic_person,
+                if (members.isEmpty()) {
+                    listOf(finInfoRow("暂无成员。"))
+                } else {
+                    members.map { u ->
+                        finInfoRow("@${u.login}")
+                    }
+                },
+            ))
+            inner.addView(groupLabel(p, "仓库 ${repos.size}", R.drawable.ic_repo))
+            if (repos.isEmpty()) inner.addView(emptyState(p, "暂无仓库。"))
             for (r in repos) inner.addView(repoCard(r))
             inner
         }
     })
-    col.addView(status)
+    col.addView(finStatusRow(status))
     col.addView(holder)
     return scroll
 }

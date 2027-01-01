@@ -1,7 +1,9 @@
 package com.prism.githubclient.ui
 
 import android.app.AlertDialog
+import android.view.Gravity
 import android.view.View
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.prism.githubclient.MainActivity
@@ -57,6 +59,57 @@ import com.prism.githubclient.core.Json
 
 // ---- 通用小件 ----
 
+// ---- DSH 分组骨架小件（本文件私有） ----
+
+/** 分组卡内的表单行：一行装一组字段，内边距对齐 navRow。 */
+private fun MainActivity.browseFormRow(build: LinearLayout.() -> Unit): View =
+    LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(16), dp(12), dp(16), dp(12))
+        tag = Palette.PAD_CARD_H
+        build()
+    }
+
+/** 彩色图标片（36dp / r12，身份色与 navRow 同源）。 */
+private fun MainActivity.browseChip(iconRes: Int): View = LinearLayout(this).apply {
+    gravity = Gravity.CENTER
+    background = rounded(p.chipColors(iconRes).first, Palette.R_CHIP)
+    layoutParams = LinearLayout.LayoutParams(dp(Palette.ICON_CHIP), dp(Palette.ICON_CHIP))
+        .apply { rightMargin = dp(Palette.ICON_GAP) }
+    addView(ImageView(this@browseChip).apply {
+        setImageResource(iconRes)
+        setColorFilter(p.chipColors(iconRes).second)
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        layoutParams = LinearLayout.LayoutParams(dp(Palette.ICON), dp(Palette.ICON))
+    })
+}
+
+/** 不可点的分组行：彩色图标片 + 标题/副标题 + 右侧值（无假箭头）。 */
+private fun MainActivity.browseChipRow(
+    iconRes: Int, title: String, subtitle: String? = null,
+    trailing: String? = null, titleColor: Int? = null, monoTitle: Boolean = false,
+): View = LinearLayout(this).apply {
+    orientation = LinearLayout.HORIZONTAL
+    gravity = Gravity.CENTER_VERTICAL
+    minimumHeight = dp(Palette.ROW_MIN_H)
+    setPadding(dp(16), dp(10), dp(14), dp(10))
+    tag = Palette.PAD_CARD_H + Palette.ICON_CHIP + Palette.ICON_GAP
+    addView(browseChip(iconRes))
+    addView(LinearLayout(this@browseChipRow).apply {
+        orientation = LinearLayout.VERTICAL
+        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        addView(textView(title, Palette.T_BODY, titleColor ?: p.text, mono = monoTitle, maxLines = 2))
+        if (!subtitle.isNullOrBlank()) {
+            addView(textView(subtitle, Palette.T_CAPTION, p.textFaint, maxLines = 2))
+        }
+    })
+    if (!trailing.isNullOrBlank()) {
+        addView(textView(trailing, Palette.T_BODY, p.textFaint, maxLines = 1).apply {
+            setPadding(dp(8), 0, dp(4), 0)
+        })
+    }
+}
+
 private fun shortSha(sha: String): String = sha.take(7)
 
 private fun fmtBrowseDate(iso: String?): String =
@@ -101,9 +154,24 @@ private fun MainActivity.commitCard(repo: Repo, c: CommitDetail): View = navRow(
     trailing = shortSha(c.sha),
 ) { push(shortSha(c.sha)) { commitDetailView(repo, c.sha) } }
 
-private fun MainActivity.commitFileCard(f: CommitFile): View = card(p).apply {
-    addView(textView(f.filename, 14f, p.text, bold = true, mono = true))
-    addView(textView("${f.status} · +${f.additions} -${f.deletions}", 13f, p.textDim))
+/** 分组卡内的一行文件变更：图标片 + 文件名/状态 + patch。 */
+private fun MainActivity.commitFileCard(f: CommitFile): View = browseFormRow {
+    addView(LinearLayout(this@commitFileCard).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        addView(browseChip(R.drawable.ic_file))
+        addView(LinearLayout(this@commitFileCard).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f,
+            )
+            addView(textView(f.filename, Palette.T_BODY, p.text, bold = true, mono = true))
+            addView(textView(
+                "${f.status} · +${f.additions} -${f.deletions}",
+                Palette.T_CAPTION, p.textFaint,
+            ))
+        })
+    })
     val patch = f.patch
     if (!patch.isNullOrBlank()) {
         val shown = if (patch.length > 4000) patch.take(4000) + "\n…（patch 过长，已截断）" else patch
@@ -135,25 +203,26 @@ fun MainActivity.branchesView(repo: Repo): View {
             val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
             // 新建分支
-            inner.addView(groupLabel(p, "新建分支", R.drawable.ic_code))
-            val newCard = card(p)
             val nameInput = input(p, "新分支名，如 feature/login", mono = true)
-            newCard.addView(fieldLabel(p, "新分支名"))
-            newCard.addView(nameInput)
             val srcOptions = list.map { it.sha to "${it.name}（${shortSha(it.sha)}）" }
             val defaultIdx = list.indexOfFirst { it.name == repo.defaultBranch }.coerceAtLeast(0)
             val (srcView, srcSha) = cyclePicker("源分支（点击切换）", srcOptions, defaultIdx)
-            newCard.addView(srcView)
-            newCard.addView(primaryButton("创建分支") {
-                val newName = nameInput.text.toString().trim()
-                if (newName.isEmpty()) { status.text = "请先填新分支名"; return@primaryButton }
-                if (srcSha().isEmpty()) { status.text = "无源分支（空仓库？）"; return@primaryButton }
-                runBg(status, "正在创建分支 $newName…", {
-                    api.createBranch(repo.owner, repo.name, newName, srcSha())
-                    "已创建分支 $newName"
-                }) { load() }
-            })
-            inner.addView(newCard)
+            inner.addView(groupedSection(p, "新建分支", R.drawable.ic_code, listOf(
+                browseFormRow {
+                    addView(fieldLabel(p, "新分支名"))
+                    addView(nameInput)
+                    addView(srcView)
+                    addView(primaryButton("创建分支") {
+                        val newName = nameInput.text.toString().trim()
+                        if (newName.isEmpty()) { status.text = "请先填新分支名"; return@primaryButton }
+                        if (srcSha().isEmpty()) { status.text = "无源分支（空仓库？）"; return@primaryButton }
+                        runBg(status, "正在创建分支 $newName…", {
+                            api.createBranch(repo.owner, repo.name, newName, srcSha())
+                            "已创建分支 $newName"
+                        }) { load() }
+                    })
+                },
+            )))
 
             if (list.isEmpty()) {
                 inner.addView(emptyState(p, "暂无分支（空仓库？）"))
@@ -266,7 +335,9 @@ fun MainActivity.branchFileView(repo: Repo, branch: String, path: String): View 
     async(holder) {
         val text = api.fileText(repo.owner, repo.name, path, branch)
         if (path.endsWith(".md", true)) markdownView(text, repo.mdCtx(ref = branch, baseDir = mdBaseDir(path)))
-        else card(p).apply { addView(textView(text, 13f, p.text, mono = true)) }
+        else groupedSection(p, "文件内容", R.drawable.ic_file, listOf(
+            browseFormRow { addView(textView(text, 13f, p.text, mono = true)) },
+        ))
     }
     return scroll
 }
@@ -278,11 +349,12 @@ fun MainActivity.commitsView(repo: Repo): View {
     col.addView(pageHeader(p, "提交", "${repo.fullName} 的提交历史，可按分支与路径过滤。"))
     val branchInput = input(p, "分支名或 sha", repo.defaultBranch, mono = true)
     val pathInput = input(p, "路径过滤（可空），如 app/src/Main.kt", mono = true)
-    col.addView(groupLabel(p, "过滤", R.drawable.ic_search))
-    col.addView(card(p).apply {
-        addView(fieldLabel(p, "分支")); addView(branchInput)
-        addView(fieldLabel(p, "路径过滤")); addView(pathInput)
-    })
+    col.addView(groupedSection(p, "过滤", R.drawable.ic_search, listOf(
+        browseFormRow {
+            addView(fieldLabel(p, "分支")); addView(branchInput)
+            addView(fieldLabel(p, "路径过滤")); addView(pathInput)
+        },
+    )))
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     val listHolder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     var page = 1
@@ -326,10 +398,28 @@ fun MainActivity.commitDetailView(repo: Repo, sha: String): View {
     async(holder) {
         val c = api.commit(repo.owner, repo.name, sha)
         val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        inner.addView(pageHeader(
-            p, c.message.lineSequence().firstOrNull() ?: shortSha(c.sha),
-            "@${c.authorName} · ${fmtBrowseDate(c.authorDate)}",
-        ))
+        inner.addView(heroCard(p).apply {
+            addView(LinearLayout(this@commitDetailView).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(browseChip(R.drawable.ic_code))
+                addView(LinearLayout(this@commitDetailView).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f,
+                    )
+                    addView(textView(
+                        c.message.lineSequence().firstOrNull() ?: shortSha(c.sha),
+                        Palette.T_TITLE, p.text, bold = true,
+                    ))
+                    addView(textView(
+                        "@${c.authorName} · ${fmtBrowseDate(c.authorDate)}",
+                        Palette.T_CAPTION, p.textDim,
+                    ))
+                })
+                addView(badge(p, shortSha(c.sha), p.accentSoft, p.accent))
+            })
+        })
         inner.addView(groupedSection(p, "提交概况", R.drawable.ic_code, listOf(
             keyValueRow(p, "SHA", c.sha, monoValue = true),
             keyValueRow(p, "完整信息", c.message),
@@ -338,9 +428,14 @@ fun MainActivity.commitDetailView(repo: Repo, sha: String): View {
                 "文件 ${c.files.size} · +${c.additions} -${c.deletions}",
             ),
         )))
-        inner.addView(groupLabel(p, "文件变更 ${c.files.size}", R.drawable.ic_file))
-        if (c.files.isEmpty()) inner.addView(emptyState(p, "无文件变更信息"))
-        for (f in c.files) inner.addView(commitFileCard(f))
+        if (c.files.isEmpty()) {
+            inner.addView(emptyState(p, "无文件变更信息"))
+        } else {
+            inner.addView(groupedSection(
+                p, "文件变更（${c.files.size}）", R.drawable.ic_file,
+                c.files.map { f -> commitFileCard(f) },
+            ))
+        }
         inner
     }
 
@@ -407,8 +502,9 @@ fun MainActivity.commitDetailView(repo: Repo, sha: String): View {
     }
     loadComments()
     val input = input(p, "写评论…", minLines = 2)
-    col.addView(groupLabel(p, "发表评论", R.drawable.ic_text))
-    col.addView(card(p).apply { addView(input) })
+    col.addView(groupedSection(p, "发表评论", R.drawable.ic_text, listOf(
+        browseFormRow { addView(input) },
+    )))
     col.addView(primaryButton("发表评论") {
         val body = input.text.toString().trim()
         if (body.isEmpty()) return@primaryButton
@@ -431,11 +527,12 @@ fun MainActivity.compareView(repo: Repo): View {
     ))
     val baseInput = input(p, "base（基准）", repo.defaultBranch, mono = true)
     val headInput = input(p, "head（对比）", repo.defaultBranch, mono = true)
-    col.addView(groupLabel(p, "比较范围", R.drawable.ic_code))
-    col.addView(card(p).apply {
-        addView(fieldLabel(p, "base")); addView(baseInput)
-        addView(fieldLabel(p, "head")); addView(headInput)
-    })
+    col.addView(groupedSection(p, "比较范围", R.drawable.ic_code, listOf(
+        browseFormRow {
+            addView(fieldLabel(p, "base")); addView(baseInput)
+            addView(fieldLabel(p, "head")); addView(headInput)
+        },
+    )))
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     col.addView(primaryButton("比较") {
         val base = baseInput.text.toString().trim()
@@ -467,9 +564,14 @@ fun MainActivity.compareView(repo: Repo): View {
                     r.commits.map { c -> commitCard(repo, c) },
                 ))
             }
-            inner.addView(groupLabel(p, "文件变更 ${r.files.size}", R.drawable.ic_file))
-            if (r.files.isEmpty()) inner.addView(emptyState(p, "无文件变更"))
-            for (f in r.files) inner.addView(commitFileCard(f))
+            if (r.files.isEmpty()) {
+                inner.addView(emptyState(p, "无文件变更"))
+            } else {
+                inner.addView(groupedSection(
+                    p, "文件变更（${r.files.size}）", R.drawable.ic_file,
+                    r.files.map { f -> commitFileCard(f) },
+                ))
+            }
             inner
         }
     })
@@ -499,7 +601,10 @@ fun MainActivity.repoSocialView(repo: Repo): View {
                         inner.addView(groupedSection(
                             p, "贡献者（${items.size}）", R.drawable.ic_person,
                             items.map { c ->
-                                keyValueRow(p, "@${c.login}", "贡献 ${c.contributions} 次")
+                                browseChipRow(
+                                    R.drawable.ic_person, "@${c.login}", "贡献者",
+                                    trailing = "${c.contributions} 次",
+                                )
                             },
                         ))
                     }
@@ -511,7 +616,9 @@ fun MainActivity.repoSocialView(repo: Repo): View {
                     } else {
                         inner.addView(groupedSection(
                             p, "Star 者（${items.size}）", R.drawable.ic_person,
-                            items.map { u -> keyValueRow(p, "@${u.login}", "Star") },
+                            items.map { u ->
+                                browseChipRow(R.drawable.ic_person, "@${u.login}", "Star 者")
+                            },
                         ))
                     }
                 }
@@ -522,7 +629,12 @@ fun MainActivity.repoSocialView(repo: Repo): View {
                     } else {
                         inner.addView(groupedSection(
                             p, "关注者（${items.size}）", R.drawable.ic_person,
-                            items.map { u -> keyValueRow(p, "@${u.login}", "关注中") },
+                            items.map { u ->
+                                browseChipRow(
+                                    R.drawable.ic_bell, "@${u.login}", "关注者",
+                                    trailing = "关注中",
+                                )
+                            },
                         ))
                     }
                 }
@@ -563,8 +675,7 @@ fun MainActivity.repoInsightsView(repo: Repo): View {
         },
     )))
 
-    // 语言占比
-    col.addView(groupLabel(p, "语言占比", R.drawable.ic_code))
+    // 语言占比（内层 groupedSection 自带小标题）
     val langHolder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     col.addView(langHolder)
     async(langHolder) {
@@ -589,7 +700,7 @@ fun MainActivity.repoInsightsView(repo: Repo): View {
                     background = rounded(p.surfaceMuted, 4)
                 }
                 bar.addView(View(this@repoInsightsView).apply {
-                    background = rounded(p.accent, 4)
+                    background = rounded(languageColor(lang), 4)
                     layoutParams = LinearLayout.LayoutParams(
                         0, dp(8), pct.toFloat().coerceAtLeast(0.5f),
                     )
@@ -609,7 +720,6 @@ fun MainActivity.repoInsightsView(repo: Repo): View {
     }
 
     // 社区健康 + License
-    col.addView(groupLabel(p, "社区健康", R.drawable.ic_health))
     val communityHolder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     col.addView(communityHolder)
     async(communityHolder) {
@@ -620,10 +730,22 @@ fun MainActivity.repoInsightsView(repo: Repo): View {
         val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val lic = license?.obj("license")
         inner.addView(heroCard(p).apply {
-            addView(textView(
-                "健康度 ${profile.long("health_percentage") ?: 0}%",
-                20f, p.text, bold = true,
-            ))
+            addView(LinearLayout(this@repoInsightsView).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(browseChip(R.drawable.ic_health))
+                addView(LinearLayout(this@repoInsightsView).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f,
+                    )
+                    addView(textView("社区健康度", Palette.T_CAPTION, p.textDim))
+                    addView(textView(
+                        "${profile.long("health_percentage") ?: 0}%",
+                        Palette.T_DISPLAY, p.text, bold = true,
+                    ))
+                })
+            })
         })
         inner.addView(groupedSection(p, "社区文件", R.drawable.ic_health, listOf(
             keyValueRow(p, "描述", if (profile.str("description").isNullOrBlank()) "缺" else "有"),
@@ -643,12 +765,7 @@ fun MainActivity.repoInsightsView(repo: Repo): View {
     }
 
     // 下载源码
-    col.addView(groupLabel(p, "下载源码", R.drawable.ic_download))
     val refInput = input(p, "分支/标签/sha", repo.defaultBranch, mono = true)
-    col.addView(card(p).apply {
-        addView(fieldLabel(p, "版本（ref）"))
-        addView(refInput)
-    })
     fun download(format: String) {
         val ref = refInput.text.toString().trim().ifEmpty { repo.defaultBranch }
         val ext = if (format == "zip") "zip" else "tar.gz"
@@ -658,7 +775,11 @@ fun MainActivity.repoInsightsView(repo: Repo): View {
             fileName = "${repo.name}-${ref.replace('/', '-')}.${ext}",
         ))
     }
-    col.addView(groupedSection(p, "源码归档", R.drawable.ic_download, listOf(
+    col.addView(groupedSection(p, "下载源码", R.drawable.ic_download, listOf(
+        browseFormRow {
+            addView(fieldLabel(p, "版本（ref）"))
+            addView(refInput)
+        },
         navRow(p, R.drawable.ic_download, "下载 ZIP", "进下载中心流式下载，支持暂停与断点续传") {
             download("zip")
         },
@@ -668,14 +789,9 @@ fun MainActivity.repoInsightsView(repo: Repo): View {
     )))
 
     // 仓内代码搜索
-    col.addView(groupLabel(p, "仓内代码搜索", R.drawable.ic_search))
     val searchInput = input(p, "关键词，如 fun main", mono = true)
-    col.addView(card(p).apply {
-        addView(fieldLabel(p, "关键词"))
-        addView(searchInput)
-    })
     val searchHolder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-    col.addView(primaryButton("搜索代码") {
+    val searchBtn = primaryButton("搜索代码") {
         val q = searchInput.text.toString().trim()
         if (q.isEmpty()) return@primaryButton
         searchHolder.removeAllViews()
@@ -698,7 +814,15 @@ fun MainActivity.repoInsightsView(repo: Repo): View {
             }
             inner
         }
-    })
+    }
+    col.addView(groupedSection(p, "仓内代码搜索", R.drawable.ic_search, listOf(
+        browseFormRow {
+            addView(fieldLabel(p, "关键词"))
+            addView(searchInput)
+            addView(spacer(8))
+            addView(searchBtn)
+        },
+    )))
     col.addView(searchHolder)
     col.addView(status)
     return scroll
@@ -782,9 +906,9 @@ fun MainActivity.repoSecurityView(repo: Repo): View {
     col.addView(segmentRow(listOf("Dependabot", "代码扫描", "密钥扫描"), 0) {
         alertKind = it; loadAlerts()
     })
-    col.addView(spacer(6))
-    col.addView(stateView)
-    col.addView(spacer(8))
+    col.addView(groupedSection(p, "状态过滤", R.drawable.ic_search, listOf(
+        browseFormRow { addView(stateView) },
+    )))
     col.addView(groupedSection(p, "告警操作", R.drawable.ic_health, listOf(
         navRow(p, R.drawable.ic_health, "按当前状态刷新告警", "按上方类型与状态过滤重新读取") {
             loadAlerts()
@@ -793,8 +917,7 @@ fun MainActivity.repoSecurityView(repo: Repo): View {
     col.addView(alertHolder)
     loadAlerts()
 
-    // 漏洞告警 / 自动安全修复开关
-    col.addView(groupLabel(p, "安全开关", R.drawable.ic_key))
+    // 漏洞告警 / 自动安全修复开关（内层 groupedSection 自带小标题）
     val switchHolder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     col.addView(switchHolder)
     async(switchHolder) {
@@ -931,10 +1054,12 @@ fun MainActivity.repoSecurityView(repo: Repo): View {
         ),
         initialIndex = 2,
     )
-    col.addView(card(p).apply {
-        addView(limitView)
-        addView(expiryView)
-    })
+    col.addView(groupedSection(p, "设置互动限制", R.drawable.ic_person, listOf(
+        browseFormRow {
+            addView(limitView)
+            addView(expiryView)
+        },
+    )))
     col.addView(primaryButton("设置互动限制") {
         runBg(status, "正在设置互动限制…", {
             api.setInteractionLimit(repo.owner, repo.name, limitValue(), expiryValue())
@@ -968,14 +1093,27 @@ private fun MainActivity.rulesetDetailView(repo: Repo, rulesetId: Long): View {
         val raw = detail.render()
         val shown = if (raw.length > 6000) raw.take(6000) + "\n…（过长已截断）" else raw
         val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        inner.addView(groupedSection(p, "规则集", R.drawable.ic_check, listOf(
-            keyValueRow(p, "名称", detail.str("name") ?: "规则集 #$rulesetId"),
-            keyValueRow(p, "编号", "#$rulesetId"),
-        )))
-        inner.addView(groupLabel(p, "完整配置", R.drawable.ic_code))
-        inner.addView(card(p).apply {
-            addView(textView(shown, 12f, p.textDim, mono = true))
+        inner.addView(heroCard(p).apply {
+            addView(LinearLayout(this@rulesetDetailView).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(browseChip(R.drawable.ic_check))
+                addView(LinearLayout(this@rulesetDetailView).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f,
+                    )
+                    addView(textView(
+                        detail.str("name") ?: "规则集 #$rulesetId",
+                        Palette.T_TITLE, p.text, bold = true,
+                    ))
+                    addView(textView("规则集 #$rulesetId", Palette.T_CAPTION, p.textDim))
+                })
+            })
         })
+        inner.addView(groupedSection(p, "完整配置", R.drawable.ic_code, listOf(
+            browseFormRow { addView(textView(shown, 12f, p.textDim, mono = true)) },
+        )))
         inner
     }
     return scroll

@@ -61,12 +61,60 @@ private fun splitCsv(s: String): List<String> =
 private fun labelColor(hex: String, fallback: Int): Int =
     runCatching { Color.parseColor("#" + hex.removePrefix("#")) }.getOrDefault(fallback)
 
-private fun MainActivity.chip(text: String): TextView = textView(text, 13f, p.accent).apply {
-    background = rounded(p.surfaceMuted, 10, p.border)
-    setPadding(dp(10), dp(5), dp(10), dp(5))
-    layoutParams = LinearLayout.LayoutParams(
-        LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
-    ).apply { rightMargin = dp(8) }
+/** 彩色胶囊 chip：按文本确定性取身份色（标签/指派人同名恒同色）。 */
+private fun MainActivity.chip(text: String): TextView {
+    val (chipBg, chipFg) = p.chipColors(text.hashCode())
+    return textView(text, 13f, chipFg, bold = true, maxLines = 1).apply {
+        background = rounded(chipBg, Palette.R_PILL)
+        setPadding(dp(10), dp(5), dp(10), dp(5))
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { rightMargin = dp(8) }
+    }
+}
+
+/** 分组卡内边距行（正文/表单块），分隔线缩进与 navRow 对齐。 */
+private fun MainActivity.issuePrPadRow(init: LinearLayout.() -> Unit): View =
+    LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(16), dp(12), dp(16), dp(12))
+        tag = Palette.PAD_CARD_H
+        init()
+    }
+
+/** 详情 hero 头：标题 + 状态彩色胶囊 + 元信息 + 正文（Markdown）。 */
+private fun MainActivity.issuePrHero(
+    title: String, state: String, meta: String, body: String?, repo: Repo,
+    extraBadge: String? = null,
+): View = heroCard(p).apply {
+    addView(LinearLayout(this@issuePrHero).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        addView(textView(title, 19f, p.text, bold = true).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f,
+            )
+        })
+        if (extraBadge != null) {
+            addView(badge(p, extraBadge, p.amberSoft, p.amber).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { rightMargin = dp(6) }
+            })
+        }
+        addView(badge(
+            p, state,
+            if (state == "open") p.successSoft else p.surfaceMuted,
+            if (state == "open") p.success else p.textDim,
+        ))
+    })
+    addView(spacer(6))
+    addView(textView(meta, 13f, p.textDim))
+    if (!body.isNullOrBlank()) {
+        addView(spacer(10))
+        addView(markdownView(body, repo.mdCtx()))
+    }
 }
 
 /** 横向滚动的 chips 行；空列表时显示占位文本。 */
@@ -200,16 +248,12 @@ fun MainActivity.issueDetailPlusView(repo: Repo, issue: Issue): View {
             val inner = LinearLayout(this@issueDetailPlusView).apply {
                 orientation = LinearLayout.VERTICAL
             }
-            inner.addView(pageHeader(
-                p, fresh.title,
-                "@${fresh.author} · ${fresh.state} · #${fresh.number} · ${relativeTime(fresh.createdAt, withTime = true)}" +
-                    if (meta.locked) " · 已锁定" else "",
+            inner.addView(issuePrHero(
+                fresh.title, fresh.state,
+                "@${fresh.author} · #${fresh.number} · ${relativeTime(fresh.createdAt, withTime = true)}",
+                fresh.body, repo,
+                extraBadge = if (meta.locked) "已锁定" else null,
             ))
-            if (!fresh.body.isNullOrBlank()) {
-                inner.addView(heroCard(p).apply {
-                    addView(markdownView(fresh.body, repo.mdCtx()))
-                })
-            }
 
             inner.addView(issueHierarchyCard(repo, fresh.number))
 
@@ -250,6 +294,8 @@ fun MainActivity.issueDetailPlusView(repo: Repo, issue: Issue): View {
             )))
 
             inner.addView(groupLabel(p, "反应", R.drawable.ic_check))
+            val reactionCard = card(p)
+            inner.addView(reactionCard)
             for (chunk in REACTIONS.chunked(4)) {
                 val row = LinearLayout(this@issueDetailPlusView).apply {
                     orientation = LinearLayout.HORIZONTAL
@@ -267,7 +313,7 @@ fun MainActivity.issueDetailPlusView(repo: Repo, issue: Issue): View {
                     ).apply { rightMargin = dp(6); bottomMargin = dp(8) }
                     row.addView(btn)
                 }
-                inner.addView(row)
+                reactionCard.addView(row)
             }
 
             inner.addView(groupLabel(p, "评论 ${comments.size}", R.drawable.ic_note))
@@ -411,7 +457,10 @@ private fun MainActivity.labelSelectView(repo: Repo, number: Long, current: List
             val row = LinearLayout(this@labelSelectView).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, dp(4), 0, dp(4))
+                minimumHeight = dp(Palette.ROW_MIN_H)
+                background = rowPressedBg(p)
+                isClickable = true
+                isFocusable = true
             }
             row.addView(View(this@labelSelectView).apply {
                 background = rounded(labelColor(label.color, p.accent), 6)
@@ -429,6 +478,8 @@ private fun MainActivity.labelSelectView(repo: Repo, number: Long, current: List
             }
             boxes.add(label.name to box)
             row.addView(box)
+            // 整行可点切换（勾选框本体点击由其自身消费，不重复触发）
+            row.setOnClickListener { box.isChecked = !box.isChecked }
             row.setPadding(dp(16), dp(4), dp(16), dp(4))
             row.tag = Palette.PAD_CARD_H
             rows.add(row)
@@ -468,11 +519,27 @@ private fun MainActivity.assigneeSelectView(repo: Repo, number: Long, current: L
                 text = "@$login"
                 setTextColor(p.text)
                 isChecked = login in current
-                setPadding(dp(16), dp(8), dp(16), dp(8))
-                tag = Palette.PAD_CARD_H
+                layoutParams = LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f,
+                )
             }
             boxes.add(login to box)
-            rows.add(box)
+            val row = LinearLayout(this@assigneeSelectView).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                minimumHeight = dp(Palette.ROW_MIN_H)
+                setPadding(dp(16), dp(8), dp(16), dp(8))
+                background = rowPressedBg(p)
+                isClickable = true
+                isFocusable = true
+                tag = Palette.PAD_CARD_H
+                addView(box)
+                val (chipBg, chipFg) = p.chipColors(login.hashCode())
+                addView(badge(p, "@$login", chipBg, chipFg))
+                // 整行可点切换（勾选框本体点击由其自身消费，不重复触发）
+                setOnClickListener { box.isChecked = !box.isChecked }
+            }
+            rows.add(row)
         }
         if (rows.isNotEmpty()) {
             inner.addView(groupedSection(p, "可指派用户（${rows.size}）", R.drawable.ic_person, rows))
@@ -651,11 +718,16 @@ fun MainActivity.pullDetailView(repo: Repo, pr: PullRequest): View {
                 orientation = LinearLayout.VERTICAL
             }
 
-            inner.addView(pageHeader(
-                p, fresh.title,
-                "@${fresh.author} · ${fresh.state} · #${fresh.number} · ${relativeTime(fresh.createdAt, withTime = true)}" +
-                    (if (fresh.draft) " · 草稿" else "") +
-                    (if (fresh.merged) " · 已合并" else ""),
+            inner.addView(issuePrHero(
+                fresh.title, fresh.state,
+                "@${fresh.author} · #${fresh.number} · ${relativeTime(fresh.createdAt, withTime = true)}" +
+                    " · ${fresh.headRef} → ${fresh.baseRef}",
+                fresh.body, repo,
+                extraBadge = when {
+                    fresh.merged -> "已合并"
+                    fresh.draft -> "草稿"
+                    else -> null
+                },
             ))
             inner.addView(groupedSection(p, "合并概况", R.drawable.ic_code, listOf(
                 keyValueRow(p, "分支", "${fresh.headRef} → ${fresh.baseRef}"),
@@ -675,37 +747,57 @@ fun MainActivity.pullDetailView(repo: Repo, pr: PullRequest): View {
                     valueColor = if (fresh.mergeable == false) p.danger else p.textDim,
                 ),
             )))
-            if (!fresh.body.isNullOrBlank()) {
-                inner.addView(heroCard(p).apply {
-                    addView(markdownView(fresh.body, repo.mdCtx()))
-                })
-            }
-
-            inner.addView(groupLabel(p, "文件变更 ${files.size}", R.drawable.ic_file))
-            if (files.isEmpty()) inner.addView(textView("暂无文件变更", 15f, p.textDim))
-            for (file in files) {
-                inner.addView(card(p).apply {
-                    addView(textView(file.filename, 14f, p.text, bold = true, mono = true))
-                    addView(textView(
-                        "${file.status} · +${file.additions} −${file.deletions}" +
-                            if (file.patch == null) " · 无 patch（二进制或过大）" else " · 点按看 patch",
-                        13f, p.textDim,
-                    ))
-                    if (file.patch != null) {
-                        val patchText = file.patch.let {
-                            if (it.length > 4000) it.take(4000) + "\n…（已截断）" else it
+            if (files.isEmpty()) {
+                inner.addView(groupLabel(p, "文件变更", R.drawable.ic_file))
+                inner.addView(emptyState(p, "暂无文件变更"))
+            } else {
+                inner.addView(groupedSection(
+                    p, "文件变更（${files.size}）", R.drawable.ic_file,
+                    files.map { file ->
+                        issuePrPadRow {
+                            addView(LinearLayout(this@pullDetailView).apply {
+                                orientation = LinearLayout.HORIZONTAL
+                                gravity = Gravity.CENTER_VERTICAL
+                                addView(textView(
+                                    file.filename, 14f, p.text, bold = true, mono = true,
+                                ).apply {
+                                    layoutParams = LinearLayout.LayoutParams(
+                                        0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f,
+                                    )
+                                })
+                                addView(badge(
+                                    p, "+${file.additions} −${file.deletions}",
+                                    p.accentSoft, p.accent,
+                                ))
+                            })
+                            addView(textView(
+                                file.status +
+                                    if (file.patch == null) " · 无 patch（二进制或过大）"
+                                    else " · 点按看 patch",
+                                13f, p.textDim,
+                            ))
+                            if (file.patch != null) {
+                                val patchText = file.patch.let {
+                                    if (it.length > 4000) it.take(4000) + "\n…（已截断）" else it
+                                }
+                                val patchView = textView(
+                                    patchText, 12f, p.text, mono = true,
+                                ).apply { visibility = View.GONE }
+                                addView(spacer(6))
+                                addView(patchView)
+                                isClickable = true
+                                isFocusable = true
+                                background = rowPressedBg(p)
+                                setOnClickListener {
+                                    patchView.visibility =
+                                        if (patchView.visibility == View.GONE) {
+                                            View.VISIBLE
+                                        } else View.GONE
+                                }
+                            }
                         }
-                        val patchView = textView(patchText, 12f, p.text, mono = true).apply {
-                            visibility = View.GONE
-                        }
-                        addView(spacer(6))
-                        addView(patchView)
-                        setOnClickListener {
-                            patchView.visibility =
-                                if (patchView.visibility == View.GONE) View.VISIBLE else View.GONE
-                        }
-                    }
-                })
+                    },
+                ))
             }
 
             if (commits.isEmpty()) {
@@ -727,30 +819,58 @@ fun MainActivity.pullDetailView(repo: Repo, pr: PullRequest): View {
                 ))
             }
 
-            inner.addView(groupLabel(p, "评审 ${reviews.size}", R.drawable.ic_check))
-            if (reviews.isEmpty()) inner.addView(textView("暂无评审", 15f, p.textDim))
-            for (review in reviews) {
-                inner.addView(card(p).apply {
-                    addView(textView(
-                        "@${review.author} · ${review.state}",
-                        14f, when (review.state) {
-                            "APPROVED" -> p.success
-                            "CHANGES_REQUESTED" -> p.danger
-                            else -> p.text
-                        }, bold = true,
-                    ))
-                    if (!review.body.isNullOrBlank()) addView(markdownView(review.body, repo.mdCtx()))
+            if (reviews.isEmpty()) {
+                inner.addView(groupLabel(p, "评审", R.drawable.ic_check))
+                inner.addView(emptyState(p, "暂无评审"))
+            } else {
+                val reviewRows = mutableListOf<View>()
+                for (review in reviews) {
+                    reviewRows.add(issuePrPadRow {
+                        addView(LinearLayout(this@pullDetailView).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = Gravity.CENTER_VERTICAL
+                            val (chipBg, chipFg) = p.chipColors(review.author.hashCode())
+                            addView(badge(p, "@${review.author}", chipBg, chipFg).apply {
+                                layoutParams = LinearLayout.LayoutParams(
+                                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                                ).apply { rightMargin = dp(6) }
+                            })
+                            addView(badge(
+                                p, review.state,
+                                when (review.state) {
+                                    "APPROVED" -> p.successSoft
+                                    "CHANGES_REQUESTED" -> p.dangerSoft
+                                    else -> p.surfaceMuted
+                                },
+                                when (review.state) {
+                                    "APPROVED" -> p.success
+                                    "CHANGES_REQUESTED" -> p.danger
+                                    else -> p.textDim
+                                },
+                            ))
+                        })
+                        if (!review.body.isNullOrBlank()) {
+                            addView(spacer(6))
+                            addView(markdownView(review.body, repo.mdCtx()))
+                        }
+                    })
                     if (review.state == "APPROVED" || review.state == "CHANGES_REQUESTED") {
-                        addView(spacer(6))
-                        addView(dangerButton(p, "驳回此评审") {
+                        reviewRows.add(navRow(
+                            p, R.drawable.ic_check, "驳回此评审",
+                            "@${review.author} · ${review.state}", danger = true,
+                        ) {
                             push("驳回评审") { dismissReviewView(repo, fresh.number, review) }
                         })
                     }
-                })
+                }
+                inner.addView(groupedSection(
+                    p, "评审（${reviews.size}）", R.drawable.ic_check, reviewRows,
+                ))
             }
             inner.addView(groupLabel(p, "行内评审评论 ${reviewComments.size}", R.drawable.ic_text))
             if (reviewComments.isEmpty()) {
-                inner.addView(textView("暂无行内评论", 15f, p.textDim))
+                inner.addView(emptyState(p, "暂无行内评论"))
             }
             for (rc in reviewComments) {
                 inner.addView(
@@ -767,8 +887,8 @@ fun MainActivity.pullDetailView(repo: Repo, pr: PullRequest): View {
 
             inner.addView(groupLabel(p, "发表评审", R.drawable.ic_check))
             val reviewInput = input(p, "评审意见（通过时可空，请求修改时必填）", minLines = 3)
-            inner.addView(reviewInput)
-            inner.addView(spacer(8))
+            val reviewCard = card(p).apply { addView(reviewInput); addView(spacer(8)) }
+            inner.addView(reviewCard)
             val reviewRow = LinearLayout(this@pullDetailView).apply {
                 orientation = LinearLayout.HORIZONTAL
             }
@@ -794,7 +914,7 @@ fun MainActivity.pullDetailView(repo: Repo, pr: PullRequest): View {
                 ).apply { rightMargin = dp(6); bottomMargin = dp(8) }
                 reviewRow.addView(btn)
             }
-            inner.addView(reviewRow)
+            reviewCard.addView(reviewRow)
 
             val reviewersInput = input(p, "如 octocat, hubot")
             inner.addView(groupLabel(p, "请求评审人", R.drawable.ic_person))

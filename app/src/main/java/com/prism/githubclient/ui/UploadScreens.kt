@@ -7,10 +7,12 @@ import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.text.Editable
 import android.text.TextWatcher
+import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.prism.githubclient.MainActivity
+import com.prism.githubclient.R
 import com.prism.githubclient.api.Repo
 import com.prism.githubclient.api.UploadFile
 import com.prism.githubclient.api.ZipExtract
@@ -204,6 +206,62 @@ private fun MainActivity.collectTree(treeUri: Uri): List<Pair<String, Uri>> {
     return out
 }
 
+
+/** 分组卡内的表单行：标签 + 输入控件（供 groupedSection 作行）。 */
+private fun MainActivity.uploadFieldRow(label: String, field: View): View =
+    LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(16), dp(4), dp(16), dp(10))
+        tag = Palette.PAD_CARD_H
+        addView(fieldLabel(p, label))
+        addView(field)
+    }
+
+/** 状态/说明文案行：与分组卡同缩进。 */
+private fun MainActivity.uploadStatusRow(status: TextView): View =
+    LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(6), dp(2), dp(6), dp(10))
+        addView(status)
+    }
+
+private fun MainActivity.uploadNote(text: String): View =
+    textView(text, Palette.T_CAPTION, p.textFaint).apply {
+        setPadding(dp(6), dp(2), dp(6), dp(10))
+    }
+
+/** 待上传文件行：彩色图标片 + 路径（等宽）+ 大小；风险路径标红。 */
+private fun MainActivity.uploadFileRow(path: String, size: String, risky: Boolean): View =
+    LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        minimumHeight = dp(Palette.ROW_MIN_H)
+        setPadding(dp(16), dp(10), dp(14), dp(10))
+        tag = Palette.PAD_CARD_H + Palette.ICON_CHIP + Palette.ICON_GAP
+        val (chipBg, chipFg) = if (risky) p.dangerSoft to p.danger
+            else p.chipColors(R.drawable.ic_file)
+        addView(LinearLayout(this@uploadFileRow).apply {
+            gravity = Gravity.CENTER
+            background = rounded(chipBg, Palette.R_CHIP)
+            layoutParams = LinearLayout.LayoutParams(dp(Palette.ICON_CHIP), dp(Palette.ICON_CHIP))
+                .apply { rightMargin = dp(Palette.ICON_GAP) }
+            addView(android.widget.ImageView(this@uploadFileRow).apply {
+                setImageResource(R.drawable.ic_file)
+                setColorFilter(chipFg)
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                layoutParams = LinearLayout.LayoutParams(dp(Palette.ICON), dp(Palette.ICON))
+            })
+        })
+        addView(textView(
+            path, Palette.T_BODY_SMALL, if (risky) p.danger else p.text, mono = true, maxLines = 2,
+        ).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        addView(textView(size, Palette.T_CAPTION, p.textFaint, maxLines = 1).apply {
+            setPadding(dp(8), 0, 0, 0)
+        })
+    }
+
 // ---------- 上传屏 ----------
 
 fun MainActivity.uploadView(repo: Repo): View {
@@ -218,37 +276,35 @@ fun MainActivity.uploadView(repo: Repo): View {
     fun renderPending() {
         listContainer.removeAllViews()
         if (pending.isEmpty()) {
-            listContainer.addView(textView("尚未选择文件", 14f, p.textDim))
+            listContainer.addView(groupLabel(p, "待上传清单", R.drawable.ic_file))
+            listContainer.addView(emptyState(p, "尚未选择文件"))
             return
         }
         val finals = pending.map { joinDir(dirInput.text.toString(), it.path) }
         val check = checkPaths(finals)
         val warnPaths = check.warnings.map { it.substringBefore("（") }.toSet()
         val total = pending.sumOf { it.bytes.size.toLong() }
-        listContainer.addView(card(p).apply {
-            addView(
-                textView(
-                    "待上传 ${pending.size} 个文件，共 ${fmtSize(total)}，分支 ${repo.defaultBranch}",
-                    15f, p.text, bold = true,
-                )
-            )
-            pending.take(LIST_RENDER_CAP).forEachIndexed { i, file ->
-                val finalPath = finals[i]
-                val risky = finalPath in warnPaths ||
-                    check.errors.any { it.startsWith("$finalPath（") }
-                addView(
-                    textView(
-                        "$finalPath  ·  ${fmtSize(file.bytes.size.toLong())}",
-                        13f, if (risky) p.danger else p.textDim, mono = true,
-                    )
-                )
-            }
-            if (pending.size > LIST_RENDER_CAP) {
-                addView(textView("…其余 ${pending.size - LIST_RENDER_CAP} 个未逐行显示", 13f, p.textDim))
-            }
-            for (w in check.warnings) addView(textView("警告：$w", 13f, p.danger))
-            for (e in check.errors) addView(textView("错误：$e", 13f, p.danger))
-        })
+        val rows = mutableListOf<View>()
+        rows.add(keyValueRow(
+            p, "待上传 ${pending.size} 个文件",
+            "${fmtSize(total)} · ${repo.defaultBranch}",
+        ))
+        pending.take(LIST_RENDER_CAP).forEachIndexed { i, file ->
+            val finalPath = finals[i]
+            val risky = finalPath in warnPaths ||
+                check.errors.any { it.startsWith("$finalPath（") }
+            rows.add(uploadFileRow(finalPath, fmtSize(file.bytes.size.toLong()), risky))
+        }
+        if (pending.size > LIST_RENDER_CAP) {
+            rows.add(keyValueRow(p, "…其余 ${pending.size - LIST_RENDER_CAP} 个未逐行显示", ""))
+        }
+        listContainer.addView(groupedSection(p, "待上传清单", R.drawable.ic_file, rows))
+        for (w in check.warnings) {
+            listContainer.addView(banner(p, "警告：$w", BannerKind.WARNING))
+        }
+        for (e in check.errors) {
+            listContainer.addView(banner(p, "错误：$e", BannerKind.DANGER))
+        }
     }
 
     fun onPicked(work: () -> List<UploadFile>) {
@@ -299,13 +355,14 @@ fun MainActivity.uploadView(repo: Repo): View {
         override fun afterTextChanged(s: Editable?) = renderPending()
     })
 
-    col.addView(sectionTitle(p, "上传到 ${repo.fullName}"))
-    col.addView(fieldLabel(p, "目标目录"))
-    col.addView(dirInput)
-    col.addView(fieldLabel(p, "提交信息"))
-    col.addView(messageInput)
-    col.addView(spacer(12))
-    col.addView(ghostButton("选择多个文件") {
+    col.addView(pageHeader(p, "上传文件", "${repo.fullName} · 分支 ${repo.defaultBranch}"))
+    col.addView(groupedSection(p, "目标", R.drawable.ic_folder, listOf(
+        uploadFieldRow("目标目录", dirInput),
+        uploadFieldRow("提交信息", messageInput),
+    )))
+    col.addView(groupLabel(p, "选择来源", R.drawable.ic_download))
+    val sourceRows = mutableListOf<View>()
+    sourceRows.add(navRow(p, R.drawable.ic_file, "选择多个文件", "可多选，原子提交") {
         pickFiles(true) { uris ->
             if (uris.isEmpty()) return@pickFiles
             onPicked {
@@ -316,13 +373,13 @@ fun MainActivity.uploadView(repo: Repo): View {
             }
         }
     })
-    col.addView(ghostButton("选择整个目录") {
+    sourceRows.add(navRow(p, R.drawable.ic_folder, "选择整个目录", "保留目录结构") {
         pickTree { uris ->
             val treeUri = uris.firstOrNull() ?: return@pickTree
             onPicked { readUploads(collectTree(treeUri)) }
         }
     })
-    col.addView(ghostButton("选择压缩包（zip）") {
+    sourceRows.add(navRow(p, R.drawable.ic_download, "选择压缩包（zip）", "解压后按路径上传") {
         pickFiles(false) { uris ->
             val uri = uris.firstOrNull() ?: return@pickFiles
             onPicked {
@@ -343,18 +400,14 @@ fun MainActivity.uploadView(repo: Repo): View {
             }
         }
     })
-    col.addView(sectionTitle(p, "待上传清单"))
+    col.addView(groupCard(p, sourceRows))
     col.addView(listContainer)
-    col.addView(spacer(8))
     col.addView(primaryButton("上传") { doUpload() })
-    col.addView(status)
-    col.addView(
-        textView(
-            "单文件上限 ${fmtSize(MAX_SINGLE_BYTES)}，单次总上限 ${fmtSize(MAX_TOTAL_BYTES)}；" +
-                "多文件以一次原子提交落地，远端已更新时会报错请重试，不会强推覆盖。",
-            13f, p.textDim,
-        )
-    )
+    col.addView(uploadStatusRow(status))
+    col.addView(uploadNote(
+        "单文件上限 ${fmtSize(MAX_SINGLE_BYTES)}，单次总上限 ${fmtSize(MAX_TOTAL_BYTES)}；" +
+            "多文件以一次原子提交落地，远端已更新时会报错请重试，不会强推覆盖。",
+    ))
     renderPending()
     return scroll
 }
@@ -369,14 +422,12 @@ fun MainActivity.newFileView(repo: Repo, dir: String): View {
     val messageInput = input(p, "提交信息，留空自动生成")
     val status = textView("", 14f, p.textDim)
 
-    col.addView(sectionTitle(p, "新建文件"))
-    col.addView(fieldLabel(p, "路径"))
-    col.addView(pathInput)
-    col.addView(fieldLabel(p, "内容"))
-    col.addView(contentInput)
-    col.addView(fieldLabel(p, "提交信息"))
-    col.addView(messageInput)
-    col.addView(spacer(12))
+    col.addView(pageHeader(p, "新建文件", repo.fullName))
+    col.addView(groupedSection(p, "文件", R.drawable.ic_file, listOf(
+        uploadFieldRow("路径", pathInput),
+        uploadFieldRow("内容", contentInput),
+        uploadFieldRow("提交信息", messageInput),
+    )))
     col.addView(primaryButton("保存") {
         val path = pathInput.text.toString().trim()
         val check = checkPaths(listOf(path))
@@ -400,10 +451,8 @@ fun MainActivity.newFileView(repo: Repo, dir: String): View {
             }
         }
     })
-    col.addView(status)
-    col.addView(
-        textView("若该路径已存在，GitHub 会报错且不会覆盖现有文件。", 13f, p.textDim)
-    )
+    col.addView(uploadStatusRow(status))
+    col.addView(uploadNote("若该路径已存在，GitHub 会报错且不会覆盖现有文件。"))
     return scroll
 }
 
@@ -412,9 +461,7 @@ fun MainActivity.newFileView(repo: Repo, dir: String): View {
 fun MainActivity.editFileView(repo: Repo, path: String): View {
     val (scroll, col) = scrollColumn(p)
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-    col.addView(sectionTitle(p, "编辑文件"))
-    col.addView(textView(path, 14f, p.textDim, mono = true))
-    col.addView(spacer(8))
+    col.addView(pageHeader(p, "编辑文件", path))
     col.addView(holder)
     async(holder) {
         val text = api.fileText(repo.owner, repo.name, path, repo.defaultBranch)
@@ -427,11 +474,10 @@ fun MainActivity.editFileView(repo: Repo, path: String): View {
             if (text.contains('\uFFFD')) "注意：内容含无法解码字符，可能不是纯文本文件，保存可能损坏原文件" else "",
             14f, p.danger,
         )
-        inner.addView(fieldLabel(p, "内容"))
-        inner.addView(contentInput)
-        inner.addView(fieldLabel(p, "提交信息"))
-        inner.addView(messageInput)
-        inner.addView(spacer(12))
+        inner.addView(groupedSection(p, "内容", R.drawable.ic_note, listOf(
+            uploadFieldRow("内容", contentInput),
+            uploadFieldRow("提交信息", messageInput),
+        )))
         inner.addView(primaryButton("保存") {
             val message = messageInput.text.toString().trim().ifEmpty { "Update $path" }
             val bytes = contentInput.text.toString().toByteArray(Charsets.UTF_8)
@@ -461,7 +507,7 @@ fun MainActivity.editFileView(repo: Repo, path: String): View {
                 }.start()
             }
         })
-        inner.addView(status)
+        inner.addView(uploadStatusRow(status))
         inner
     }
     return scroll
@@ -473,15 +519,17 @@ fun MainActivity.fileActionsView(repo: Repo, path: String): View {
     val (scroll, col) = scrollColumn(p)
     val status = textView("", 14f, p.textDim)
 
-    col.addView(sectionTitle(p, "文件操作"))
-    col.addView(textView(path, 15f, p.text, mono = true))
-    col.addView(textView("分支 ${repo.defaultBranch}", 13f, p.textDim))
-    col.addView(spacer(12))
-
-    col.addView(primaryButton("编辑") {
+    col.addView(pageHeader(p, "文件操作", repo.fullName))
+    col.addView(groupedSection(p, "文件", R.drawable.ic_file, listOf(
+        keyValueRow(p, "路径", path, monoValue = true),
+        keyValueRow(p, "分支", repo.defaultBranch),
+    )))
+    col.addView(groupLabel(p, "操作", R.drawable.ic_note))
+    val actionRows = mutableListOf<View>()
+    actionRows.add(navRow(p, R.drawable.ic_note, "编辑", "在应用内编辑并提交") {
         push("编辑") { editFileView(repo, path) }
     })
-    col.addView(ghostButton("在浏览器打开") {
+    actionRows.add(navRow(p, R.drawable.ic_search, "在浏览器打开", "github.com 上查看此文件") {
         val builder = Uri.Builder()
             .scheme("https")
             .authority("github.com")
@@ -496,27 +544,26 @@ fun MainActivity.fileActionsView(repo: Repo, path: String): View {
             toast("没有可用的浏览器")
         }
     })
+    col.addView(groupCard(p, actionRows))
 
     // 重命名
     val renameInput = input(p, "新路径", initial = path, mono = true)
     val renameMessage = input(p, "提交信息，留空自动生成")
-    col.addView(sectionTitle(p, "重命名 / 移动"))
-    col.addView(fieldLabel(p, "新路径"))
-    col.addView(renameInput)
-    col.addView(fieldLabel(p, "提交信息"))
-    col.addView(renameMessage)
-    col.addView(spacer(8))
-    col.addView(ghostButton("重命名") {
+    col.addView(groupedSection(p, "重命名 / 移动", R.drawable.ic_file, listOf(
+        uploadFieldRow("新路径", renameInput),
+        uploadFieldRow("提交信息", renameMessage),
+    )))
+    col.addView(outlineButton(p, "重命名") {
         val newPath = renameInput.text.toString().trim()
         val check = checkPaths(listOf(newPath))
         if (check.errors.isNotEmpty()) {
             status.text = "新路径有误：\n" + check.errors.joinToString("\n")
-            return@ghostButton
+            return@outlineButton
         }
         val normalized = check.normalized.first()
         if (normalized == path) {
             status.text = "新旧路径相同，无需重命名"
-            return@ghostButton
+            return@outlineButton
         }
         val message = renameMessage.text.toString().trim()
             .ifEmpty { "Rename $path to $normalized" }
@@ -533,14 +580,13 @@ fun MainActivity.fileActionsView(repo: Repo, path: String): View {
             }
         }
     })
-    col.addView(textView("重命名以一次原子提交完成；文件超过 1MB 时应用内不支持。", 13f, p.textDim))
+    col.addView(uploadNote("重命名以一次原子提交完成；文件超过 1MB 时应用内不支持。"))
 
     // 删除
     val deleteMessage = input(p, "提交信息，留空自动生成")
-    col.addView(sectionTitle(p, "删除"))
-    col.addView(fieldLabel(p, "提交信息"))
-    col.addView(deleteMessage)
-    col.addView(spacer(8))
+    col.addView(groupedSection(p, "删除", R.drawable.ic_file, listOf(
+        uploadFieldRow("提交信息", deleteMessage),
+    )))
     col.addView(dangerButton(p, "删除文件") {
         val message = deleteMessage.text.toString().trim().ifEmpty { "Delete $path" }
         val check = checkPaths(listOf(path))
@@ -565,6 +611,6 @@ fun MainActivity.fileActionsView(repo: Repo, path: String): View {
             }
         }
     })
-    col.addView(status)
+    col.addView(uploadStatusRow(status))
     return scroll
 }

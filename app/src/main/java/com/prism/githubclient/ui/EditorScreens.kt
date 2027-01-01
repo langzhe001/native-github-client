@@ -1,6 +1,6 @@
 package com.prism.githubclient.ui
 
-import android.app.AlertDialog
+import android.app.Dialog
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
@@ -143,19 +143,31 @@ private class EditorController(private val act: MainActivity) {
             orientation = LinearLayout.VERTICAL
             background = act.bgGradient(p)
         }
-        // 标签栏
+        // 标签栏：悬浮玻璃胶囊条（DSH 悬浮层），雾底之上
         tabRow = LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(act.dp(10), act.dp(6), act.dp(10), act.dp(2))
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(act.dp(8), act.dp(6), act.dp(8), act.dp(6))
         }
         root.addView(HorizontalScrollView(act).apply {
             isHorizontalScrollBarEnabled = false
+            background = act.floatingGlass(p, Palette.R_BAR)
+            elevation = act.dp(p.barElevationDp).toFloat()
+            clipToOutline = true
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                leftMargin = act.dp(Palette.PAD_PAGE)
+                rightMargin = act.dp(Palette.PAD_PAGE)
+                topMargin = act.dp(6)
+            }
             addView(tabRow)
         })
         // 工具栏
         root.addView(toolbar())
-        statusText = act.textView("", 12f, p.textFaint).apply {
-            setPadding(act.dp(14), 0, act.dp(14), act.dp(4))
+        statusText = act.textView("", Palette.T_CAPTION, p.textFaint).apply {
+            setPadding(act.dp(20), 0, act.dp(20), act.dp(4))
         }
         root.addView(statusText)
         // 查找替换栏
@@ -174,7 +186,8 @@ private class EditorController(private val act: MainActivity) {
         // 补全候选
         completionRow = LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(act.dp(10), act.dp(4), act.dp(10), act.dp(2))
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(act.dp(Palette.PAD_PAGE), act.dp(4), act.dp(Palette.PAD_PAGE), act.dp(2))
         }
         completionScroll = HorizontalScrollView(act).apply {
             isHorizontalScrollBarEnabled = false
@@ -193,24 +206,131 @@ private class EditorController(private val act: MainActivity) {
 
     // ---------- 构建小件 ----------
 
-    private fun pill(label: String, selected: Boolean = false, onClick: () -> Unit): View =
-        act.textView(label, 13.5f, if (selected) p.accent else p.text, bold = selected)
-            .apply {
-                background = if (selected) act.rounded(p.accentSoft, Palette.R_PILL)
-                    else act.glass(p, Palette.R_PILL)
-                setPadding(act.dp(13), act.dp(7), act.dp(13), act.dp(7))
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                ).apply { rightMargin = act.dp(7) }
-                isClickable = true
-                setOnClickListener { onClick() }
+    private fun pill(
+        label: String, selected: Boolean = false, accent: Boolean = false,
+        onClick: () -> Unit,
+    ): TextView =
+        act.textView(
+            label, Palette.T_LABEL,
+            when {
+                accent -> p.onAccent
+                selected -> p.accent
+                else -> p.text
+            },
+            bold = selected || accent, gravity = Gravity.CENTER, maxLines = 1,
+        ).apply {
+            background = when {
+                accent -> act.rounded(p.accent, Palette.R_PILL)
+                selected -> act.rounded(p.accentSoft, Palette.R_PILL)
+                else -> act.rounded(p.surface, Palette.R_PILL, p.divider)
             }
+            minimumHeight = act.dp(40)
+            setPadding(act.dp(14), act.dp(8), act.dp(14), act.dp(8))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { rightMargin = act.dp(7); bottomMargin = act.dp(6) }
+            isClickable = true
+            isFocusable = true
+            contentDescription = label
+            setOnClickListener { onClick() }
+        }
+
+    /** 底部弹层骨架（与 Widgets.confirm 同形态）：悬浮玻璃面 + 抓手 + 标题。 */
+    private fun editorSheet(title: String, content: LinearLayout) {
+        val sheet = LinearLayout(act).apply {
+            orientation = LinearLayout.VERTICAL
+            background = act.floatingGlass(p, 28)
+            elevation = act.dp(p.barElevationDp).toFloat()
+            clipToOutline = true
+            setPadding(act.dp(20), act.dp(10), act.dp(20), act.dp(20))
+            addView(View(act).apply {
+                background = act.rounded(p.textFaint, Palette.R_PILL)
+                layoutParams = LinearLayout.LayoutParams(act.dp(40), act.dp(4)).apply {
+                    gravity = Gravity.CENTER_HORIZONTAL
+                    bottomMargin = act.dp(14)
+                }
+            })
+            addView(act.textView(title, Palette.T_HEADLINE, p.text, bold = true))
+            addView(act.spacer(Palette.SPACE_M))
+            addView(content)
+        }
+        val dialog = Dialog(act)
+        dialog.setContentView(sheet)
+        dialog.window?.apply {
+            setBackgroundDrawable(
+                android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT),
+            )
+            setLayout(
+                android.view.WindowManager.LayoutParams.MATCH_PARENT,
+                android.view.WindowManager.LayoutParams.WRAP_CONTENT,
+            )
+            setGravity(Gravity.BOTTOM)
+        }
+        (sheet.layoutParams as? ViewGroup.MarginLayoutParams)?.apply {
+            leftMargin = act.dp(12); rightMargin = act.dp(12); bottomMargin = act.dp(12)
+        }
+        // 内容里的按钮需要关弹层：统一挂 tag 供下方 helper 取用
+        content.tag = dialog
+        dialog.show()
+    }
+
+    /** 输入弹层：说明 + 输入框 + 主/次按钮（替代系统 AlertDialog）。 */
+    private fun editorInputSheet(
+        title: String, message: String?, input: EditText,
+        confirmLabel: String, onConfirm: () -> Unit,
+    ) {
+        lateinit var dialog: Dialog
+        val content = LinearLayout(act).apply {
+            orientation = LinearLayout.VERTICAL
+            if (!message.isNullOrBlank()) {
+                addView(act.textView(message, Palette.T_BODY_SMALL, p.textDim))
+                addView(act.spacer(Palette.SPACE_M))
+            }
+            input.detachFromParent()
+            addView(input)
+            addView(act.spacer(Palette.SPACE_L))
+            addView(act.accentButton(p, confirmLabel) {
+                dialog.dismiss()
+                onConfirm()
+            })
+            addView(act.outlineButton(p, "取消") { dialog.dismiss() })
+        }
+        editorSheet(title, content)
+        dialog = content.tag as Dialog
+    }
+
+    /** 列表弹层：分组白卡行（彩色片 + 标题 + chevron）+ 取消。 */
+    private fun editorListSheet(
+        title: String, items: List<String>, onPick: (Int) -> Unit,
+    ) {
+        lateinit var dialog: Dialog
+        val rows = items.mapIndexed { i, label ->
+            act.navRow(p, R.drawable.ic_file, label) {
+                dialog.dismiss()
+                onPick(i)
+            }
+        }
+        val content = LinearLayout(act).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(ScrollView(act).apply {
+                addView(act.groupCard(p, rows))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                )
+            })
+            addView(act.outlineButton(p, "取消") { dialog.dismiss() })
+        }
+        editorSheet(title, content)
+        dialog = content.tag as Dialog
+    }
 
     private fun toolbar(): View {
         val row = LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(act.dp(10), act.dp(4), act.dp(10), act.dp(4))
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(act.dp(Palette.PAD_PAGE), act.dp(8), act.dp(Palette.PAD_PAGE), act.dp(2))
         }
         row.addView(pill("文件树") {
             treePanel.visibility =
@@ -218,7 +338,7 @@ private class EditorController(private val act: MainActivity) {
             if (treePanel.visibility == View.VISIBLE) refreshTree()
         })
         row.addView(pill("新建") { newScratch(); refreshTabs(); showActiveDoc(false) })
-        row.addView(pill("保存") { saveActive(manual = true) })
+        row.addView(pill("保存", accent = true) { saveActive(manual = true) })
         row.addView(pill("查找") {
             findBar.visibility =
                 if (findBar.visibility == View.VISIBLE) View.GONE else View.VISIBLE
@@ -248,13 +368,15 @@ private class EditorController(private val act: MainActivity) {
     private fun buildEditorArea(): View {
         val wrap = LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL
-            background = act.glass(p, Palette.R_CARD)
-            val m = act.dp(10)
+            background = act.contentCardBg(p, Palette.R_CARD)
+            elevation = act.dp(p.cardElevationDp).toFloat()
+            clipToOutline = true
+            val m = act.dp(Palette.PAD_PAGE)
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT,
             ).apply { setMargins(m, 0, m, act.dp(6)) }
-            setPadding(act.dp(4), act.dp(8), act.dp(4), act.dp(8))
+            setPadding(act.dp(4), act.dp(10), act.dp(8), act.dp(10))
         }
         gutter = TextView(act).apply {
             textSize = 13f
@@ -306,6 +428,12 @@ private class EditorController(private val act: MainActivity) {
         })
         edit.setOnClickListener { updateStatus(); updateCompletions() }
         wrap.addView(gutter)
+        wrap.addView(View(act).apply {
+            setBackgroundColor(p.divider)
+            layoutParams = LinearLayout.LayoutParams(
+                act.hairlinePx(), LinearLayout.LayoutParams.MATCH_PARENT,
+            ).apply { rightMargin = act.dp(8) }
+        })
         wrap.addView(edit)
         return wrap
     }
@@ -313,7 +441,8 @@ private class EditorController(private val act: MainActivity) {
     private fun symbolBar(): View {
         val row = LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(act.dp(10), act.dp(4), act.dp(10), act.dp(10))
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(act.dp(8), act.dp(6), act.dp(8), act.dp(0))
         }
         for (key in EditorLogic.symbolKeys) {
             row.addView(pill(key) {
@@ -334,6 +463,17 @@ private class EditorController(private val act: MainActivity) {
         }
         return HorizontalScrollView(act).apply {
             isHorizontalScrollBarEnabled = false
+            background = act.floatingGlass(p, Palette.R_BAR)
+            elevation = act.dp(p.barElevationDp).toFloat()
+            clipToOutline = true
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                leftMargin = act.dp(Palette.PAD_PAGE)
+                rightMargin = act.dp(Palette.PAD_PAGE)
+                bottomMargin = act.dp(12)
+            }
             addView(row)
         }
     }
@@ -342,40 +482,56 @@ private class EditorController(private val act: MainActivity) {
         val bar = LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
-            setPadding(act.dp(10), act.dp(2), act.dp(10), act.dp(6))
+            background = act.contentCardBg(p, Palette.R_CARD)
+            elevation = act.dp(p.cardElevationDp).toFloat()
+            clipToOutline = true
+            setPadding(act.dp(16), act.dp(12), act.dp(16), act.dp(10))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                leftMargin = act.dp(Palette.PAD_PAGE)
+                rightMargin = act.dp(Palette.PAD_PAGE)
+                bottomMargin = act.dp(Palette.GAP_CARD)
+            }
         }
         findInput = act.input(p, "查找")
         replaceInput = act.input(p, "替换为")
-        findCount = act.textView("", 12.5f, p.textDim)
-        val row1 = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL }
-        row1.addView(LinearLayout(act).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            addView(findInput)
-            addView(replaceInput)
-        })
-        val buttons = LinearLayout(act).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(act.dp(8), 0, 0, 0)
+        findCount = act.textView("", Palette.T_CAPTION, p.textDim)
+        bar.addView(act.fieldLabel(p, "查找"))
+        bar.addView(findInput)
+        bar.addView(act.fieldLabel(p, "替换为"))
+        bar.addView(replaceInput)
+        bar.addView(act.spacer(Palette.SPACE_M))
+        val actions = LinearLayout(act).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
         }
-        buttons.addView(pill("下一个") { gotoHit(forward = true) })
-        buttons.addView(pill("上一个") { gotoHit(forward = false) })
-        buttons.addView(pill("替换") { replaceCurrent() })
-        buttons.addView(pill("全部替换") { replaceAllHits() })
-        row1.addView(buttons)
-        bar.addView(row1)
+        actions.addView(pill("下一个", accent = true) { gotoHit(forward = true) })
+        actions.addView(pill("上一个") { gotoHit(forward = false) })
+        actions.addView(pill("替换") { replaceCurrent() })
+        actions.addView(pill("全部替换") { replaceAllHits() })
+        bar.addView(HorizontalScrollView(act).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(actions)
+        })
         val opts = LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(0, act.dp(6), 0, 0)
+            gravity = Gravity.CENTER_VERTICAL
         }
-        lateinit var casePill: View
-        lateinit var wordPill: View
-        lateinit var regexPill: View
+        lateinit var casePill: TextView
+        lateinit var wordPill: TextView
+        lateinit var regexPill: TextView
         fun refreshOptPills() {
-            (casePill as TextView).text = "大小写" + if (findOpts.caseSensitive) " 开" else ""
-            (wordPill as TextView).text = "全词" + if (findOpts.wholeWord) " 开" else ""
-            (regexPill as TextView).text = "正则" + if (findOpts.regex) " 开" else ""
+            fun style(view: TextView, label: String, on: Boolean) {
+                view.text = label + if (on) " 开" else ""
+                view.setTextColor(if (on) p.accent else p.text)
+                view.background = if (on) act.rounded(p.accentSoft, Palette.R_PILL)
+                    else act.rounded(p.surface, Palette.R_PILL, p.divider)
+            }
+            style(casePill, "大小写", findOpts.caseSensitive)
+            style(wordPill, "全词", findOpts.wholeWord)
+            style(regexPill, "正则", findOpts.regex)
         }
         casePill = pill("大小写") {
             findOpts = findOpts.copy(caseSensitive = !findOpts.caseSensitive)
@@ -400,33 +556,38 @@ private class EditorController(private val act: MainActivity) {
         return bar
     }
 
-    // ---------- 文件树 ----------
-
     private fun buildTreePanel(): LinearLayout {
         val panel = LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
-            background = act.glass(p, Palette.R_CARD)
-            elevation = act.dp(8).toFloat()
+            background = act.floatingGlass(p, Palette.R_CARD)
+            elevation = act.dp(p.barElevationDp).toFloat()
+            clipToOutline = true
             visibility = View.GONE
-            setPadding(act.dp(12), act.dp(10), act.dp(12), act.dp(10))
-            val m = act.dp(10)
+            setPadding(act.dp(14), act.dp(12), act.dp(14), act.dp(12))
+            val m = act.dp(Palette.PAD_PAGE)
             layoutParams = FrameLayout.LayoutParams(
-                act.dp(280), FrameLayout.LayoutParams.MATCH_PARENT, Gravity.START,
+                act.dp(300), FrameLayout.LayoutParams.MATCH_PARENT, Gravity.START,
             ).apply { setMargins(m, 0, 0, act.dp(6)) }
         }
-        val modes = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL }
-        modes.addView(pill("本地", treeMode == TreeMode.LOCAL) {
-            treeMode = TreeMode.LOCAL; refreshTree()
+        panel.addView(act.textView("文件树", Palette.T_HEADLINE, p.text, bold = true))
+        panel.addView(act.spacer(Palette.SPACE_M))
+        panel.addView(act.segmentedControl(
+            p, listOf("本地", "仓库", "外部"),
+            when (treeMode) {
+                TreeMode.LOCAL -> 0
+                TreeMode.REPO -> 1
+                TreeMode.SAF -> 2
+            },
+        ) { idx ->
+            treeMode = when (idx) {
+                0 -> TreeMode.LOCAL
+                1 -> TreeMode.REPO
+                else -> TreeMode.SAF
+            }
+            refreshTree()
         })
-        modes.addView(pill("仓库", treeMode == TreeMode.REPO) {
-            treeMode = TreeMode.REPO; refreshTree()
-        })
-        modes.addView(pill("外部", treeMode == TreeMode.SAF) {
-            treeMode = TreeMode.SAF; refreshTree()
-        })
-        panel.addView(modes)
-        treePathText = act.textView("", 12.5f, p.textDim, mono = true).apply {
-            setPadding(0, act.dp(8), 0, act.dp(6))
+        treePathText = act.textView("", Palette.T_CAPTION, p.textDim, mono = true).apply {
+            setPadding(act.dp(4), act.dp(2), act.dp(4), act.dp(8))
         }
         panel.addView(treePathText)
         treeList = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
@@ -439,22 +600,49 @@ private class EditorController(private val act: MainActivity) {
         return panel
     }
 
-    private fun treeRow(label: String, isDir: Boolean, onClick: () -> Unit) {
-        val row = LinearLayout(act).apply {
+    private fun treeRowView(label: String, isDir: Boolean, onClick: () -> Unit): View {
+        val iconRes = if (isDir) R.drawable.ic_folder else R.drawable.ic_file
+        val (chipBg, chipFg) = p.chipColors(iconRes)
+        return LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(act.dp(6), act.dp(8), act.dp(6), act.dp(8))
+            minimumHeight = act.dp(48)
+            setPadding(act.dp(8), act.dp(6), act.dp(6), act.dp(6))
+            background = act.rowPressedBg(p, Palette.R_ROW)
             isClickable = true
+            isFocusable = true
+            contentDescription = label
             setOnClickListener { onClick() }
+            addView(LinearLayout(act).apply {
+                gravity = Gravity.CENTER
+                background = act.rounded(chipBg, Palette.R_CHIP)
+                layoutParams = LinearLayout.LayoutParams(
+                    act.dp(Palette.ICON_CHIP), act.dp(Palette.ICON_CHIP),
+                ).apply { rightMargin = act.dp(Palette.ICON_GAP) }
+                addView(ImageView(act).apply {
+                    setImageResource(iconRes)
+                    setColorFilter(chipFg)
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                    layoutParams = LinearLayout.LayoutParams(
+                        act.dp(Palette.ICON), act.dp(Palette.ICON),
+                    )
+                })
+            })
+            addView(act.textView(label, Palette.T_BODY, p.text, maxLines = 1).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f,
+                )
+            })
+            if (isDir) {
+                addView(act.textView("›", 20f, p.textFaint).apply {
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                })
+            }
         }
-        row.addView(ImageView(act).apply {
-            setImageResource(if (isDir) R.drawable.ic_folder else R.drawable.ic_file)
-            setColorFilter(if (isDir) p.accent else p.textDim)
-            layoutParams = LinearLayout.LayoutParams(act.dp(18), act.dp(18))
-                .apply { rightMargin = act.dp(8) }
-        })
-        row.addView(act.textView(label, 14f, p.text))
-        treeList.addView(row)
+    }
+
+    private fun treeRow(label: String, isDir: Boolean, onClick: () -> Unit) {
+        treeList.addView(treeRowView(label, isDir, onClick))
     }
 
     private fun refreshTree() {
@@ -511,16 +699,13 @@ private class EditorController(private val act: MainActivity) {
         treeList.addView(pill("删除文件…") {
             val files = (localDir.listFiles() ?: emptyArray()).filter { it.isFile }
             if (files.isEmpty()) { act.toast("当前目录无文件"); return@pill }
-            AlertDialog.Builder(act)
-                .setTitle("删除本地文件")
-                .setItems(files.map { it.name }.toTypedArray()) { _, i ->
-                    val f = files[i]
-                    act.confirm("删除文件", "删除 ${f.name}？此操作不可恢复。", "删除") {
-                        f.delete()
-                        refreshTree()
-                    }
+            editorListSheet("删除本地文件", files.map { it.name }) { i ->
+                val f = files[i]
+                act.confirm("删除文件", "删除 ${f.name}？此操作不可恢复。", "删除") {
+                    f.delete()
+                    refreshTree()
                 }
-                .show()
+            }
         })
     }
 
@@ -716,31 +901,14 @@ private class EditorController(private val act: MainActivity) {
             val byName = items.associateBy { it.name }
             for (e in EditorLogic.sortTree(entries, showHidden = true)) {
                 val item = byName[e.name] ?: continue
-                val row = LinearLayout(act).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    setPadding(act.dp(6), act.dp(8), act.dp(6), act.dp(8))
-                    isClickable = true
-                    setOnClickListener {
-                        if (item.type == "dir") {
-                            repoPath = item.path
-                            refreshTree()
-                        } else {
-                            openRepoDoc(repo, item.path)
-                        }
+                inner.addView(treeRowView(item.name, item.type == "dir") {
+                    if (item.type == "dir") {
+                        repoPath = item.path
+                        refreshTree()
+                    } else {
+                        openRepoDoc(repo, item.path)
                     }
-                }
-                row.addView(ImageView(act).apply {
-                    setImageResource(
-                        if (item.type == "dir") R.drawable.ic_folder
-                        else R.drawable.ic_file,
-                    )
-                    setColorFilter(if (item.type == "dir") p.accent else p.textDim)
-                    layoutParams = LinearLayout.LayoutParams(act.dp(18), act.dp(18))
-                        .apply { rightMargin = act.dp(8) }
                 })
-                row.addView(act.textView(item.name, 14f, p.text))
-                inner.addView(row)
             }
             if (items.isEmpty()) {
                 inner.addView(act.textView("空目录", 13f, p.textDim))
@@ -794,8 +962,9 @@ private class EditorController(private val act: MainActivity) {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 background = if (selected) act.rounded(p.accentSoft, Palette.R_PILL)
-                    else act.glass(p, Palette.R_PILL)
-                setPadding(act.dp(12), act.dp(6), act.dp(6), act.dp(6))
+                    else act.rounded(p.surface, Palette.R_PILL, p.divider)
+                minimumHeight = act.dp(40)
+                setPadding(act.dp(14), act.dp(8), act.dp(8), act.dp(8))
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -811,8 +980,8 @@ private class EditorController(private val act: MainActivity) {
                 }
             }
             tab.addView(act.textView(
-                EditorLogic.tabLabel(doc), 13.5f,
-                if (selected) p.accent else p.text, bold = selected,
+                EditorLogic.tabLabel(doc), Palette.T_LABEL,
+                if (selected) p.accent else p.text, bold = selected, maxLines = 1,
             ))
             tab.addView(act.textView("×", 15f, p.textFaint).apply {
                 setPadding(act.dp(8), 0, act.dp(4), 0)
@@ -1273,17 +1442,15 @@ private class EditorController(private val act: MainActivity) {
             if (doc.sha == "new") "Create ${doc.locator}"
             else "Update ${doc.locator}",
         )
-        AlertDialog.Builder(act)
-            .setTitle("提交到 ${doc.repoOwner}/${doc.repoName}@${doc.branch}")
-            .setMessage(doc.locator + if (doc.sha == "new") "（新建文件）" else "")
-            .setView(input)
-            .setNegativeButton("取消", null)
-            .setPositiveButton("提交") { _, _ ->
-                val message = input.text.toString().trim()
-                    .ifEmpty { "Update ${doc.locator}" }
-                commitRepoDoc(doc, message)
-            }
-            .show()
+        editorInputSheet(
+            "提交到 ${doc.repoOwner}/${doc.repoName}@${doc.branch}",
+            doc.locator + if (doc.sha == "new") "（新建文件）" else "",
+            input, "提交",
+        ) {
+            val message = input.text.toString().trim()
+                .ifEmpty { "Update ${doc.locator}" }
+            commitRepoDoc(doc, message)
+        }
     }
 
     private fun commitRepoDoc(doc: EditorLogic.Doc, message: String) {
@@ -1381,19 +1548,18 @@ private class EditorController(private val act: MainActivity) {
             updateStatus("检查通过")
             return
         }
-        AlertDialog.Builder(act)
-            .setTitle("静态检查：${issues.size} 个问题")
-            .setItems(issues.map { it.display() }.toTypedArray()) { _, i ->
-                val issue = issues[i]
-                val lines = edit.text.toString().split("\n")
-                var offset = lines.take(issue.line).sumOf { it.length + 1 } + issue.col
-                offset = offset.coerceIn(0, edit.text.length)
-                edit.requestFocus()
-                edit.setSelection(offset)
-                updateStatus()
-            }
-            .setNegativeButton("关闭", null)
-            .show()
+        editorListSheet(
+            "静态检查：${issues.size} 个问题",
+            issues.map { it.display() },
+        ) { i ->
+            val issue = issues[i]
+            val lines = edit.text.toString().split("\n")
+            var offset = lines.take(issue.line).sumOf { it.length + 1 } + issue.col
+            offset = offset.coerceIn(0, edit.text.length)
+            edit.requestFocus()
+            edit.setSelection(offset)
+            updateStatus()
+        }
     }
 
     /** 一键云端运行：生成 workflow 提交到仓库并触发，日志产物在 Actions 看。 */
@@ -1409,16 +1575,14 @@ private class EditorController(private val act: MainActivity) {
             return
         }
         val input = act.input(p, "运行命令（可改）", plan.command)
-        AlertDialog.Builder(act)
-            .setTitle("云端运行 · ${com.prism.githubclient.core.FormatLogic.displayName(plan.language)}")
-            .setMessage("将提交 ${CloudRun.WORKFLOW_PATH} 并在 GitHub Actions " +
-                "运行（不下载语言包）。当前文件未保存修改会先提交。")
-            .setView(input)
-            .setNegativeButton("取消", null)
-            .setPositiveButton("提交并运行") { _, _ ->
-                runCloud(doc, plan, input.text.toString().trim())
-            }
-            .show()
+        editorInputSheet(
+            "云端运行 · ${com.prism.githubclient.core.FormatLogic.displayName(plan.language)}",
+            "将提交 ${CloudRun.WORKFLOW_PATH} 并在 GitHub Actions " +
+                "运行（不下载语言包）。当前文件未保存修改会先提交。",
+            input, "提交并运行",
+        ) {
+            runCloud(doc, plan, input.text.toString().trim())
+        }
     }
 
     private fun runCloud(
@@ -1486,9 +1650,7 @@ private class EditorController(private val act: MainActivity) {
             "关闭其他标签", "另存到本地工作区", "导出当前文件",
             "在仓库网页打开", "编辑器说明",
         )
-        AlertDialog.Builder(act)
-            .setTitle(doc?.title ?: "编辑器")
-            .setItems(items) { _, i ->
+        editorListSheet(doc?.title ?: "编辑器", items.toList()) { i ->
                 when (i) {
                     0 -> {
                         val idx = session().active
@@ -1536,9 +1698,8 @@ private class EditorController(private val act: MainActivity) {
                             "有选区时包裹选区。格式化/静态检查本地完成，编译运行交 GitHub Actions 云端。",
                         "知道了",
                     ) { }
-                }
             }
-            .show()
+        }
     }
 
     private fun promptName(
@@ -1546,20 +1707,15 @@ private class EditorController(private val act: MainActivity) {
         onOk: (String) -> Unit,
     ) {
         val input = act.input(p, hint, mono = true)
-        AlertDialog.Builder(act)
-            .setTitle(title)
-            .setView(input)
-            .setNegativeButton("取消", null)
-            .setPositiveButton("确定") { _, _ ->
-                val name = input.text.toString().trim()
-                val err = if (allowPath) {
-                    if (name.isEmpty() || name.contains("..")) "路径非法" else null
-                } else {
-                    EditorLogic.validateFileName(name)
-                }
-                if (err != null) act.toast(err) else onOk(name)
+        editorInputSheet(title, null, input, "确定") {
+            val name = input.text.toString().trim()
+            val err = if (allowPath) {
+                if (name.isEmpty() || name.contains("..")) "路径非法" else null
+            } else {
+                EditorLogic.validateFileName(name)
             }
-            .show()
+            if (err != null) act.toast(err) else onOk(name)
+        }
     }
 
     // ---------- 草稿 ----------

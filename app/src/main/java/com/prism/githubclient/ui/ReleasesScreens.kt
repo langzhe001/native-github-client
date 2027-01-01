@@ -1,7 +1,9 @@
 package com.prism.githubclient.ui
 
+import android.app.Dialog
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
 import com.prism.githubclient.MainActivity
@@ -22,7 +24,6 @@ import com.prism.githubclient.api.uploadReleaseAsset
 import com.prism.githubclient.api.releaseById
 import com.prism.githubclient.api.renameReleaseAsset
 import com.prism.githubclient.core.RepoTailLogic
-import android.app.AlertDialog
 
 /**
  * Releases 管理 UI（第二批）：列表+标签 / 新建编辑表单 / 详情+附件。
@@ -316,6 +317,28 @@ fun MainActivity.releaseDetailView(repo: Repo, release: Release): View {
             p, current.name?.takeIf { it.isNotBlank() } ?: current.tag, marks,
         ))
         headerHolder.addView(heroCard(p).apply {
+            addView(LinearLayout(this@releaseDetailView).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(badge(p, current.tag, p.accentSoft, p.accent).apply {
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                    ).apply { rightMargin = dp(6) }
+                })
+                if (current.draft) {
+                    addView(badge(p, "草稿", p.amberSoft, p.amber).apply {
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.WRAP_CONTENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT,
+                        ).apply { rightMargin = dp(6) }
+                    })
+                }
+                if (current.prerelease) {
+                    addView(badge(p, "预发布", p.surfaceMuted, p.textDim))
+                }
+            })
+            addView(spacer(10))
             if (!current.body.isNullOrBlank()) {
                 addView(markdownView(current.body!!, repo.mdCtx()))
             } else {
@@ -358,18 +381,40 @@ fun MainActivity.releaseDetailView(repo: Repo, release: Release): View {
             })
             rows.add(navRow(p, R.drawable.ic_text, "改名", "下载链接随之变化") {
                     val edit = input(p, "新附件名", asset.name, mono = true)
-                    AlertDialog.Builder(this@releaseDetailView)
-                        .setTitle("附件改名")
-                        .setMessage("把附件「${asset.name}」改名为（下载链接随之变化）：")
-                        .setView(edit)
-                        .setNegativeButton("取消", null)
-                        .setPositiveButton("改名") { _, _ ->
+                    // 底部弹层（与 Widgets.confirm 同骨架：悬浮玻璃面+抓手+按钮栈）
+                    lateinit var dialog: Dialog
+                    val sheet = LinearLayout(this@releaseDetailView).apply {
+                        orientation = LinearLayout.VERTICAL
+                        background = floatingGlass(p, 28)
+                        elevation = dp(p.barElevationDp).toFloat()
+                        clipToOutline = true
+                        setPadding(dp(20), dp(10), dp(20), dp(20))
+                        addView(View(this@releaseDetailView).apply {
+                            background = rounded(p.textFaint, Palette.R_PILL)
+                            layoutParams = LinearLayout.LayoutParams(dp(40), dp(4)).apply {
+                                gravity = Gravity.CENTER_HORIZONTAL
+                                bottomMargin = dp(14)
+                            }
+                        })
+                        addView(textView(
+                            "附件改名", Palette.T_HEADLINE, p.text, bold = true,
+                        ))
+                        addView(spacer(Palette.SPACE_S))
+                        addView(textView(
+                            "把附件「${asset.name}」改名为（下载链接随之变化）：",
+                            Palette.T_BODY_SMALL, p.textDim,
+                        ))
+                        addView(spacer(Palette.SPACE_M))
+                        addView(edit)
+                        addView(spacer(Palette.SPACE_L))
+                        addView(accentButton(p, "改名") {
                             val newName = edit.text.toString().trim()
+                            dialog.dismiss()
                             RepoTailLogic.validateAssetName(newName)?.let {
                                 status.text = it
-                                return@setPositiveButton
+                                return@accentButton
                             }
-                            if (newName == asset.name) return@setPositiveButton
+                            if (newName == asset.name) return@accentButton
                             status.text = "正在改名…"
                             Thread {
                                 try {
@@ -385,8 +430,29 @@ fun MainActivity.releaseDetailView(repo: Repo, release: Release): View {
                                     runOnUiThread { status.text = "改名失败：${e.message}" }
                                 }
                             }.start()
+                        })
+                        addView(outlineButton(p, "取消") { dialog.dismiss() })
+                    }
+                    dialog = Dialog(this@releaseDetailView)
+                    dialog.setContentView(sheet)
+                    dialog.window?.apply {
+                        setBackgroundDrawable(
+                            android.graphics.drawable.ColorDrawable(
+                                android.graphics.Color.TRANSPARENT,
+                            ),
+                        )
+                        setLayout(
+                            android.view.WindowManager.LayoutParams.MATCH_PARENT,
+                            android.view.WindowManager.LayoutParams.WRAP_CONTENT,
+                        )
+                        setGravity(Gravity.BOTTOM)
+                    }
+                    (sheet.layoutParams as? android.view.ViewGroup.MarginLayoutParams)
+                        ?.apply {
+                            leftMargin = dp(12); rightMargin = dp(12)
+                            bottomMargin = dp(12)
                         }
-                        .show()
+                    dialog.show()
             })
             rows.add(navRow(p, R.drawable.ic_note, "删除", "删除此附件，不可撤销", danger = true) {
                     confirm(
@@ -441,9 +507,19 @@ fun MainActivity.releaseDetailView(repo: Repo, release: Release): View {
             val rows = uris.map { uri ->
                 val label = assetDisplayName(uri) ?: uri.lastPathSegment ?: "附件"
                 val tv = textView("$label：等待上传…", 14f, p.textDim)
-                uploadStatusCol.addView(tv)
                 Triple(uri, label, tv)
             }
+            uploadStatusCol.addView(groupedSection(
+                p, "上传进度（${rows.size}）", R.drawable.ic_download,
+                rows.map { (_, _, tv) ->
+                    LinearLayout(this@releaseDetailView).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(dp(16), dp(12), dp(16), dp(12))
+                        tag = Palette.PAD_CARD_H
+                        addView(tv)
+                    }
+                },
+            ))
             Thread {
                 for ((uri, label, tv) in rows) {
                     try {

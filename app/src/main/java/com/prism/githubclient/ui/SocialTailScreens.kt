@@ -42,6 +42,25 @@ private fun MainActivity.tailFieldRow(label: String, field: View): View =
         addView(field)
     }
 
+private fun MainActivity.tailStatusRow(status: android.widget.TextView): View =
+    LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(6), dp(2), dp(6), dp(10))
+        addView(status)
+    }
+
+private fun MainActivity.tailInfoRow(title: String, subtitle: String? = null): View =
+    LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        minimumHeight = dp(Palette.ROW_MIN_H)
+        setPadding(dp(16), dp(10), dp(14), dp(10))
+        tag = Palette.PAD_CARD_H
+        addView(textView(title, Palette.T_BODY, p.text, maxLines = 2))
+        if (!subtitle.isNullOrBlank()) {
+            addView(textView(subtitle, Palette.T_CAPTION, p.textFaint))
+        }
+    }
+
 // ---------------------------------------------------------------- 订阅的仓库
 
 fun MainActivity.subscriptionsView(): View {
@@ -49,7 +68,7 @@ fun MainActivity.subscriptionsView(): View {
     val status = textView("", 14f, p.textDim)
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     col.addView(pageHeader(p, "订阅的仓库", "静音、恢复通知或取消订阅"))
-    col.addView(status)
+    col.addView(tailStatusRow(status))
     col.addView(holder)
 
     fun load() {
@@ -129,41 +148,38 @@ fun MainActivity.myIssuesView(): View {
             if (items.isEmpty()) {
                 inner.addView(emptyState(p, "暂无"))
             } else {
-                inner.addView(groupLabel(p, "Issue 与 PR", R.drawable.ic_issue))
-            }
-            for (item in items) {
-                val issue = item.issue
-                inner.addView(card(p).apply {
-                    addView(textView(
-                        "${if (issue.isPullRequest) "PR" else "Issue"} #${issue.number}  ${issue.title}",
-                        15f, p.text, bold = true,
-                    ))
-                    addView(textView(
-                        listOfNotNull(
+                inner.addView(groupedSection(
+                    p, "Issue 与 PR ${items.size}", R.drawable.ic_issue,
+                    items.map { item ->
+                        val issue = item.issue
+                        val title = "${if (issue.isPullRequest) "PR" else "Issue"} " +
+                            "#${issue.number}  ${issue.title}"
+                        val meta = listOfNotNull(
                             item.repoFullName.takeIf { it.isNotBlank() },
                             "@${issue.author}",
                             issue.state,
                             "评论 ${issue.comments}",
                             relativeTime(issue.createdAt).takeIf { it.isNotBlank() },
-                        ).joinToString("  ·  "),
-                        13f, p.textDim,
-                    ))
-                    val owner = item.repoFullName.substringBefore('/')
-                    val name = item.repoFullName.substringAfter('/', "")
-                    if (owner.isNotBlank() && name.isNotBlank()) {
-                        setOnClickListener {
-                            val repo = Repo(
-                                id = 0, fullName = item.repoFullName,
-                                owner = owner, name = name,
-                                description = null, private = false, fork = false,
-                                language = null, stars = 0, forks = 0,
-                                defaultBranch = "main", updatedAt = null,
-                                htmlUrl = null, topics = emptyList(),
-                            )
-                            push("#${issue.number}") { issueDetailPlusView(repo, issue) }
+                        ).joinToString("  ·  ")
+                        val owner = item.repoFullName.substringBefore('/')
+                        val name = item.repoFullName.substringAfter('/', "")
+                        if (owner.isNotBlank() && name.isNotBlank()) {
+                            navRow(p, R.drawable.ic_issue, title, meta) {
+                                val repo = Repo(
+                                    id = 0, fullName = item.repoFullName,
+                                    owner = owner, name = name,
+                                    description = null, private = false, fork = false,
+                                    language = null, stars = 0, forks = 0,
+                                    defaultBranch = "main", updatedAt = null,
+                                    htmlUrl = null, topics = emptyList(),
+                                )
+                                push("#${issue.number}") { issueDetailPlusView(repo, issue) }
+                            }
+                        } else {
+                            tailInfoRow(title, meta)
                         }
-                    }
-                })
+                    },
+                ))
             }
             inner
         }
@@ -213,7 +229,7 @@ fun MainActivity.userListsView(): View {
     val status = textView("", 14f, p.textDim)
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     col.addView(pageHeader(p, "自定义 Lists", "Star 列表分组管理"))
-    col.addView(status)
+    col.addView(tailStatusRow(status))
     col.addView(holder)
 
     fun load() {
@@ -269,28 +285,18 @@ private fun MainActivity.userListCard(
     allLists: List<UserListInfo>,
     status: android.widget.TextView,
     reload: () -> Unit,
-): View = card(p).apply {
-    addView(LinearLayout(this@userListCard).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = android.view.Gravity.CENTER_VERTICAL
-        addView(textView(list.name, 16f, p.text, bold = true).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f,
-            )
-        })
-        addView(badge(
-            p, if (list.isPrivate) "私密" else "公开",
-            if (list.isPrivate) p.amberSoft else p.surfaceMuted,
-            if (list.isPrivate) p.amber else p.textDim,
-        ))
-    })
-    if (!list.description.isNullOrBlank()) {
-        addView(textView(list.description, 14f, p.textDim))
-    }
-    addView(textView("条目 ${list.itemCount}", 13f, p.textDim))
+): View {
+    val rows = mutableListOf<View>()
+    rows.add(tailInfoRow(
+        list.name,
+        listOfNotNull(
+            if (list.isPrivate) "私密" else "公开",
+            "条目 ${list.itemCount}",
+            list.description?.takeIf { it.isNotBlank() },
+        ).joinToString("  ·  "),
+    ))
     for (item in list.items) {
-        addView(textView("· ${item.label}", 14f, p.text))
-        addView(ghostButton("移出 ${item.label}") {
+        rows.add(navRow(p, R.drawable.ic_tag, item.label, "点按移出此列表", danger = true) {
             confirm("移出列表", "把 ${item.label} 移出「${list.name}」？其他列表归属不受影响。", "移出") {
                 runBg(status, "处理中…", {
                     // 整表替换语义：先算该条目当前全部归属，再去掉本列表
@@ -305,19 +311,17 @@ private fun MainActivity.userListCard(
         })
     }
     if (list.itemCount > list.items.size) {
-        addView(textView("只显示前 ${list.items.size} 个条目。", 13f, p.textDim))
+        rows.add(tailInfoRow("只显示前 ${list.items.size} 个条目。"))
     }
-    addView(spacer(6))
     val repoInput = input(p, "添加仓库 owner/name")
-    addView(repoInput)
-    addView(spacer(6))
-    addView(ghostButton("添加仓库到此列表") {
+    rows.add(tailFieldRow("添加仓库", repoInput))
+    rows.add(navRow(p, R.drawable.ic_repo, "添加仓库到此列表") {
         val full = repoInput.text.toString().trim()
         val owner = full.substringBefore('/')
         val name = full.substringAfter('/', "")
         if (owner.isBlank() || name.isBlank() || full.count { it == '/' } != 1) {
             status.text = "请按 owner/name 填写仓库"
-            return@ghostButton
+            return@navRow
         }
         confirm("添加仓库", "把 $full 加入「${list.name}」？（同时会 Star 该仓库）", "添加") {
             runBg(status, "添加中…", {
@@ -331,10 +335,10 @@ private fun MainActivity.userListCard(
             }) { reload() }
         }
     })
-    addView(ghostButton("编辑列表") {
+    rows.add(navRow(p, R.drawable.ic_note, "编辑列表", list.name) {
         push("编辑列表") { editUserListView(list) }
     })
-    addView(dangerButton(p, "删除此列表") {
+    rows.add(navRow(p, R.drawable.ic_tag, "删除此列表", list.name, danger = true) {
         confirm("删除列表", "删除列表「${list.name}」？条目本身与 Star 不受影响。", "删除") {
             runBg(status, "删除中…", {
                 api.deleteUserList(list.id)
@@ -342,6 +346,7 @@ private fun MainActivity.userListCard(
             }) { reload() }
         }
     })
+    return groupedSection(p, list.name, R.drawable.ic_tag, rows)
 }
 
 private fun MainActivity.editUserListView(list: UserListInfo): View {
@@ -372,7 +377,7 @@ private fun MainActivity.editUserListView(list: UserListInfo): View {
             }) { onBackPressed() }
         }
     })
-    col.addView(status)
+    col.addView(tailStatusRow(status))
     return scroll
 }
 
@@ -389,8 +394,8 @@ fun MainActivity.publicEventsView(): View {
         val inner = LinearLayout(this@publicEventsView).apply {
             orientation = LinearLayout.VERTICAL
         }
+        inner.addView(groupLabel(p, "Feed 订阅", R.drawable.ic_radar))
         inner.addView(heroCard(p).apply {
-            addView(textView("Feed 订阅", 16f, p.text, bold = true))
             addView(textView(
                 if (feedKinds == null) {
                     "Feed 类型读取失败（可能无权限）。"
@@ -399,22 +404,25 @@ fun MainActivity.publicEventsView(): View {
                         "私有 Feed 链接含访问令牌，应用内不展示、不保存；" +
                         "需要时到网页版订阅。"
                 },
-                13f, p.textDim,
+                Palette.T_BODY_SMALL, p.textDim,
             ))
         })
-        inner.addView(groupLabel(p, "全站公开动态", R.drawable.ic_radar))
-        if (events.isEmpty()) inner.addView(emptyState(p, "暂无动态"))
-        for (e in events) {
-            inner.addView(card(p).apply {
-                addView(textView("@${e.actor}  ${e.summary}", 15f, p.text))
-                addView(textView(
-                    listOfNotNull(
-                        e.repoFullName.takeIf { it.isNotBlank() },
-                        relativeTime(e.createdAt).takeIf { it.isNotBlank() },
-                    ).joinToString("  ·  "),
-                    13f, p.textDim,
-                ))
-            })
+        if (events.isEmpty()) {
+            inner.addView(groupLabel(p, "全站公开动态", R.drawable.ic_radar))
+            inner.addView(emptyState(p, "暂无动态"))
+        } else {
+            inner.addView(groupedSection(
+                p, "全站公开动态 ${events.size}", R.drawable.ic_radar,
+                events.map { e ->
+                    tailInfoRow(
+                        "@${e.actor}  ${e.summary}",
+                        listOfNotNull(
+                            e.repoFullName.takeIf { it.isNotBlank() },
+                            relativeTime(e.createdAt).takeIf { it.isNotBlank() },
+                        ).joinToString("  ·  "),
+                    )
+                },
+            ))
         }
         inner
     }
@@ -472,7 +480,7 @@ fun MainActivity.trendingView(): View {
             tailFieldRow("语言过滤", langInput),
         )))
         head.addView(primaryButton("按语言刷新") { load() })
-        head.addView(ghostButton("到网页看官方 Trending") {
+        head.addView(outlineButton(p, "到网页看官方 Trending") {
             openGithubWeb("trending")
         })
     }
@@ -497,7 +505,7 @@ fun MainActivity.sponsorView(login: String): View {
             orientation = LinearLayout.VERTICAL
         }
         inner.addView(heroCard(p).apply {
-            addView(textView("赞助（只读）", 16f, p.text, bold = true))
+            addView(textView("赞助（只读）", Palette.T_HEADLINE, p.text, bold = true))
             if (info == null) {
                 addView(textView(
                     "赞助信息读取失败或该用户未开启赞助。赞助付款只能到网页完成。",
@@ -520,17 +528,22 @@ fun MainActivity.sponsorView(login: String): View {
                         14f, p.text,
                     ))
                 }
-                for (tier in info.tiers) {
-                    addView(textView(
-                        "· ${tier.name}" +
-                            (tier.monthlyDollars?.let {
-                                "  $" + it + if (tier.oneTime) "（一次性）" else "/月"
-                            } ?: ""),
-                        14f, p.text,
-                    ))
-                }
             }
         })
+        val tiers = info?.tiers.orEmpty()
+        if (tiers.isNotEmpty()) {
+            inner.addView(groupedSection(
+                p, "赞助档位 ${tiers.size}", R.drawable.ic_check,
+                tiers.map { tier ->
+                    keyValueRow(
+                        p, tier.name,
+                        tier.monthlyDollars?.let {
+                            "$" + it + if (tier.oneTime) "（一次性）" else "/月"
+                        } ?: "",
+                    )
+                },
+            ))
+        }
         inner.addView(groupedSection(p, "网页查看", R.drawable.ic_check, listOf(
             navRow(p, R.drawable.ic_check, "到网页赞助 @$login", "赞助付款只能到网页完成") {
                 openGithubWeb("sponsors/$login")
@@ -602,11 +615,12 @@ fun MainActivity.revokeAppView(): View {
             }
         }
     })
-    col.addView(status)
-    col.addView(spacer(8))
-    col.addView(ghostButton("到网页管理授权与 PAT") {
-        openGithubWeb("settings/applications")
-    })
+    col.addView(tailStatusRow(status))
+    col.addView(groupedSection(p, "网页管理", R.drawable.ic_key, listOf(
+        navRow(p, R.drawable.ic_key, "到网页管理授权与 PAT") {
+            openGithubWeb("settings/applications")
+        },
+    )))
     return scroll
 }
 
@@ -617,7 +631,7 @@ fun MainActivity.threadSubscriptionView(threadId: String, title: String): View {
     val status = textView("", 14f, p.textDim)
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     col.addView(pageHeader(p, "线程订阅", title))
-    col.addView(status)
+    col.addView(tailStatusRow(status))
     col.addView(holder)
 
     fun load() {

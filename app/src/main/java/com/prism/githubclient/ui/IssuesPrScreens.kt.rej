@@ -1,0 +1,19 @@
+diff a/app/src/main/java/com/prism/githubclient/ui/IssuesPrScreens.kt b/app/src/main/java/com/prism/githubclient/ui/IssuesPrScreens.kt	(rejected hunks)
+@@ -807,7 +927,7 @@
+                 val reviewers = splitCsv(reviewersInput.text.toString())
+                 if (reviewers.isEmpty()) {
+                     status.text = "请填写评审人"
+-                    return@ghostButton
++                    return@navRow
+                 }
+                 runBg(status, "请求中…", {
+                     api.requestReviewers(repo.owner, repo.name, fresh.number, reviewers)
+@@ -818,7 +938,7 @@
+                 val reviewers = splitCsv(reviewersInput.text.toString())
+                 if (reviewers.isEmpty()) {
+                     status.text = "请先在上方填写要撤销的评审人"
+-                    return@ghostButton
++                    return@navRow
+                 }
+                 confirm(
+                     "撤销评审请求",

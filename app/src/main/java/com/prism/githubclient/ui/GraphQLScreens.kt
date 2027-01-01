@@ -9,6 +9,7 @@ import android.view.View
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import com.prism.githubclient.MainActivity
+import com.prism.githubclient.R
 import com.prism.githubclient.api.ContributionCalendar
 import com.prism.githubclient.api.ContributionParse
 import com.prism.githubclient.api.contributionCalendar
@@ -81,6 +82,47 @@ class ContributionHeatmapView(
     }
 }
 
+
+/** 分组卡内的表单行：标签 + 输入控件（供 groupedSection 作行）。 */
+private fun MainActivity.gqlFieldRow(label: String, field: View): View =
+    LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(16), dp(4), dp(16), dp(10))
+        tag = Palette.PAD_CARD_H
+        addView(fieldLabel(p, label))
+        addView(field)
+    }
+
+/** 分组卡内的信息行：标题 + 副标题（不可点，与 navRow 同缩进）。 */
+private fun MainActivity.gqlInfoRow(
+    title: String, subtitle: String? = null, monoSubtitle: Boolean = false,
+): View = LinearLayout(this).apply {
+    orientation = LinearLayout.VERTICAL
+    minimumHeight = dp(Palette.ROW_MIN_H)
+    setPadding(dp(16), dp(10), dp(14), dp(10))
+    tag = Palette.PAD_CARD_H
+    addView(textView(title, Palette.T_BODY, p.text, maxLines = 2))
+    if (!subtitle.isNullOrBlank()) {
+        addView(textView(subtitle, Palette.T_CAPTION, p.textFaint, mono = monoSubtitle))
+    }
+}
+
+/** 分组卡内的任意内容行（Markdown / 分段控件等），统一内边距。 */
+private fun MainActivity.gqlPadRow(content: View): View =
+    LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(16), dp(8), dp(16), dp(10))
+        tag = Palette.PAD_CARD_H
+        addView(content)
+    }
+
+private fun MainActivity.gqlStatusRow(status: android.widget.TextView): View =
+    LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(6), dp(2), dp(6), dp(10))
+        addView(status)
+    }
+
 /** 贡献日历卡（资料页/我的页共用）：独立 SWR，失败静默不阻断页面。 */
 fun MainActivity.contributionCard(login: String): View {
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -88,9 +130,9 @@ fun MainActivity.contributionCard(login: String): View {
         val cal = runCatching { api.contributionCalendar(login) }.getOrNull()
         val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         if (cal != null && cal.weeks.isNotEmpty()) {
-            inner.addView(card(p).apply {
-                addView(textView("贡献日历", 16f, p.text, bold = true))
-                addView(textView("过去一年共 ${cal.total} 次贡献", 13f, p.textDim))
+            inner.addView(groupLabel(p, "贡献日历", R.drawable.ic_health))
+            inner.addView(heroCard(p).apply {
+                addView(textView("过去一年共 ${cal.total} 次贡献", Palette.T_HEADLINE, p.text, bold = true))
                 addView(spacer(8))
                 val heat = ContributionHeatmapView(this@contributionCard, cal, p)
                 val hScroll = HorizontalScrollView(this@contributionCard).apply {
@@ -100,7 +142,7 @@ fun MainActivity.contributionCard(login: String): View {
                 addView(hScroll)
                 hScroll.post { hScroll.scrollTo(heat.measuredWidth, 0) }
                 addView(spacer(6))
-                addView(textView("少 → 多 · 颜色越深贡献越多", 11.5f, p.textFaint))
+                addView(textView("少 → 多 · 颜色越深贡献越多", Palette.T_BADGE, p.textFaint))
             })
         }
         inner
@@ -115,12 +157,12 @@ fun MainActivity.pinnedCard(login: String): View {
         val repos = runCatching { api.pinnedRepos(login) }.getOrDefault(emptyList())
         val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         if (repos.isNotEmpty()) {
-            inner.addView(groupLabel(p, "置顶仓库"))
+            inner.addView(groupLabel(p, "置顶仓库", R.drawable.ic_repo))
             repos.forEach { inner.addView(repoCard(it)) }
             inner.addView(textView(
                 "置顶增删无公开接口，请到 github.com 个人主页编辑",
-                11.5f, p.textFaint,
-            ))
+                Palette.T_CAPTION, p.textFaint,
+            ).apply { setPadding(dp(6), dp(2), dp(6), dp(10)) })
         }
         inner
     }
@@ -131,6 +173,7 @@ fun MainActivity.pinnedCard(login: String): View {
 
 fun MainActivity.discussionsView(repo: com.prism.githubclient.api.Repo): View {
     val (scroll, col) = scrollColumn(p)
+    col.addView(pageHeader(p, "Discussions", repo.fullName))
     col.addView(primaryButton("新建 Discussion") {
         push("新建 Discussion") { newDiscussionView(repo) }
     })
@@ -141,26 +184,26 @@ fun MainActivity.discussionsView(repo: com.prism.githubclient.api.Repo): View {
         val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         if (items.isEmpty()) {
             inner.addView(emptyState(p, "暂无 Discussion（仓库未开启时同样为空）"))
-        }
-        for (d in items) {
-            inner.addView(card(p).apply {
-                addView(textView("#${d.number}  ${d.title}", 15f, p.text, bold = true))
-                addView(textView(
-                    listOfNotNull(
-                        d.category.takeIf { it.isNotBlank() },
-                        "@${d.author}",
-                        "评论 ${d.comments}",
-                        "赞 ${d.upvotes}",
-                        if (d.closed) "已关闭" else null,
-                        if (d.answerChosen) "已采纳" else null,
-                        relativeTime(d.createdAt).takeIf { it.isNotBlank() },
-                    ).joinToString("  ·  "),
-                    13f, p.textDim,
-                ))
-                setOnClickListener {
-                    push("#${d.number}") { discussionDetailView(repo, d.number) }
-                }
-            })
+        } else {
+            inner.addView(groupedSection(
+                p, "讨论 ${items.size}", R.drawable.ic_issue,
+                items.map { d ->
+                    navRow(
+                        p, R.drawable.ic_issue, "#${d.number}  ${d.title}",
+                        listOfNotNull(
+                            d.category.takeIf { it.isNotBlank() },
+                            "@${d.author}",
+                            "评论 ${d.comments}",
+                            "赞 ${d.upvotes}",
+                            if (d.closed) "已关闭" else null,
+                            if (d.answerChosen) "已采纳" else null,
+                            relativeTime(d.createdAt).takeIf { it.isNotBlank() },
+                        ).joinToString("  ·  "),
+                    ) {
+                        push("#${d.number}") { discussionDetailView(repo, d.number) }
+                    }
+                },
+            ))
         }
         inner
     }
@@ -178,54 +221,69 @@ fun MainActivity.discussionDetailView(
         async(holder) {
             val (d, comments) = api.discussionDetail(repo.owner, repo.name, number)
             val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            inner.addView(textView(d.title, 20f, p.text, bold = true))
-            inner.addView(textView(
-                listOfNotNull(
-                    d.category.takeIf { it.isNotBlank() }, "@${d.author}",
-                    if (d.closed) "已关闭" else "开放中",
-                    "赞 ${d.upvotes}",
-                    relativeTime(d.createdAt, withTime = true).takeIf { it.isNotBlank() },
-                ).joinToString("  ·  "),
-                13f, p.textDim,
-            ))
+            inner.addView(pageHeader(p, d.title, listOfNotNull(
+                d.category.takeIf { it.isNotBlank() }, "@${d.author}",
+                if (d.closed) "已关闭" else "开放中",
+                "赞 ${d.upvotes}",
+                relativeTime(d.createdAt, withTime = true).takeIf { it.isNotBlank() },
+            ).joinToString("  ·  ")))
             if (!d.body.isNullOrBlank()) {
-                inner.addView(spacer(8))
-                inner.addView(markdownView(d.body, repo.mdCtx()))
+                inner.addView(heroCard(p).apply {
+                    addView(markdownView(d.body, repo.mdCtx()))
+                })
             }
             val status = textView("", 14f, p.textDim)
-            inner.addView(spacer(8))
-            inner.addView(ghostButton(if (d.viewerHasUpvoted) "取消点赞" else "点赞") {
-                runBg(status, "处理中…", {
-                    api.setUpvote(d.id, !d.viewerHasUpvoted); "已更新"
-                }) { load() }
-            })
-            inner.addView(ghostButton(if (d.closed) "重新打开" else "关闭此 Discussion") {
-                runBg(status, "处理中…", {
-                    api.setDiscussionClosed(d.id, !d.closed); "已更新"
-                }) { load() }
-            })
-            inner.addView(status)
-            inner.addView(groupLabel(p, "评论 ${comments.size}"))
-            for (c in comments) {
-                inner.addView(card(p).apply {
-                    addView(textView(
-                        "@${c.author}  ·  ${relativeTime(c.createdAt)}" +
-                            (if (c.isAnswer) "  ·  已采纳答案" else "") +
-                            "  ·  赞 ${c.upvotes}",
-                        14f, p.text, bold = true,
+            inner.addView(groupedSection(p, "操作", R.drawable.ic_check, listOf(
+                navRow(
+                    p, R.drawable.ic_check,
+                    if (d.viewerHasUpvoted) "取消点赞" else "点赞",
+                    "当前赞 ${d.upvotes}",
+                ) {
+                    runBg(status, "处理中…", {
+                        api.setUpvote(d.id, !d.viewerHasUpvoted); "已更新"
+                    }) { load() }
+                },
+                navRow(
+                    p, R.drawable.ic_issue,
+                    if (d.closed) "重新打开" else "关闭此 Discussion",
+                    if (d.closed) "当前已关闭" else "当前开放中",
+                ) {
+                    runBg(status, "处理中…", {
+                        api.setDiscussionClosed(d.id, !d.closed); "已更新"
+                    }) { load() }
+                },
+            )))
+            inner.addView(gqlStatusRow(status))
+            if (comments.isEmpty()) {
+                inner.addView(groupLabel(p, "评论 0", R.drawable.ic_note))
+                inner.addView(emptyState(p, "暂无评论"))
+            } else {
+                val commentRows = mutableListOf<View>()
+                for (c in comments) {
+                    commentRows.add(gqlInfoRow(
+                        "@${c.author}" + (if (c.isAnswer) "  ·  已采纳答案" else ""),
+                        "${relativeTime(c.createdAt)}  ·  赞 ${c.upvotes}",
                     ))
-                    if (!c.body.isNullOrBlank()) addView(markdownView(c.body, repo.mdCtx()))
-                    addView(ghostButton(if (c.isAnswer) "取消采纳" else "采纳为答案") {
+                    if (!c.body.isNullOrBlank()) {
+                        commentRows.add(gqlPadRow(markdownView(c.body, repo.mdCtx())))
+                    }
+                    commentRows.add(navRow(
+                        p, R.drawable.ic_check,
+                        if (c.isAnswer) "取消采纳" else "采纳为答案",
+                    ) {
                         runBg(status, "处理中…", {
                             api.setDiscussionAnswer(c.id, !c.isAnswer); "已更新"
                         }) { load() }
                     })
-                })
+                }
+                inner.addView(groupedSection(
+                    p, "评论 ${comments.size}", R.drawable.ic_note, commentRows,
+                ))
             }
             val input = input(p, "写评论…", minLines = 2)
-            inner.addView(spacer(8))
-            inner.addView(input)
-            inner.addView(spacer(8))
+            inner.addView(groupedSection(p, "发表评论", R.drawable.ic_note, listOf(
+                gqlFieldRow("评论", input),
+            )))
             inner.addView(primaryButton("发表评论") {
                 val body = input.text.toString().trim()
                 if (body.isEmpty()) return@primaryButton
@@ -242,6 +300,7 @@ fun MainActivity.discussionDetailView(
 
 fun MainActivity.newDiscussionView(repo: com.prism.githubclient.api.Repo): View {
     val (scroll, col) = scrollColumn(p)
+    col.addView(pageHeader(p, "新建 Discussion", repo.fullName))
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     col.addView(holder)
     async(holder) {
@@ -253,27 +312,23 @@ fun MainActivity.newDiscussionView(repo: com.prism.githubclient.api.Repo): View 
         }
         var selected = categories[0]
         val catStatus = textView("分类：${selected.name}", 14f, p.textDim)
-        inner.addView(fieldLabel(p, "分类"))
-        val chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        categories.take(4).forEach { cat ->
-            chips.addView(ghostButton(cat.name) {
+        val shownCats = categories.take(4)
+        inner.addView(groupedSection(p, "分类", R.drawable.ic_tag, listOf(
+            gqlPadRow(segmentedControl(p, shownCats.map { it.name }, 0) { idx ->
+                val cat = shownCats[idx]
                 selected = cat
                 catStatus.text = "分类：${cat.name}" +
                     if (cat.isAnswerable) "（问答型，可采纳答案）" else ""
-            }.apply {
-                layoutParams = LinearLayout.LayoutParams(
-                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f,
-                ).apply { rightMargin = dp(6) }
-            })
-        }
-        inner.addView(chips)
-        inner.addView(catStatus)
+            }),
+        )))
+        inner.addView(gqlStatusRow(catStatus))
         val titleInput = input(p, "标题")
         val bodyInput = input(p, "正文（Markdown）", minLines = 5)
         val status = textView("", 14f, p.textDim)
-        inner.addView(fieldLabel(p, "标题")); inner.addView(titleInput)
-        inner.addView(fieldLabel(p, "正文")); inner.addView(bodyInput)
-        inner.addView(spacer(12))
+        inner.addView(groupedSection(p, "内容", R.drawable.ic_note, listOf(
+            gqlFieldRow("标题", titleInput),
+            gqlFieldRow("正文", bodyInput),
+        )))
         inner.addView(primaryButton("创建") {
             val title = titleInput.text.toString().trim()
             val body = bodyInput.text.toString().trim()
@@ -286,7 +341,7 @@ fun MainActivity.newDiscussionView(repo: com.prism.githubclient.api.Repo): View 
                 "已创建 #$n，返回列表刷新可见"
             })
         })
-        inner.addView(status)
+        inner.addView(gqlStatusRow(status))
         inner
     }
     return scroll
@@ -294,31 +349,34 @@ fun MainActivity.newDiscussionView(repo: com.prism.githubclient.api.Repo): View 
 
 // ---- ProjectsV2 ----
 
-private fun MainActivity.projectCard(pj: com.prism.githubclient.api.ProjectInfo): View =
-    card(p).apply {
-        addView(textView(pj.title, 15f, p.text, bold = true))
-        addView(textView(
-            listOfNotNull(
-                "#${pj.number}",
-                "${pj.itemCount} 项",
-                if (pj.closed) "已关闭" else null,
-                pj.description?.takeIf { it.isNotBlank() },
-                relativeTime(pj.updatedAt).takeIf { it.isNotBlank() },
-            ).joinToString("  ·  "),
-            13f, p.textDim,
-        ))
-        setOnClickListener { push(pj.title) { projectBoardView(pj.id) } }
-    }
+private fun MainActivity.projectRow(pj: com.prism.githubclient.api.ProjectInfo): View =
+    navRow(
+        p, R.drawable.ic_book, pj.title,
+        listOfNotNull(
+            "#${pj.number}",
+            "${pj.itemCount} 项",
+            if (pj.closed) "已关闭" else null,
+            pj.description?.takeIf { it.isNotBlank() },
+            relativeTime(pj.updatedAt).takeIf { it.isNotBlank() },
+        ).joinToString("  ·  "),
+    ) { push(pj.title) { projectBoardView(pj.id) } }
 
 fun MainActivity.myProjectsView(): View {
     val (scroll, col) = scrollColumn(p)
+    col.addView(pageHeader(p, "我的 Projects", "Projects V2 看板"))
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     col.addView(holder)
     async(holder) {
         val items = api.myProjects()
         val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        if (items.isEmpty()) inner.addView(emptyState(p, "暂无 Projects"))
-        items.forEach { inner.addView(projectCard(it)) }
+        if (items.isEmpty()) {
+            inner.addView(emptyState(p, "暂无 Projects"))
+        } else {
+            inner.addView(groupedSection(
+                p, "Projects ${items.size}", R.drawable.ic_book,
+                items.map { projectRow(it) },
+            ))
+        }
         inner
     }
     return scroll
@@ -326,13 +384,20 @@ fun MainActivity.myProjectsView(): View {
 
 fun MainActivity.repoProjectsView(repo: com.prism.githubclient.api.Repo): View {
     val (scroll, col) = scrollColumn(p)
+    col.addView(pageHeader(p, "Projects", repo.fullName))
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     col.addView(holder)
     async(holder) {
         val items = api.repoProjects(repo.owner, repo.name)
         val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        if (items.isEmpty()) inner.addView(emptyState(p, "此仓库暂无 Projects"))
-        items.forEach { inner.addView(projectCard(it)) }
+        if (items.isEmpty()) {
+            inner.addView(emptyState(p, "此仓库暂无 Projects"))
+        } else {
+            inner.addView(groupedSection(
+                p, "Projects ${items.size}", R.drawable.ic_book,
+                items.map { projectRow(it) },
+            ))
+        }
         inner
     }
     return scroll
@@ -352,52 +417,45 @@ fun MainActivity.projectBoardView(projectId: String): View {
                 return@async inner
             }
             val status = textView("", 14f, p.textDim)
+            inner.addView(pageHeader(p, "项目看板", "按状态分组，点分段移动条目"))
             for ((groupName, groupItems) in
                 com.prism.githubclient.api.ProjectParse.groupByStatus(board)) {
-                inner.addView(groupLabel(p, "$groupName（${groupItems.size}）"))
+                val rows = mutableListOf<View>()
                 if (groupItems.isEmpty()) {
-                    inner.addView(textView("空", 13f, p.textFaint))
+                    rows.add(gqlInfoRow("空"))
                 }
                 for (item in groupItems) {
-                    inner.addView(card(p).apply {
-                        addView(textView(item.title, 15f, p.text))
-                        if (board.statusFieldId != null && board.statusOptions.isNotEmpty()) {
-                            addView(spacer(6))
-                            val chips = LinearLayout(this@projectBoardView).apply {
-                                orientation = LinearLayout.HORIZONTAL
+                    rows.add(gqlInfoRow(item.title, item.status))
+                    if (board.statusFieldId != null && board.statusOptions.isNotEmpty()) {
+                        val shownOpts = board.statusOptions.take(4)
+                        rows.add(gqlPadRow(segmentedControl(
+                            p, shownOpts.map { it.name },
+                            shownOpts.indexOfFirst { it.name == item.status },
+                        ) { idx ->
+                            val opt = shownOpts[idx]
+                            if (opt.name != item.status) {
+                                runBg(status, "移动中…", {
+                                    api.updateProjectItemStatus(
+                                        projectId, item.id,
+                                        board.statusFieldId, opt.id,
+                                    )
+                                    "已移动到 ${opt.name}"
+                                }) { load() }
                             }
-                            board.statusOptions.take(4).forEach { opt ->
-                                chips.addView(ghostButton(
-                                    if (opt.name == item.status) "✓ ${opt.name}" else opt.name,
-                                ) {
-                                    if (opt.name != item.status) {
-                                        runBg(status, "移动中…", {
-                                            api.updateProjectItemStatus(
-                                                projectId, item.id,
-                                                board.statusFieldId, opt.id,
-                                            )
-                                            "已移动到 ${opt.name}"
-                                        }) { load() }
-                                    }
-                                }.apply {
-                                    layoutParams = LinearLayout.LayoutParams(
-                                        0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f,
-                                    ).apply { rightMargin = dp(6) }
-                                })
-                            }
-                            addView(chips)
-                        }
-                    })
+                        }))
+                    }
                 }
+                inner.addView(groupedSection(
+                    p, "$groupName（${groupItems.size}）", R.drawable.ic_book, rows,
+                ))
             }
-            inner.addView(status)
-            inner.addView(groupLabel(p, "添加草稿条目"))
+            inner.addView(gqlStatusRow(status))
             val titleInput = input(p, "标题")
             val bodyInput = input(p, "正文（可选）", minLines = 3)
-            inner.addView(titleInput)
-            inner.addView(spacer(6))
-            inner.addView(bodyInput)
-            inner.addView(spacer(8))
+            inner.addView(groupedSection(p, "添加草稿条目", R.drawable.ic_note, listOf(
+                gqlFieldRow("标题", titleInput),
+                gqlFieldRow("正文", bodyInput),
+            )))
             inner.addView(primaryButton("添加草稿") {
                 val title = titleInput.text.toString().trim()
                 if (title.isEmpty()) {
@@ -421,28 +479,29 @@ fun MainActivity.projectBoardView(projectId: String): View {
 
 fun MainActivity.blameView(repo: com.prism.githubclient.api.Repo, path: String): View {
     val (scroll, col) = scrollColumn(p)
-    col.addView(textView(path, 14f, p.textDim, mono = true))
+    col.addView(pageHeader(p, "Blame", path))
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     col.addView(holder)
     async(holder) {
         val ranges = api.blame(repo.owner, repo.name, repo.defaultBranch, path)
         val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        if (ranges.isEmpty()) inner.addView(emptyState(p, "无 Blame 数据"))
-        for (r in ranges) {
-            inner.addView(card(p).apply {
-                addView(textView(
-                    "${com.prism.githubclient.api.BlameParse.lineLabel(r)}  ${r.headline}",
-                    14f, p.text, bold = true,
-                ))
-                addView(textView(
-                    listOfNotNull(
-                        "@${r.author}".takeIf { r.author.isNotBlank() },
-                        r.oid.take(7).takeIf { it.isNotBlank() },
-                        relativeTime(r.committedAt).takeIf { it.isNotBlank() },
-                    ).joinToString("  ·  "),
-                    12.5f, p.textDim, mono = true,
-                ))
-            })
+        if (ranges.isEmpty()) {
+            inner.addView(emptyState(p, "无 Blame 数据"))
+        } else {
+            inner.addView(groupedSection(
+                p, "提交区间 ${ranges.size}", R.drawable.ic_code,
+                ranges.map { r ->
+                    gqlInfoRow(
+                        "${com.prism.githubclient.api.BlameParse.lineLabel(r)}  ${r.headline}",
+                        listOfNotNull(
+                            "@${r.author}".takeIf { r.author.isNotBlank() },
+                            r.oid.take(7).takeIf { it.isNotBlank() },
+                            relativeTime(r.committedAt).takeIf { it.isNotBlank() },
+                        ).joinToString("  ·  "),
+                        monoSubtitle = true,
+                    )
+                },
+            ))
         }
         inner
     }
@@ -465,39 +524,38 @@ fun MainActivity.issueHierarchyCard(
             val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             if (hier != null) {
                 val status = textView("", 14f, p.textDim)
-                inner.addView(sectionTitle(p, "层级"))
+                val rows = mutableListOf<View>()
                 hier.parent?.let { parent ->
-                    inner.addView(textView(
-                        "父 Issue：#${parent.number} ${parent.title}（${parent.state}）",
-                        14f, p.textDim,
+                    rows.add(gqlInfoRow(
+                        "父 Issue：#${parent.number} ${parent.title}",
+                        parent.state,
                     ))
                 }
                 if (hier.subIssues.isEmpty()) {
-                    inner.addView(textView("暂无子 Issue", 14f, p.textDim))
+                    rows.add(gqlInfoRow("暂无子 Issue"))
                 }
                 for (sub in hier.subIssues) {
-                    inner.addView(card(p).apply {
-                        addView(textView(
-                            "#${sub.number} ${sub.title}（${sub.state}）",
-                            14f, p.text,
-                        ))
-                        addView(ghostButton("移除子 Issue") {
-                            runBg(status, "处理中…", {
-                                api.setSubIssue(hier.issueId, sub.id, add = false)
-                                "已移除"
-                            }) { load() }
-                        })
+                    rows.add(gqlInfoRow("#${sub.number} ${sub.title}", sub.state))
+                    rows.add(navRow(
+                        p, R.drawable.ic_issue, "移除子 Issue #${sub.number}",
+                        danger = true,
+                    ) {
+                        runBg(status, "处理中…", {
+                            api.setSubIssue(hier.issueId, sub.id, add = false)
+                            "已移除"
+                        }) { load() }
                     })
                 }
+                inner.addView(groupedSection(p, "层级", R.drawable.ic_issue, rows))
                 val numInput = input(p, "子 Issue 编号，如 12")
-                inner.addView(spacer(6))
-                inner.addView(numInput)
-                inner.addView(spacer(6))
-                inner.addView(ghostButton("添加子 Issue") {
+                inner.addView(groupedSection(p, "添加子 Issue", R.drawable.ic_issue, listOf(
+                    gqlFieldRow("子 Issue 编号", numInput),
+                )))
+                inner.addView(outlineButton(p, "添加子 Issue") {
                     val n = numInput.text.toString().trim().toLongOrNull()
                     if (n == null || n <= 0) {
                         status.text = "请输入有效的 Issue 编号"
-                        return@ghostButton
+                        return@outlineButton
                     }
                     runBg(status, "处理中…", {
                         val subId = api.issueNodeId(repo.owner, repo.name, n)
@@ -505,7 +563,7 @@ fun MainActivity.issueHierarchyCard(
                         "已添加子 Issue #$n"
                     }) { load() }
                 })
-                inner.addView(status)
+                inner.addView(gqlStatusRow(status))
             }
             inner
         }
@@ -524,37 +582,36 @@ fun MainActivity.myStatusCard(): View {
         async(holder) {
             val status = runCatching { api.myStatus() }.getOrNull()
             val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            inner.addView(card(p).apply {
-                addView(textView("我的状态", 16f, p.text, bold = true))
-                addView(textView(
+            val emojiInput = input(p, "表情符号代码，如 :rocket:", status?.emoji ?: "")
+            val msgInput = input(p, "状态文案", status?.message ?: "")
+            val (busyRow, busySwitch) = switchRow(
+                p, "忙碌中", "标记为有限可用", status?.busy ?: false)
+            val opStatus = textView("", 14f, p.textDim)
+            inner.addView(groupedSection(p, "我的状态", R.drawable.ic_person, listOf(
+                gqlInfoRow(
+                    "当前状态",
                     com.prism.githubclient.api.UserStatusParse.label(status),
-                    14f, p.textDim,
-                ))
-                val emojiInput = input(p, "表情符号代码，如 :rocket:", status?.emoji ?: "")
-                val msgInput = input(p, "状态文案", status?.message ?: "")
-                val (busyRow, busySwitch) = switchRow(
-                    p, "忙碌中", "标记为有限可用", status?.busy ?: false)
-                val opStatus = textView("", 14f, p.textDim)
-                addView(fieldLabel(p, "表情")); addView(emojiInput)
-                addView(fieldLabel(p, "文案")); addView(msgInput)
-                addView(busyRow)
-                addView(primaryButton("保存状态") {
-                    runBg(opStatus, "保存中…", {
-                        api.changeMyStatus(
-                            emojiInput.text.toString().trim(),
-                            msgInput.text.toString().trim(),
-                            busySwitch.isChecked,
-                        )
-                        "已保存"
-                    }) { load() }
-                })
-                addView(ghostButton("清除状态") {
-                    runBg(opStatus, "清除中…", {
-                        api.clearMyStatus(); "已清除"
-                    }) { load() }
-                })
-                addView(opStatus)
+                ),
+                gqlFieldRow("表情", emojiInput),
+                gqlFieldRow("文案", msgInput),
+                busyRow,
+            )))
+            inner.addView(primaryButton("保存状态") {
+                runBg(opStatus, "保存中…", {
+                    api.changeMyStatus(
+                        emojiInput.text.toString().trim(),
+                        msgInput.text.toString().trim(),
+                        busySwitch.isChecked,
+                    )
+                    "已保存"
+                }) { load() }
             })
+            inner.addView(outlineButton(p, "清除状态") {
+                runBg(opStatus, "清除中…", {
+                    api.clearMyStatus(); "已清除"
+                }) { load() }
+            })
+            inner.addView(gqlStatusRow(opStatus))
             inner
         }
     }

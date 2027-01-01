@@ -1,6 +1,5 @@
 package com.prism.githubclient.ui
 
-import android.graphics.Color
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -8,6 +7,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.prism.githubclient.MainActivity
+import com.prism.githubclient.R
 import com.prism.githubclient.api.BatchResult
 import com.prism.githubclient.api.Repo
 import com.prism.githubclient.api.SecretInfo
@@ -32,29 +32,48 @@ import com.prism.githubclient.net.ApiException
  * 进屏设 FLAG_SECURE（禁截屏/录屏/最近任务预览）；离开清理由主集成方负责
  * （返回上一层不经 showShell，集成时需在导航返回路径 clearFlags）。
  */
+
+/** 分组卡内的表单行：标签 + 输入控件（供 groupedSection 作行）。 */
+private fun MainActivity.secretFieldRow(label: String, field: View): View =
+    LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(16), dp(4), dp(16), dp(10))
+        tag = Palette.PAD_CARD_H
+        addView(fieldLabel(p, label))
+        addView(field)
+    }
+
+/** 状态文案行：与分组卡同缩进，避免裸文本贴边。 */
+private fun MainActivity.secretStatusRow(status: TextView): View =
+    LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(6), dp(2), dp(6), dp(10))
+        addView(status)
+    }
+
 fun MainActivity.secretsView(repo: Repo): View {
     window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
     val (scroll, col) = scrollColumn(p)
 
-    col.addView(card(p).apply {
-        addView(textView("保密说明", 16f, p.text, bold = true))
-        addView(textView(
-            "Secrets 的值经 sealed box 加密后上传，GitHub 端不可读回，本应用不保存明文、不写日志；" +
-                "保存后只能覆盖或删除。本屏已禁止截屏与录屏。粘贴值后请清空剪贴板。\n" +
-                "Variables 非保密：值明文存储，仓库协作者与 Actions 日志均可见，不要放密钥。",
-            14f, p.textDim,
-        ))
-    })
-
-    col.addView(ghostButton("本仓可用组织 Secrets/Variables（只读）") {
-        push("组织 Secrets 只读") { repoOrgSecretsReadView(repo) }
-    })
-    col.addView(ghostButton("Dependabot Secrets") {
-        push("Dependabot Secrets") { repoDependabotSecretsView(repo) }
-    })
+    col.addView(pageHeader(p, "Secrets 与 Variables", repo.fullName))
+    col.addView(banner(
+        p,
+        "保密说明：Secrets 的值经 sealed box 加密后上传，GitHub 端不可读回，本应用不保存明文、不写日志；" +
+            "保存后只能覆盖或删除。本屏已禁止截屏与录屏。粘贴值后请清空剪贴板。\n" +
+            "Variables 非保密：值明文存储，仓库协作者与 Actions 日志均可见，不要放密钥。",
+        BannerKind.WARNING,
+    ))
+    col.addView(groupedSection(p, "相关", R.drawable.ic_key, listOf(
+        navRow(p, R.drawable.ic_key, "本仓可用组织 Secrets/Variables（只读）", "组织级配置在本仓的可见范围") {
+            push("组织 Secrets 只读") { repoOrgSecretsReadView(repo) }
+        },
+        navRow(p, R.drawable.ic_health, "Dependabot Secrets", "Dependabot 专用密钥") {
+            push("Dependabot Secrets") { repoDependabotSecretsView(repo) }
+        },
+    )))
 
     // ---------- Secrets ----------
-    col.addView(sectionTitle(p, "Secrets（${repo.fullName}）"))
+    col.addView(groupLabel(p, "Secrets", R.drawable.ic_key))
     val secretsHolder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     col.addView(secretsHolder)
 
@@ -102,19 +121,15 @@ fun MainActivity.secretsView(repo: Repo): View {
             }
         }.start()
     }
-    col.addView(card(p).apply {
-        addView(textView("新增 / 更新 Secret", 16f, p.text, bold = true))
-        addView(fieldLabel(p, "名称"))
-        addView(secretNameInput)
-        addView(fieldLabel(p, "值"))
-        addView(secretValueInput)
-        addView(spacer(10))
-        addView(secretSaveBtn)
-        addView(secretStatus)
-    })
+    col.addView(groupedSection(p, "新增 / 更新 Secret", R.drawable.ic_key, listOf(
+        secretFieldRow("名称", secretNameInput),
+        secretFieldRow("值", secretValueInput),
+    )))
+    col.addView(secretSaveBtn)
+    col.addView(secretStatusRow(secretStatus))
 
     // ---------- Variables ----------
-    col.addView(sectionTitle(p, "Variables（非保密）"))
+    col.addView(groupLabel(p, "Variables（非保密）", R.drawable.ic_text))
     val variablesHolder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     col.addView(variablesHolder)
 
@@ -164,19 +179,15 @@ fun MainActivity.secretsView(repo: Repo): View {
             }
         }.start()
     }
-    col.addView(card(p).apply {
-        addView(textView("新增 / 更新 Variable", 16f, p.text, bold = true))
-        addView(fieldLabel(p, "名称"))
-        addView(varNameInput)
-        addView(fieldLabel(p, "值（非保密，协作者可见）"))
-        addView(varValueInput)
-        addView(spacer(10))
-        addView(varSaveBtn)
-        addView(varStatus)
-    })
+    col.addView(groupedSection(p, "新增 / 更新 Variable", R.drawable.ic_text, listOf(
+        secretFieldRow("名称", varNameInput),
+        secretFieldRow("值（非保密，协作者可见）", varValueInput),
+    )))
+    col.addView(varSaveBtn)
+    col.addView(secretStatusRow(varStatus))
 
     // ---------- 批量同步 ----------
-    col.addView(sectionTitle(p, "批量同步到多个仓库"))
+    col.addView(groupLabel(p, "批量同步到多个仓库", R.drawable.ic_repo))
     val batchReposInput = input(
         p, "每行一个 owner/repo", initial = repo.fullName + "\n", mono = true, minLines = 4,
     )
@@ -187,19 +198,9 @@ fun MainActivity.secretsView(repo: Repo): View {
     var batchAsSecret = true
     var lastFailed: List<String> = emptyList()
 
-    val secretTypeBtn = ghostButton("Secret（加密）") {}
-    val variableTypeBtn = ghostButton("Variable（非保密）") {}
-    fun refreshTypeButtons() {
-        for ((btn, selected) in listOf(secretTypeBtn to batchAsSecret, variableTypeBtn to !batchAsSecret)) {
-            btn.background = rounded(if (selected) p.accent else p.surface, Palette.R_PILL, if (selected) null else p.border)
-            btn.setTextColor(if (selected) p.onAccent else p.textDim)
-            btn.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                .apply { bottomMargin = dp(10) }
-        }
-    }
-    secretTypeBtn.setOnClickListener { batchAsSecret = true; refreshTypeButtons() }
-    variableTypeBtn.setOnClickListener { batchAsSecret = false; refreshTypeButtons() }
-    refreshTypeButtons()
+    val batchTypeControl = segmentedControl(
+        p, listOf("Secret（加密）", "Variable（非保密）"), if (batchAsSecret) 0 else 1,
+    ) { idx -> batchAsSecret = idx == 0 }
 
     val retryFailedBtn = ghostButton("只保留失败的仓库，改值后重跑") {
         if (lastFailed.isNotEmpty()) {
@@ -262,28 +263,16 @@ fun MainActivity.secretsView(repo: Repo): View {
         }.start()
     }
 
-    col.addView(card(p).apply {
-        addView(fieldLabel(p, "目标仓库（每行一个 owner/repo）"))
-        addView(batchReposInput)
-        addView(fieldLabel(p, "类型"))
-        addView(LinearLayout(this@secretsView).apply {
-            orientation = LinearLayout.HORIZONTAL
-            addView(secretTypeBtn)
-            addView(spacer(0).apply {
-                layoutParams = LinearLayout.LayoutParams(dp(8), 1)
-            })
-            addView(variableTypeBtn)
-        })
-        addView(fieldLabel(p, "名称"))
-        addView(batchNameInput)
-        addView(fieldLabel(p, "值"))
-        addView(batchValueInput)
-        addView(spacer(10))
-        addView(batchRunBtn)
-        addView(retryFailedBtn)
-        addView(batchStatus)
-        addView(batchReceipts)
-    })
+    col.addView(groupCard(p, listOf(
+        secretFieldRow("目标仓库（每行一个 owner/repo）", batchReposInput),
+        secretFieldRow("类型", batchTypeControl),
+        secretFieldRow("名称", batchNameInput),
+        secretFieldRow("值", batchValueInput),
+    )))
+    col.addView(batchRunBtn)
+    col.addView(retryFailedBtn)
+    col.addView(secretStatusRow(batchStatus))
+    col.addView(batchReceipts)
 
     return scroll
 }
@@ -297,24 +286,40 @@ private fun MainActivity.secretRows(
     onChanged: () -> Unit,
     onPickName: (String) -> Unit,
 ): View {
-    val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-    if (items.isEmpty()) inner.addView(textView("暂无 Secret", 15f, p.textDim))
-    for (item in items) {
-        inner.addView(card(p).apply {
-            val row = LinearLayout(this@secretRows).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-            }
-            val texts = LinearLayout(this@secretRows).apply {
+    if (items.isEmpty()) return emptyState(p, "暂无 Secret")
+    val rows = items.map { item ->
+        LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(Palette.ROW_MIN_H)
+            setPadding(dp(16), dp(10), dp(14), dp(10))
+            background = rowPressedBg(p)
+            isClickable = true
+            isFocusable = true
+            contentDescription = "${item.name}，点按填入下方表单"
+            tag = Palette.PAD_CARD_H + Palette.ICON_CHIP + Palette.ICON_GAP
+            val (chipBg, chipFg) = p.chipColors(R.drawable.ic_key)
+            addView(LinearLayout(this@secretRows).apply {
+                gravity = Gravity.CENTER
+                background = rounded(chipBg, Palette.R_CHIP)
+                layoutParams = LinearLayout.LayoutParams(dp(Palette.ICON_CHIP), dp(Palette.ICON_CHIP))
+                    .apply { rightMargin = dp(Palette.ICON_GAP) }
+                addView(android.widget.ImageView(this@secretRows).apply {
+                    setImageResource(R.drawable.ic_key)
+                    setColorFilter(chipFg)
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                    layoutParams = LinearLayout.LayoutParams(dp(Palette.ICON), dp(Palette.ICON))
+                })
+            })
+            addView(LinearLayout(this@secretRows).apply {
                 orientation = LinearLayout.VERTICAL
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                addView(textView(item.name, 15f, p.text, bold = true, mono = true))
+                addView(textView(item.name, Palette.T_BODY, p.text, bold = true, mono = true, maxLines = 2))
                 addView(textView(
-                    "更新于 ${fmtTime(item.updatedAt)} · 值不可读回", 13f, p.textDim,
+                    "更新于 ${fmtTime(item.updatedAt)} · 值不可读回", Palette.T_CAPTION, p.textFaint,
                 ))
-            }
-            row.addView(texts)
-            row.addView(deleteButton {
+            })
+            addView(deleteButton {
                 confirm(
                     "删除 Secret",
                     "删除 ${repo.fullName} 的 Secret「${item.name}」？删除后不可恢复，引用它的工作流将拿不到值。",
@@ -326,11 +331,10 @@ private fun MainActivity.secretRows(
                     }) { onChanged() }
                 }
             })
-            addView(row)
             setOnClickListener { onPickName(item.name) }
-        })
+        }
     }
-    return inner
+    return groupCard(p, rows)
 }
 
 private fun MainActivity.variableRows(
@@ -340,24 +344,40 @@ private fun MainActivity.variableRows(
     onChanged: () -> Unit,
     onPick: (String, String) -> Unit,
 ): View {
-    val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-    if (items.isEmpty()) inner.addView(textView("暂无 Variable", 15f, p.textDim))
-    for (item in items) {
-        inner.addView(card(p).apply {
-            val row = LinearLayout(this@variableRows).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-            }
-            val texts = LinearLayout(this@variableRows).apply {
+    if (items.isEmpty()) return emptyState(p, "暂无 Variable")
+    val rows = items.map { item ->
+        LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(Palette.ROW_MIN_H)
+            setPadding(dp(16), dp(10), dp(14), dp(10))
+            background = rowPressedBg(p)
+            isClickable = true
+            isFocusable = true
+            contentDescription = "${item.name}，点按填入下方表单"
+            tag = Palette.PAD_CARD_H + Palette.ICON_CHIP + Palette.ICON_GAP
+            val (chipBg, chipFg) = p.chipColors(R.drawable.ic_text)
+            addView(LinearLayout(this@variableRows).apply {
+                gravity = Gravity.CENTER
+                background = rounded(chipBg, Palette.R_CHIP)
+                layoutParams = LinearLayout.LayoutParams(dp(Palette.ICON_CHIP), dp(Palette.ICON_CHIP))
+                    .apply { rightMargin = dp(Palette.ICON_GAP) }
+                addView(android.widget.ImageView(this@variableRows).apply {
+                    setImageResource(R.drawable.ic_text)
+                    setColorFilter(chipFg)
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                    layoutParams = LinearLayout.LayoutParams(dp(Palette.ICON), dp(Palette.ICON))
+                })
+            })
+            addView(LinearLayout(this@variableRows).apply {
                 orientation = LinearLayout.VERTICAL
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                addView(textView("${item.name} = ${item.value}", 15f, p.text, mono = true))
+                addView(textView("${item.name} = ${item.value}", Palette.T_BODY, p.text, mono = true, maxLines = 2))
                 addView(textView(
-                    "非保密 · 更新于 ${fmtTime(item.updatedAt)}", 13f, p.textDim,
+                    "非保密 · 更新于 ${fmtTime(item.updatedAt)}", Palette.T_CAPTION, p.textFaint,
                 ))
-            }
-            row.addView(texts)
-            row.addView(deleteButton {
+            })
+            addView(deleteButton {
                 confirm(
                     "删除 Variable",
                     "删除 ${repo.fullName} 的 Variable「${item.name}」？",
@@ -369,24 +389,30 @@ private fun MainActivity.variableRows(
                     }) { onChanged() }
                 }
             })
-            addView(row)
             setOnClickListener { onPick(item.name, item.value) }
-        })
+        }
     }
-    return inner
+    return groupCard(p, rows)
 }
 
 private fun MainActivity.deleteButton(onClick: () -> Unit): Button = Button(this).apply {
     text = "删除"
+    isAllCaps = false
+    textSize = Palette.T_LABEL * ThemeRuntime.settings.textScale
+    minimumHeight = dp(40)
     setTextColor(p.danger)
-    background = rounded(p.surfaceMuted, 10, p.border)
+    background = rounded(p.dangerSoft, Palette.R_PILL)
     setPadding(dp(14), dp(8), dp(14), dp(8))
+    layoutParams = LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT,
+    ).apply { leftMargin = dp(Palette.SPACE_M) }
     setOnClickListener { onClick() }
 }
 
 private fun MainActivity.receiptRow(r: BatchResult): TextView =
-    if (r.ok) textView("成功  ${r.repo}", 14f, p.success, mono = true)
-    else textView("失败  ${r.repo}：${r.error ?: "未知错误"}", 14f, p.danger, mono = true)
+    (if (r.ok) textView("成功  ${r.repo}", Palette.T_BODY_SMALL, p.success, mono = true)
+    else textView("失败  ${r.repo}：${r.error ?: "未知错误"}", Palette.T_BODY_SMALL, p.danger, mono = true))
+        .apply { setPadding(dp(6), dp(3), dp(6), dp(3)) }
 
 /** 解析多仓输入：每行 owner/repo，空行跳过、去重；任一行格式不对整批拒绝并指出该行。 */
 private fun parseRepoLines(text: String): Pair<List<Pair<String, String>>, String?> {

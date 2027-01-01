@@ -1,9 +1,11 @@
 package com.prism.githubclient.ui
 
+import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.prism.githubclient.MainActivity
+import com.prism.githubclient.R
 import com.prism.githubclient.api.Comment
 import com.prism.githubclient.api.Repo
 import com.prism.githubclient.api.Review
@@ -33,6 +35,32 @@ import com.prism.githubclient.core.UserSocialLogic
  * 改删只对自己的评论显示按钮；服务端仍是最终裁决（管理员删他人走网页）。
  */
 
+/** 分组卡内边距行（正文/表单块）：与 navRow/keyValueRow 同缩进，分隔线对齐。 */
+private fun MainActivity.issuePadRow(init: LinearLayout.() -> Unit): View =
+    LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(16), dp(12), dp(16), dp(12))
+        tag = Palette.PAD_CARD_H
+        init()
+    }
+
+/** 评论头：作者彩色胶囊 + 时间/路径弱色文案。 */
+private fun MainActivity.issueAuthorRow(author: String, meta: String, monoMeta: Boolean = false): View =
+    LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        val (chipBg, chipFg) = p.chipColors(author.hashCode())
+        addView(badge(p, "@$author", chipBg, chipFg))
+        if (meta.isNotBlank()) {
+            addView(textView(meta, 12.5f, p.textFaint, mono = monoMeta, maxLines = 1).apply {
+                setPadding(dp(8), 0, 0, 0)
+                layoutParams = LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f,
+                )
+            })
+        }
+    }
+
 /** 通用编辑表单屏（评论/Gist 评论共用）：保存动作在后台执行。 */
 internal fun MainActivity.editTextView(
     title: String,
@@ -43,9 +71,9 @@ internal fun MainActivity.editTextView(
     val (scroll, col) = scrollColumn(p)
     val input = input(p, hint, initial, minLines = 5)
     val status = textView("", 14f, p.textDim)
-    col.addView(fieldLabel(p, title))
-    col.addView(input)
-    col.addView(spacer(10))
+    col.addView(pageHeader(p, title, "支持 Markdown，保存后返回上一页。"))
+    col.addView(groupLabel(p, "内容", R.drawable.ic_text))
+    col.addView(card(p).apply { addView(input) })
     col.addView(primaryButton("保存") {
         val body = input.text.toString().trim()
         if (body.isEmpty()) {
@@ -65,20 +93,22 @@ internal fun MainActivity.issueCommentCard(
     meLogin: String?,
     status: TextView,
     reload: () -> Unit,
-): View = card(p).apply {
-    addView(textView(
-        "@${comment.author} · ${relativeTime(comment.createdAt)}",
-        14f, p.text, bold = true,
-    ))
-    if (!comment.body.isNullOrBlank()) addView(markdownView(comment.body, repo.mdCtx()))
-    addView(spacer(6))
-    addView(ghostButton("反应") {
+): View {
+    val rows = mutableListOf<View>()
+    rows.add(issuePadRow {
+        addView(issueAuthorRow(comment.author, relativeTime(comment.createdAt)))
+        if (!comment.body.isNullOrBlank()) {
+            addView(spacer(6))
+            addView(markdownView(comment.body, repo.mdCtx()))
+        }
+    })
+    rows.add(navRow(p, R.drawable.ic_check, "反应", "查看、添加或撤销这条评论的反应") {
         push("评论反应") {
             commentReactionsView(repo, comment.id, isPullComment = false, meLogin)
         }
     })
     if (meLogin != null && comment.author.equals(meLogin, ignoreCase = true)) {
-        addView(ghostButton("编辑评论") {
+        rows.add(navRow(p, R.drawable.ic_text, "编辑评论", "修改这条评论的内容") {
             push("编辑评论") {
                 editTextView("评论内容", comment.body ?: "", "写评论…") { body ->
                     api.updateIssueComment(repo.owner, repo.name, comment.id, body)
@@ -86,7 +116,9 @@ internal fun MainActivity.issueCommentCard(
                 }
             }
         })
-        addView(dangerButton(p, "删除评论") {
+        rows.add(navRow(
+            p, R.drawable.ic_note, "删除评论", "删除后不可恢复", danger = true,
+        ) {
             confirm("删除评论", "删除后不可恢复，确定删除这条评论？", "删除") {
                 runBg(status, "删除中…", {
                     api.deleteIssueComment(repo.owner, repo.name, comment.id)
@@ -95,6 +127,7 @@ internal fun MainActivity.issueCommentCard(
             }
         })
     }
+    return groupCard(p, rows)
 }
 
 /** PR 行内评审评论卡：回复对所有人，改删只限自己的。 */
@@ -105,16 +138,20 @@ internal fun MainActivity.pullReviewCommentCard(
     meLogin: String?,
     status: TextView,
     reload: () -> Unit,
-): View = card(p).apply {
-    addView(textView(
-        "@${comment.author}" + (comment.path?.let {
-            " · $it" + (comment.line?.let { l -> ":$l" } ?: "")
-        } ?: ""),
-        13f, p.textDim, mono = true,
-    ))
-    if (!comment.body.isNullOrBlank()) addView(markdownView(comment.body, repo.mdCtx()))
-    addView(spacer(6))
-    addView(ghostButton("回复") {
+): View {
+    val rows = mutableListOf<View>()
+    rows.add(issuePadRow {
+        addView(issueAuthorRow(
+            comment.author,
+            comment.path?.let { it + (comment.line?.let { l -> ":$l" } ?: "") } ?: "",
+            monoMeta = true,
+        ))
+        if (!comment.body.isNullOrBlank()) {
+            addView(spacer(6))
+            addView(markdownView(comment.body, repo.mdCtx()))
+        }
+    })
+    rows.add(navRow(p, R.drawable.ic_text, "回复", "回复这条行内评审评论") {
         push("回复行内评论") {
             editTextView("回复内容", "", "写回复…") { body ->
                 api.replyPullReviewComment(repo.owner, repo.name, prNumber, comment.id, body)
@@ -122,13 +159,13 @@ internal fun MainActivity.pullReviewCommentCard(
             }
         }
     })
-    addView(ghostButton("反应") {
+    rows.add(navRow(p, R.drawable.ic_check, "反应", "查看、添加或撤销这条评论的反应") {
         push("评论反应") {
             commentReactionsView(repo, comment.id, isPullComment = true, meLogin)
         }
     })
     if (meLogin != null && comment.author.equals(meLogin, ignoreCase = true)) {
-        addView(ghostButton("编辑评论") {
+        rows.add(navRow(p, R.drawable.ic_text, "编辑评论", "修改这条行内评论的内容") {
             push("编辑行内评论") {
                 editTextView("评论内容", comment.body ?: "", "写评论…") { body ->
                     api.updatePullComment(repo.owner, repo.name, comment.id, body)
@@ -136,7 +173,9 @@ internal fun MainActivity.pullReviewCommentCard(
                 }
             }
         })
-        addView(dangerButton(p, "删除评论") {
+        rows.add(navRow(
+            p, R.drawable.ic_note, "删除评论", "删除后不可恢复", danger = true,
+        ) {
             confirm("删除评论", "删除后不可恢复，确定删除这条行内评论？", "删除") {
                 runBg(status, "删除中…", {
                     api.deletePullComment(repo.owner, repo.name, comment.id)
@@ -145,6 +184,7 @@ internal fun MainActivity.pullReviewCommentCard(
             }
         })
     }
+    return groupCard(p, rows)
 }
 
 /** 评论反应页：计数 + 添加 + 撤销自己的。 */
@@ -157,6 +197,11 @@ fun MainActivity.commentReactionsView(
     val (scroll, col) = scrollColumn(p)
     val status = textView("", 14f, p.textDim)
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    col.addView(pageHeader(
+        p, "评论反应",
+        if (isPullComment) "行内评审评论的反应，撤销只能撤自己的。"
+        else "Issue/PR 评论的反应，撤销只能撤自己的。",
+    ))
     col.addView(status)
     col.addView(holder)
 
@@ -171,7 +216,9 @@ fun MainActivity.commentReactionsView(
             val inner = LinearLayout(this@commentReactionsView).apply {
                 orientation = LinearLayout.VERTICAL
             }
-            inner.addView(sectionTitle(p, "添加反应"))
+            inner.addView(groupLabel(p, "添加反应", R.drawable.ic_check))
+            val reactionCard = card(p)
+            inner.addView(reactionCard)
             for (chunk in UserSocialLogic.REACTION_CONTENTS.chunked(4)) {
                 val row = LinearLayout(this@commentReactionsView).apply {
                     orientation = LinearLayout.HORIZONTAL
@@ -193,20 +240,22 @@ fun MainActivity.commentReactionsView(
                     ).apply { rightMargin = dp(6); bottomMargin = dp(8) }
                     row.addView(btn)
                 }
-                inner.addView(row)
+                reactionCard.addView(row)
             }
             val mine = reactions.filter {
                 meLogin != null && it.user.equals(meLogin, ignoreCase = true)
             }
-            inner.addView(sectionTitle(p, "我的反应 ${mine.size}"))
             if (mine.isEmpty()) {
-                inner.addView(textView("暂无（撤销只能撤自己的）", 14f, p.textDim))
-            }
-            for (r in mine) {
-                inner.addView(card(p).apply {
-                    addView(textView(r.content, 15f, p.text, bold = true))
-                    addView(spacer(6))
-                    addView(dangerButton(p, "撤销此反应") {
+                inner.addView(groupLabel(p, "我的反应", R.drawable.ic_check))
+                inner.addView(emptyState(p, "暂无（撤销只能撤自己的）"))
+            } else {
+                inner.addView(groupedSection(
+                    p, "我的反应（${mine.size}）", R.drawable.ic_check,
+                    mine.map { r ->
+                        navRow(
+                            p, R.drawable.ic_check, r.content, "撤销此反应",
+                            trailing = "撤销", danger = true,
+                        ) {
                         confirm("撤销反应", "撤销你添加的「${r.content}」反应？", "撤销") {
                             runBg(status, "撤销中…", {
                                 if (isPullComment) {
@@ -221,13 +270,11 @@ fun MainActivity.commentReactionsView(
                                 "已撤销反应"
                             }) { load() }
                         }
-                    })
-                })
+                        }
+                    },
+                ))
             }
-            inner.addView(textView(
-                "共 ${reactions.size} 个反应（只取前 100 条）。",
-                13f, p.textDim,
-            ))
+            inner.addView(banner(p, "共 ${reactions.size} 个反应（只取前 100 条）。"))
             inner
         }
     }
@@ -240,6 +287,9 @@ fun MainActivity.issueReactionUndoView(repo: Repo, number: Long, meLogin: String
     val (scroll, col) = scrollColumn(p)
     val status = textView("", 14f, p.textDim)
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    col.addView(pageHeader(
+        p, "撤销我的反应", "#$number · 只能撤销你自己添加的反应。",
+    ))
     col.addView(status)
     col.addView(holder)
 
@@ -254,21 +304,24 @@ fun MainActivity.issueReactionUndoView(repo: Repo, number: Long, meLogin: String
                 orientation = LinearLayout.VERTICAL
             }
             if (mine.isEmpty()) {
-                inner.addView(textView("你还没有给这个 Issue/PR 添加反应", 15f, p.textDim))
-            }
-            for (r in mine) {
-                inner.addView(card(p).apply {
-                    addView(textView(r.content, 15f, p.text, bold = true))
-                    addView(spacer(6))
-                    addView(dangerButton(p, "撤销此反应") {
+                inner.addView(emptyState(p, "你还没有给这个 Issue/PR 添加反应"))
+            } else {
+                inner.addView(groupedSection(
+                    p, "我的反应（${mine.size}）", R.drawable.ic_check,
+                    mine.map { r ->
+                        navRow(
+                            p, R.drawable.ic_check, r.content, "撤销此反应",
+                            trailing = "撤销", danger = true,
+                        ) {
                         confirm("撤销反应", "撤销你添加的「${r.content}」反应？", "撤销") {
                             runBg(status, "撤销中…", {
                                 api.deleteIssueReaction(repo.owner, repo.name, number, r.id)
                                 "已撤销反应"
                             }) { load() }
                         }
-                    })
-                })
+                        }
+                    },
+                ))
             }
             inner
         }
@@ -283,28 +336,26 @@ fun MainActivity.newInlineCommentView(repo: Repo, prNumber: Long, headSha: Strin
     val pathInput = input(p, "文件路径，如 src/Main.kt", mono = true)
     val lineInput = input(p, "行号，如 42")
     var side = "RIGHT"
-    val sideHolder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     val bodyInput = input(p, "评论内容", minLines = 4)
     val status = textView("", 14f, p.textDim)
 
-    fun renderSide() {
-        sideHolder.removeAllViews()
-        sideHolder.addView(socialSegmentRow(listOf("新版行（RIGHT）", "旧版行（LEFT）"), if (side == "RIGHT") 0 else 1) { idx ->
-            side = if (idx == 0) "RIGHT" else "LEFT"
-            renderSide()
-        })
-    }
-    renderSide()
-
-    col.addView(textView(
+    col.addView(pageHeader(
+        p, "新建行内评论",
         "在 PR #$prNumber 的 head 提交（${headSha.take(7)}）上发表行内评论。",
-        14f, p.textDim,
     ))
-    col.addView(fieldLabel(p, "文件路径")); col.addView(pathInput)
-    col.addView(fieldLabel(p, "行号")); col.addView(lineInput)
-    col.addView(fieldLabel(p, "所在侧")); col.addView(sideHolder)
-    col.addView(fieldLabel(p, "评论内容")); col.addView(bodyInput)
-    col.addView(spacer(10))
+    col.addView(groupLabel(p, "位置", R.drawable.ic_code))
+    col.addView(card(p).apply {
+        addView(fieldLabel(p, "文件路径")); addView(pathInput)
+        addView(fieldLabel(p, "行号")); addView(lineInput)
+        addView(fieldLabel(p, "所在侧"))
+        addView(segmentedControl(
+            p, listOf("新版行（RIGHT）", "旧版行（LEFT）"), 0,
+        ) { idx -> side = if (idx == 0) "RIGHT" else "LEFT" })
+    })
+    col.addView(groupLabel(p, "评论", R.drawable.ic_text))
+    col.addView(card(p).apply {
+        addView(fieldLabel(p, "评论内容")); addView(bodyInput)
+    })
     col.addView(primaryButton("发表行内评论") {
         val path = pathInput.text.toString().trim()
         val line = lineInput.text.toString().trim().toLongOrNull()
@@ -336,13 +387,19 @@ fun MainActivity.dismissReviewView(repo: Repo, prNumber: Long, review: Review): 
     val (scroll, col) = scrollColumn(p)
     val reasonInput = input(p, "驳回理由（必填，会记录在时间线）", minLines = 3)
     val status = textView("", 14f, p.textDim)
-    col.addView(card(p).apply {
-        addView(textView("@${review.author} · ${review.state}", 15f, p.text, bold = true))
-        if (!review.body.isNullOrBlank()) addView(textView(review.body, 14f, p.textDim))
+    col.addView(pageHeader(p, "驳回评审", "PR #$prNumber · 驳回后其批准/请求修改状态将失效。"))
+    col.addView(heroCard(p).apply {
+        addView(issueAuthorRow(review.author, review.state))
+        if (!review.body.isNullOrBlank()) {
+            addView(spacer(8))
+            addView(textView(review.body, 14f, p.textDim))
+        }
     })
-    col.addView(fieldLabel(p, "驳回理由"))
-    col.addView(reasonInput)
-    col.addView(spacer(10))
+    col.addView(groupLabel(p, "驳回理由", R.drawable.ic_text))
+    col.addView(card(p).apply {
+        addView(fieldLabel(p, "驳回理由（会记录在时间线）"))
+        addView(reasonInput)
+    })
     col.addView(dangerButton(p, "驳回此评审") {
         val reason = reasonInput.text.toString().trim()
         if (reason.isEmpty()) {
@@ -368,7 +425,6 @@ fun MainActivity.dismissReviewView(repo: Repo, prNumber: Long, review: Review): 
 fun MainActivity.issueTimelineView(repo: Repo, number: Long): View {
     val (scroll, col) = scrollColumn(p)
     var eventsOnly = false
-    val head = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
     fun load() {
@@ -382,44 +438,48 @@ fun MainActivity.issueTimelineView(repo: Repo, number: Long): View {
             val inner = LinearLayout(this@issueTimelineView).apply {
                 orientation = LinearLayout.VERTICAL
             }
-            if (items.isEmpty()) inner.addView(textView("暂无记录", 15f, p.textDim))
-            for (item in items) {
-                inner.addView(card(p).apply {
-                    addView(textView(
-                        UserSocialLogic.timelineLabel(item.event, item.actor) +
-                            (item.labelName?.let { "：$it" } ?: ""),
-                        15f, p.text,
-                    ))
-                    val meta = listOfNotNull(
-                        item.createdAt?.let { relativeTime(it, withTime = true) }
-                            ?.takeIf { it.isNotBlank() },
-                        item.commitId?.take(7),
-                    ).joinToString("  ·  ")
-                    if (meta.isNotBlank()) addView(textView(meta, 13f, p.textDim, mono = true))
-                    if (item.event == "commented" && !item.body.isNullOrBlank()) {
-                        addView(spacer(4))
-                        addView(markdownView(item.body, repo.mdCtx()))
-                    }
-                })
+            if (items.isEmpty()) {
+                inner.addView(emptyState(p, "暂无记录"))
+            } else {
+                inner.addView(groupedSection(
+                    p,
+                    if (eventsOnly) "事件（${items.size}）" else "时间线（${items.size}）",
+                    R.drawable.ic_note,
+                    items.map { item ->
+                        issuePadRow {
+                            addView(textView(
+                                UserSocialLogic.timelineLabel(item.event, item.actor) +
+                                    (item.labelName?.let { "：$it" } ?: ""),
+                                15f, p.text,
+                            ))
+                            val meta = listOfNotNull(
+                                item.createdAt?.let { relativeTime(it, withTime = true) }
+                                    ?.takeIf { it.isNotBlank() },
+                                item.commitId?.take(7),
+                            ).joinToString("  ·  ")
+                            if (meta.isNotBlank()) {
+                                addView(textView(meta, 13f, p.textDim, mono = true))
+                            }
+                            if (item.event == "commented" && !item.body.isNullOrBlank()) {
+                                addView(spacer(4))
+                                addView(markdownView(item.body, repo.mdCtx()))
+                            }
+                        }
+                    },
+                ))
             }
-            inner.addView(textView("只取前 100 条。", 13f, p.textDim))
+            inner.addView(banner(p, "只取前 100 条。"))
             inner
         }
     }
 
-    fun renderHead() {
-        head.removeAllViews()
-        head.addView(socialSegmentRow(
-            listOf("时间线（含评论）", "事件"),
-            if (eventsOnly) 1 else 0,
-        ) { idx ->
-            eventsOnly = idx == 1
-            renderHead()
-            load()
-        })
-    }
-    renderHead()
-    col.addView(head)
+    col.addView(pageHeader(p, "时间线 / 事件", "#$number · ${repo.fullName}"))
+    col.addView(segmentedControl(
+        p, listOf("时间线（含评论）", "事件"), 0,
+    ) { idx ->
+        eventsOnly = idx == 1
+        load()
+    })
     col.addView(holder)
     load()
     return scroll

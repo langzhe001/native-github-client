@@ -1,9 +1,11 @@
 package com.prism.githubclient.ui
 
+import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.prism.githubclient.MainActivity
+import com.prism.githubclient.R
 import com.prism.githubclient.api.Issue
 import com.prism.githubclient.api.PullRequest
 import com.prism.githubclient.api.Repo
@@ -50,17 +52,44 @@ import com.prism.githubclient.core.FinalTailLogic
  * 危险操作红色按钮 + 二次确认；删除 Issue 须输入编号确认。
  */
 
+/** 分组卡内边距行（正文/表单块），分隔线缩进与 navRow 对齐。 */
+private fun MainActivity.gqlPadRow(init: LinearLayout.() -> Unit): View =
+    LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(16), dp(12), dp(16), dp(12))
+        tag = Palette.PAD_CARD_H
+        init()
+    }
+
+/** 详情 hero 头：标题 + 状态彩色胶囊 + 仓库/作者元信息行。 */
+private fun MainActivity.gqlHero(
+    title: String, badgeText: String, badgeBg: Int, badgeFg: Int, meta: String,
+): View = heroCard(p).apply {
+    addView(LinearLayout(this@gqlHero).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        addView(textView(title, 17f, p.text, bold = true).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f,
+            )
+        })
+        addView(badge(p, badgeText, badgeBg, badgeFg))
+    })
+    addView(spacer(6))
+    addView(textView(meta, 13f, p.textDim))
+}
+
 // ---------------------------------------------------------------- Issue 高级操作
 
 fun MainActivity.issueAdvancedView(repo: Repo, issue: Issue): View {
     val (scroll, col) = scrollColumn(p)
     val status = textView("", 14f, p.textDim)
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-    col.addView(textView(
-        "${repo.fullName} #${issue.number} · ${issue.title}",
-        15f, p.text, bold = true,
+    col.addView(pageHeader(p, "Issue 高级操作", "转移 / 置顶 / 类型 / 关联分支 / 依赖 / 删除。"))
+    col.addView(gqlHero(
+        issue.title, "#${issue.number}", p.accentSoft, p.accent,
+        "${repo.fullName} · @${issue.author} · ${issue.state}",
     ))
-    col.addView(spacer(8))
     col.addView(status)
     col.addView(holder)
 
@@ -99,29 +128,39 @@ fun MainActivity.issueAdvancedView(repo: Repo, issue: Issue): View {
             }
 
             // 置顶
-            inner.addView(sectionTitle(p, "置顶"))
-            inner.addView(textView(
-                if (isPinned) "当前已置顶（仓库共 ${pinned.size} 个置顶）"
-                else "当前未置顶（仓库共 ${pinned.size} 个置顶，最多 3 个）",
-                14f, p.textDim,
-            ))
-            inner.addView(ghostButton(if (isPinned) "取消置顶" else "置顶此 Issue") {
+            inner.addView(groupedSection(p, "置顶", R.drawable.ic_note, listOf(
+                keyValueRow(
+                    p, "置顶状态",
+                    if (isPinned) "已置顶（仓库共 ${pinned.size} 个）"
+                    else "未置顶（仓库共 ${pinned.size} 个，最多 3 个）",
+                ),
+                navRow(
+                    p, R.drawable.ic_note,
+                    if (isPinned) "取消置顶" else "置顶此 Issue",
+                    if (isPinned) "从仓库置顶区移除" else "置顶到仓库 Issue 列表顶部",
+                    trailing = if (isPinned) "已置顶" else null,
+                ) {
                 runBg(status, "处理中…", {
                     val id = api.issueNodeId(repo.owner, repo.name, issue.number)
                     api.setIssuePinned(id, !isPinned)
                     if (isPinned) "已取消置顶" else "已置顶"
                 }) { load() }
-            })
+                },
+            )))
 
             // 类型
-            inner.addView(sectionTitle(p, "Issue 类型"))
-            inner.addView(textView(
-                "当前类型：${currentType ?: "未设置"}" +
+            val typeRows = mutableListOf<View>()
+            typeRows.add(keyValueRow(
+                p, "当前类型",
+                (currentType ?: "未设置") +
                     if (types.isEmpty()) "（仓库/组织未开启 Issue 类型）" else "",
-                14f, p.textDim,
             ))
             for (t in types) {
-                inner.addView(ghostButton("设为 ${t.name}") {
+                typeRows.add(navRow(
+                    p, R.drawable.ic_tag, "设为 ${t.name}",
+                    t.description?.takeIf { it.isNotBlank() } ?: "把此 Issue 的类型设为 ${t.name}",
+                    trailing = if (t.name == currentType) "当前" else null,
+                ) {
                     runBg(status, "处理中…", {
                         val id = api.issueNodeId(repo.owner, repo.name, issue.number)
                         api.updateIssueType(id, t.id)
@@ -130,7 +169,7 @@ fun MainActivity.issueAdvancedView(repo: Repo, issue: Issue): View {
                 })
             }
             if (currentType != null) {
-                inner.addView(ghostButton("清除类型") {
+                typeRows.add(navRow(p, R.drawable.ic_tag, "清除类型", "移除此 Issue 的类型") {
                     runBg(status, "处理中…", {
                         val id = api.issueNodeId(repo.owner, repo.name, issue.number)
                         api.updateIssueType(id, null)
@@ -138,10 +177,12 @@ fun MainActivity.issueAdvancedView(repo: Repo, issue: Issue): View {
                     }) { load() }
                 })
             }
+            inner.addView(groupedSection(p, "Issue 类型", R.drawable.ic_tag, typeRows))
 
-            // 层级与依赖
-            inner.addView(sectionTitle(p, "层级 / 依赖 / 关联"))
-            inner.addView(textView(
+            // 层级与依赖：关系概览 + 目标 id 表单 + 四个动作行同组
+            val depRows = mutableListOf<View>()
+            depRows.add(gqlPadRow {
+                addView(textView(
                 listOfNotNull(
                     parent?.let { "父 Issue #${it.number} ${it.title}" },
                     if (subs.isNotEmpty()) {
@@ -157,32 +198,35 @@ fun MainActivity.issueAdvancedView(repo: Repo, issue: Issue): View {
                         "关联：" + relates.joinToString("、") { "#${it.number}" }
                     } else null,
                 ).joinToString("\n").ifBlank { "暂无层级/依赖/关联关系。" },
-                14f, p.textDim,
-            ))
+                    14f, p.textDim,
+                ))
+            })
             val depInput = input(p, "对方 Issue 数字 id（非编号，逗号分隔）", mono = true)
-            inner.addView(fieldLabel(p, "依赖 / 关联目标 id"))
-            inner.addView(depInput)
-            inner.addView(textView(
-                "注意：依赖与关联接口要的是 Issue 数字 id（详情 API 的 id 字段），不是 #编号。",
-                12f, p.textFaint,
-            ))
+            depRows.add(gqlPadRow {
+                addView(fieldLabel(p, "依赖 / 关联目标 id"))
+                addView(depInput)
+                addView(textView(
+                    "注意：依赖与关联接口要的是 Issue 数字 id（详情 API 的 id 字段），不是 #编号。",
+                    12f, p.textFaint,
+                ).apply { setPadding(0, dp(6), 0, 0) })
+            })
             fun depIds(): List<Long>? =
                 FinalTailLogic.parseIssueNumbers(depInput.text.toString())
                     ?.takeIf { it.isNotEmpty() }
-            inner.addView(ghostButton("添加阻塞（被对方阻塞）") {
+            depRows.add(navRow(p, R.drawable.ic_issue, "添加阻塞（被对方阻塞）", "此 Issue 被对方阻塞") {
                 val ids = depIds() ?: run {
                     status.text = "请填写对方 Issue 数字 id"
-                    return@ghostButton
+                    return@navRow
                 }
                 runBg(status, "处理中…", {
                     ids.forEach { api.addIssueBlockedBy(repo.owner, repo.name, issue.number, it) }
                     "已添加 ${ids.size} 条阻塞关系"
                 }) { load() }
             })
-            inner.addView(ghostButton("移除阻塞") {
+            depRows.add(navRow(p, R.drawable.ic_issue, "移除阻塞", "移除与对方的阻塞关系") {
                 val ids = depIds() ?: run {
                     status.text = "请填写对方 Issue 数字 id"
-                    return@ghostButton
+                    return@navRow
                 }
                 runBg(status, "处理中…", {
                     ids.forEach {
@@ -191,20 +235,20 @@ fun MainActivity.issueAdvancedView(repo: Repo, issue: Issue): View {
                     "已移除 ${ids.size} 条阻塞关系"
                 }) { load() }
             })
-            inner.addView(ghostButton("添加关联") {
+            depRows.add(navRow(p, R.drawable.ic_issue, "添加关联", "与对方建立关联") {
                 val ids = depIds() ?: run {
                     status.text = "请填写对方 Issue 数字 id"
-                    return@ghostButton
+                    return@navRow
                 }
                 runBg(status, "处理中…", {
                     ids.forEach { api.addIssueRelatesTo(repo.owner, repo.name, issue.number, it) }
                     "已添加 ${ids.size} 条关联"
                 }) { load() }
             })
-            inner.addView(ghostButton("移除关联") {
+            depRows.add(navRow(p, R.drawable.ic_issue, "移除关联", "移除与对方的关联") {
                 val ids = depIds() ?: run {
                     status.text = "请填写对方 Issue 数字 id"
-                    return@ghostButton
+                    return@navRow
                 }
                 runBg(status, "处理中…", {
                     ids.forEach {
@@ -213,17 +257,21 @@ fun MainActivity.issueAdvancedView(repo: Repo, issue: Issue): View {
                     "已移除 ${ids.size} 条关联"
                 }) { load() }
             })
+            inner.addView(groupedSection(
+                p, "层级 / 依赖 / 关联", R.drawable.ic_issue, depRows,
+            ))
 
             // 关联分支
-            inner.addView(sectionTitle(p, "关联分支"))
+            val branchRows = mutableListOf<View>()
             if (linked.isEmpty()) {
-                inner.addView(textView("暂无关联分支。", 14f, p.textDim))
+                branchRows.add(keyValueRow(p, "关联分支", "暂无"))
             }
             for (lb in linked) {
-                inner.addView(card(p).apply {
-                    addView(textView(lb.refName ?: lb.id, 14f, p.text, bold = true, mono = true))
-                    addView(spacer(6))
-                    addView(dangerButton(p, "删除关联分支") {
+                branchRows.add(navRow(
+                    p, R.drawable.ic_code, lb.refName ?: lb.id,
+                    "删除关联分支（分支本身一并删除）",
+                    trailing = "删除", danger = true,
+                ) {
                         confirm(
                             "删除关联分支",
                             "删除分支 ${lb.refName ?: ""}？分支本身一并删除。",
@@ -233,14 +281,17 @@ fun MainActivity.issueAdvancedView(repo: Repo, issue: Issue): View {
                                 api.deleteLinkedBranch(lb.id); "已删除关联分支"
                             }) { load() }
                         }
-                    })
                 })
             }
             val oidInput = input(p, "起点提交 sha", mono = true)
             val branchInput = input(p, "分支名（可空，服务端生成）", mono = true)
-            inner.addView(fieldLabel(p, "起点 SHA")); inner.addView(oidInput)
-            inner.addView(fieldLabel(p, "分支名")); inner.addView(branchInput)
-            inner.addView(spacer(8))
+            branchRows.add(gqlPadRow {
+                addView(fieldLabel(p, "起点 SHA")); addView(oidInput)
+                addView(fieldLabel(p, "分支名")); addView(branchInput)
+            })
+            inner.addView(groupedSection(
+                p, "关联分支", R.drawable.ic_code, branchRows,
+            ))
             inner.addView(primaryButton("创建关联分支") {
                 val oid = oidInput.text.toString().trim()
                 FinalTailLogic.validateSha(oid)?.let {
@@ -258,16 +309,18 @@ fun MainActivity.issueAdvancedView(repo: Repo, issue: Issue): View {
             })
 
             // 转移
-            inner.addView(sectionTitle(p, "转移 Issue"))
             val targetInput = input(p, "目标仓库 owner/repo", mono = true)
-            inner.addView(fieldLabel(p, "目标仓库")); inner.addView(targetInput)
-            inner.addView(spacer(8))
-            inner.addView(ghostButton("转移到目标仓库") {
+            inner.addView(groupLabel(p, "转移 Issue", R.drawable.ic_repo))
+            inner.addView(card(p).apply {
+                addView(fieldLabel(p, "目标仓库")); addView(targetInput)
+            })
+            inner.addView(groupedSection(p, "转移", R.drawable.ic_repo, listOf(
+                navRow(p, R.drawable.ic_repo, "转移到目标仓库", "转移后编号将变化") {
                 val target = targetInput.text.toString().trim()
                 val parts = target.split('/')
                 if (parts.size != 2 || parts.any { it.isBlank() }) {
                     status.text = "目标仓库格式应为 owner/repo"
-                    return@ghostButton
+                    return@navRow
                 }
                 confirm(
                     "转移 Issue",
@@ -281,11 +334,15 @@ fun MainActivity.issueAdvancedView(repo: Repo, issue: Issue): View {
                         "已转移到 $target，新编号 #$newNumber"
                     }) { onBackPressed() }
                 }
-            })
+                },
+            )))
 
             // 删除
-            inner.addView(sectionTitle(p, "危险区"))
-            inner.addView(dangerButton(p, "永久删除此 Issue") {
+            inner.addView(groupedSection(p, "危险区", R.drawable.ic_issue, listOf(
+                navRow(
+                    p, R.drawable.ic_issue, "永久删除此 Issue",
+                    "评论与历史一并消失，不可恢复", danger = true,
+                ) {
                 confirmTyped(
                     "删除 Issue",
                     "永久删除 #${issue.number}「${issue.title}」？评论与历史一并消失，不可恢复。需要仓库管理员权限。",
@@ -297,7 +354,8 @@ fun MainActivity.issueAdvancedView(repo: Repo, issue: Issue): View {
                         "已删除 Issue #${issue.number}"
                     }) { onBackPressed() }
                 }
-            })
+                },
+            )))
             inner
         }
     }
@@ -311,11 +369,13 @@ fun MainActivity.pullAdvancedView(repo: Repo, pr: PullRequest): View {
     val (scroll, col) = scrollColumn(p)
     val status = textView("", 14f, p.textDim)
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-    col.addView(textView(
-        "${repo.fullName} #${pr.number} · ${pr.title}",
-        15f, p.text, bold = true,
+    col.addView(pageHeader(p, "PR 高级操作", "评审线程 / 草稿 / 自动合并 / 文件已看 / 合并队列。"))
+    col.addView(gqlHero(
+        pr.title, "#${pr.number}", p.accentSoft, p.accent,
+        "${repo.fullName} · @${pr.author} · ${pr.state}" +
+            (if (pr.draft) " · 草稿" else "") +
+            " · ${pr.headRef} → ${pr.baseRef}",
     ))
-    col.addView(spacer(8))
     col.addView(status)
     col.addView(holder)
 
@@ -340,13 +400,16 @@ fun MainActivity.pullAdvancedView(repo: Repo, pr: PullRequest): View {
             }
 
             // 草稿
-            inner.addView(sectionTitle(p, "草稿状态"))
-            inner.addView(textView(
-                if (pr.draft) "当前为草稿 PR。" else "当前为就绪 PR。",
-                14f, p.textDim,
+            val draftRows = mutableListOf<View>()
+            draftRows.add(keyValueRow(
+                p, "草稿状态", if (pr.draft) "草稿 PR" else "就绪 PR",
+                valueColor = if (pr.draft) p.amber else p.success,
             ))
             if (pr.draft) {
-                inner.addView(primaryButton("标记为就绪（Ready for review）") {
+                draftRows.add(navRow(
+                    p, R.drawable.ic_check, "标记为就绪（Ready for review）",
+                    "通知评审人可以开始评审",
+                ) {
                     runBg(status, "处理中…", {
                         val id = api.pullNodeId(repo.owner, repo.name, pr.number)
                         api.markPullReadyForReview(id)
@@ -354,7 +417,7 @@ fun MainActivity.pullAdvancedView(repo: Repo, pr: PullRequest): View {
                     }) { load() }
                 })
             } else {
-                inner.addView(ghostButton("转为草稿") {
+                draftRows.add(navRow(p, R.drawable.ic_code, "转为草稿", "暂不请求评审") {
                     confirm("转为草稿", "把 PR #${pr.number} 转为草稿？", "转草稿") {
                         runBg(status, "处理中…", {
                             val id = api.pullNodeId(repo.owner, repo.name, pr.number)
@@ -364,51 +427,78 @@ fun MainActivity.pullAdvancedView(repo: Repo, pr: PullRequest): View {
                     }
                 })
             }
+            inner.addView(groupedSection(p, "草稿状态", R.drawable.ic_code, draftRows))
 
             // 评审线程
-            inner.addView(sectionTitle(p, "评审线程 ${threads.size}"))
-            if (threads.isEmpty()) inner.addView(textView("暂无评审线程。", 14f, p.textDim))
-            for (t in threads) {
-                inner.addView(card(p).apply {
-                    addView(textView(
-                        listOfNotNull(
-                            t.path,
-                            if (t.isResolved) "已解决" else "未解决",
-                            if (t.isOutdated) "已过期" else null,
-                            "评论 ${t.commentCount}",
-                        ).joinToString(" · "),
-                        14f, if (t.isResolved) p.success else p.text, bold = true,
-                    ))
-                    if (!t.firstCommentBody.isNullOrBlank()) {
+            if (threads.isEmpty()) {
+                inner.addView(groupLabel(p, "评审线程", R.drawable.ic_text))
+                inner.addView(emptyState(p, "暂无评审线程。"))
+            } else {
+                val threadRows = mutableListOf<View>()
+                for (t in threads) {
+                    threadRows.add(gqlPadRow {
+                        addView(LinearLayout(this@pullAdvancedView).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = Gravity.CENTER_VERTICAL
+                            addView(textView(
+                                t.path ?: "评审线程", 14f, p.text, bold = true, mono = true,
+                            ).apply {
+                                layoutParams = LinearLayout.LayoutParams(
+                                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f,
+                                )
+                            })
+                            addView(badge(
+                                p, if (t.isResolved) "已解决" else "未解决",
+                                if (t.isResolved) p.successSoft else p.amberSoft,
+                                if (t.isResolved) p.success else p.amber,
+                            ))
+                        })
                         addView(textView(
-                            "@${t.firstCommentAuthor ?: ""}：${t.firstCommentBody.take(200)}",
+                            listOfNotNull(
+                                if (t.isOutdated) "已过期" else null,
+                                "评论 ${t.commentCount}",
+                            ).joinToString(" · "),
                             13f, p.textDim,
                         ))
-                    }
-                    addView(spacer(6))
-                    addView(ghostButton(if (t.isResolved) "重开线程" else "解决线程") {
+                        if (!t.firstCommentBody.isNullOrBlank()) {
+                            addView(textView(
+                                "@${t.firstCommentAuthor ?: ""}：${t.firstCommentBody.take(200)}",
+                                13f, p.textDim,
+                            ))
+                        }
+                    })
+                    threadRows.add(navRow(
+                        p, R.drawable.ic_check,
+                        if (t.isResolved) "重开线程" else "解决线程",
+                        t.path ?: "评审线程",
+                    ) {
                         runBg(status, "处理中…", {
                             api.setReviewThreadResolved(t.id, !t.isResolved)
                             if (t.isResolved) "已重开线程" else "已解决线程"
                         }) { load() }
                     })
-                })
+                }
+                inner.addView(groupedSection(
+                    p, "评审线程（${threads.size}）", R.drawable.ic_text, threadRows,
+                ))
             }
 
             // 自动合并
-            inner.addView(sectionTitle(p, "自动合并"))
-            inner.addView(textView(
+            val autoRows = mutableListOf<View>()
+            autoRows.add(gqlPadRow {
+                addView(textView(
                 when {
                     autoMerge == null -> "自动合并状态未知（查询失败或无权限）。"
                     autoMerge.enabled ->
                         "已开启：方式 ${autoMerge.method ?: ""}" +
                             (autoMerge.enabledBy?.let { "，由 @$it 开启" } ?: "")
                     else -> "未开启。仓库须先在设置里允许自动合并。"
-                },
-                14f, p.textDim,
-            ))
+                    },
+                    14f, p.textDim,
+                ))
+            })
             if (autoMerge?.enabled == true) {
-                inner.addView(ghostButton("关闭自动合并") {
+                autoRows.add(navRow(p, R.drawable.ic_code, "关闭自动合并", "取消检查通过后自动合并") {
                     runBg(status, "处理中…", {
                         val id = api.pullNodeId(repo.owner, repo.name, pr.number)
                         api.disablePullAutoMerge(id)
@@ -421,7 +511,7 @@ fun MainActivity.pullAdvancedView(repo: Repo, pr: PullRequest): View {
                     "开启自动合并（squash）" to "SQUASH",
                     "开启自动合并（rebase）" to "REBASE",
                 )) {
-                    inner.addView(ghostButton(label) {
+                    autoRows.add(navRow(p, R.drawable.ic_code, label, "检查全部通过后自动合并") {
                         confirm(
                             "开启自动合并",
                             "检查全部通过后自动以 $method 合并 PR #${pr.number}？",
@@ -436,51 +526,53 @@ fun MainActivity.pullAdvancedView(repo: Repo, pr: PullRequest): View {
                     })
                 }
             }
+            inner.addView(groupedSection(p, "自动合并", R.drawable.ic_code, autoRows))
 
             // 文件已看
-            inner.addView(sectionTitle(p, "文件已看 ${files.size}"))
-            if (files.isEmpty()) inner.addView(textView("暂无文件变更。", 14f, p.textDim))
-            for (f in files) {
-                val viewed = f.viewedState == "VIEWED"
-                inner.addView(card(p).apply {
-                    addView(textView(f.path, 13f, p.text, bold = true, mono = true))
-                    addView(textView(
-                        "状态：${f.viewedState ?: "未看"}",
-                        13f, if (viewed) p.success else p.textDim,
-                    ))
-                    addView(spacer(6))
-                    addView(ghostButton(if (viewed) "标记未看" else "标记已看") {
+            if (files.isEmpty()) {
+                inner.addView(groupLabel(p, "文件已看", R.drawable.ic_file))
+                inner.addView(emptyState(p, "暂无文件变更。"))
+            } else {
+                inner.addView(groupedSection(
+                    p, "文件已看（${files.size}）", R.drawable.ic_file,
+                    files.map { f ->
+                        val viewed = f.viewedState == "VIEWED"
+                        navRow(
+                            p, R.drawable.ic_file, f.path,
+                            if (viewed) "标记未看" else "标记已看",
+                            trailing = f.viewedState ?: "未看",
+                        ) {
                         runBg(status, "处理中…", {
                             val id = api.pullNodeId(repo.owner, repo.name, pr.number)
                             api.setPullFileViewed(id, f.path, !viewed)
                             if (viewed) "已标记未看" else "已标记已看"
                         }) { load() }
-                    })
-                })
+                        }
+                    },
+                ))
             }
 
             // 合并队列
-            inner.addView(sectionTitle(p, "合并队列（${pr.baseRef}）"))
+            val queueRows = mutableListOf<View>()
             if (queue.isEmpty()) {
-                inner.addView(textView(
-                    "队列为空，或仓库未开启合并队列。",
-                    14f, p.textDim,
-                ))
+                queueRows.add(keyValueRow(p, "队列状态", "队列为空，或仓库未开启合并队列"))
             }
             for (e in queue) {
-                inner.addView(card(p).apply {
-                    addView(textView(
-                        listOfNotNull(
-                            e.position?.let { "位置 $it" },
-                            e.state,
-                            e.pullRequestNumber?.let { "#$it" },
-                            e.pullRequestTitle,
-                        ).joinToString(" · "),
-                        14f, p.text,
-                    ))
-                })
+                queueRows.add(keyValueRow(
+                    p,
+                    listOfNotNull(
+                        e.pullRequestNumber?.let { "#$it" },
+                        e.pullRequestTitle,
+                    ).joinToString(" · ").ifBlank { "队列条目" },
+                    listOfNotNull(
+                        e.position?.let { "位置 $it" },
+                        e.state,
+                    ).joinToString(" · "),
+                ))
             }
-            inner.addView(ghostButton("加入合并队列") {
+            queueRows.add(navRow(
+                p, R.drawable.ic_code, "加入合并队列", "加入 ${pr.baseRef} 合并队列",
+            ) {
                 confirm(
                     "加入合并队列",
                     "把 PR #${pr.number} 加入 ${pr.baseRef} 合并队列？",
@@ -493,13 +585,16 @@ fun MainActivity.pullAdvancedView(repo: Repo, pr: PullRequest): View {
                     }) { load() }
                 }
             })
-            inner.addView(ghostButton("移出合并队列") {
+            queueRows.add(navRow(p, R.drawable.ic_code, "移出合并队列", "从合并队列中移除此 PR") {
                 runBg(status, "处理中…", {
                     val id = api.pullNodeId(repo.owner, repo.name, pr.number)
                     api.dequeuePull(id)
                     "已移出合并队列"
                 }) { load() }
             })
+            inner.addView(groupedSection(
+                p, "合并队列（${pr.baseRef}）", R.drawable.ic_code, queueRows,
+            ))
             inner
         }
     }

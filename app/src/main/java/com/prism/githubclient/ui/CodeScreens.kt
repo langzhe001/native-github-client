@@ -10,13 +10,13 @@ import android.text.style.BackgroundColorSpan
 import android.text.style.ForegroundColorSpan
 import android.view.Gravity
 import android.view.View
-import android.widget.EditText
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import com.prism.githubclient.MainActivity
+import com.prism.githubclient.R
 import com.prism.githubclient.api.Repo
 import com.prism.githubclient.core.CodeSpan
 import com.prism.githubclient.core.CodeView
@@ -78,24 +78,42 @@ private fun buildHighlighted(
     return sb
 }
 
+// ---- DSH 分组骨架小件（本文件私有） ----
+
+/** 分组卡内的表单行：一行装一组字段，内边距对齐 navRow。 */
+private fun MainActivity.codeFormRow(build: LinearLayout.() -> Unit): View =
+    LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(16), dp(12), dp(16), dp(12))
+        tag = Palette.PAD_CARD_H
+        build()
+    }
+
 /** 增强文件页：图片预览 / Markdown 渲染 / 代码高亮三路。 */
 fun MainActivity.enhancedFileView(repo: Repo, path: String): View {
     val (scroll, col) = scrollColumn(p)
-    col.addView(ghostButton("在编辑器打开") { openRepoFileInEditor(repo, path) })
-    col.addView(ghostButton("编辑 / 重命名 / 删除") {
-        push("文件操作") { fileActionsView(repo, path) }
-    })
-    col.addView(ghostButton("Blame 逐行归属") { push("Blame") { blameView(repo, path) } })
-    col.addView(ghostButton("下载文件") {
-        enqueueDownload(
-            DownloadRecord(
-                id = "", kind = DownloadKind.REPO_FILE,
-                owner = repo.owner, repo = repo.name,
-                aux1 = path, aux2 = repo.defaultBranch,
-                fileName = path.substringAfterLast('/'),
+    col.addView(pageHeader(p, path.substringAfterLast('/'), "${repo.fullName} · $path"))
+    col.addView(groupedSection(p, "文件操作", R.drawable.ic_code, listOf(
+        navRow(p, R.drawable.ic_code, "在编辑器打开", "多标签编辑器中打开此文件") {
+            openRepoFileInEditor(repo, path)
+        },
+        navRow(p, R.drawable.ic_text, "编辑 / 重命名 / 删除", "文件操作") {
+            push("文件操作") { fileActionsView(repo, path) }
+        },
+        navRow(p, R.drawable.ic_person, "Blame 逐行归属", "每行最后修改者与提交") {
+            push("Blame") { blameView(repo, path) }
+        },
+        navRow(p, R.drawable.ic_download, "下载文件", "进下载中心流式下载") {
+            enqueueDownload(
+                DownloadRecord(
+                    id = "", kind = DownloadKind.REPO_FILE,
+                    owner = repo.owner, repo = repo.name,
+                    aux1 = path, aux2 = repo.defaultBranch,
+                    fileName = path.substringAfterLast('/'),
+                )
             )
-        )
-    })
+        },
+    )))
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     col.addView(holder)
     if (CodeView.isImageFile(path)) {
@@ -109,7 +127,7 @@ fun MainActivity.enhancedFileView(repo: Repo, path: String): View {
                 if (bmp == null) {
                     inner.addView(emptyState(p, "图片解码失败，可下载后查看"))
                 } else {
-                    inner.addView(card(p).apply {
+                    inner.addView(heroCard(p).apply {
                         addView(ImageView(this@enhancedFileView).apply {
                             setImageBitmap(bmp)
                             adjustViewBounds = true
@@ -119,9 +137,10 @@ fun MainActivity.enhancedFileView(repo: Repo, path: String): View {
                                 LinearLayout.LayoutParams.WRAP_CONTENT,
                             )
                         })
+                        addView(spacer(10))
                         addView(textView(
                             "${bmp.width}×${bmp.height} · ${bytes.size / 1024}KB",
-                            13f, p.textDim,
+                            Palette.T_CAPTION, p.textDim,
                         ))
                     })
                 }
@@ -147,7 +166,8 @@ fun MainActivity.enhancedFileView(repo: Repo, path: String): View {
 private fun MainActivity.outlineButton(text: String, language: String, scroll: ScrollView): View {
     val items = CodeView.outline(text, language)
     if (items.isEmpty()) return spacer(0)
-    return ghostButton("大纲（${items.size} 项）") {
+    return groupedSection(p, "大纲", R.drawable.ic_note, listOf(
+        navRow(p, R.drawable.ic_note, "文件大纲", "共 ${items.size} 项，点按跳转") {
         val labels = items.map {
             "${"  ".repeat((it.level - 1).coerceAtLeast(0))}${it.title}  ·  第 ${it.line + 1} 行"
         }.toTypedArray()
@@ -162,7 +182,8 @@ private fun MainActivity.outlineButton(text: String, language: String, scroll: S
             }
             .setNegativeButton("关闭", null)
             .show()
-    }
+        },
+    ))
 }
 
 /** 代码阅读器：查找栏 + 大纲 + 行号列 + 横向滚动高亮文本。 */
@@ -176,19 +197,14 @@ private fun MainActivity.codeReaderView(raw: String, path: String, scroll: Scrol
 
     val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     if (truncated) {
-        root.addView(textView(
+        root.addView(banner(
+            p,
             "文件较大，仅预览前 ${CodeView.HIGHLIGHT_MAX_CHARS / 1000}K 字符，完整内容请下载文件。",
-            13f, p.amber,
+            BannerKind.WARNING,
         ))
-        root.addView(spacer(6))
     }
     // 查找栏
-    val findInput = EditText(this).apply {
-        hint = "在文件中查找"
-        setTextColor(p.text); setHintTextColor(p.textFaint)
-        background = glass(p, Palette.R_INPUT)
-        setPadding(dp(12), dp(8), dp(12), dp(8))
-        textSize = 14f * ThemeRuntime.settings.textScale
+    val findInput = input(p, "在文件中查找").apply {
         layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
     }
     val findInfo = textView("", 13f, p.textDim)
@@ -245,13 +261,13 @@ private fun MainActivity.codeReaderView(raw: String, path: String, scroll: Scrol
             LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT,
         ).apply { leftMargin = dp(8) }
     })
-    root.addView(findRow)
-    root.addView(findInfo)
+    root.addView(groupedSection(p, "查找", R.drawable.ic_search, listOf(
+        codeFormRow {
+            addView(findRow)
+            addView(findInfo)
+        },
+    )))
     root.addView(outlineButton(text, language, scroll))
-    root.addView(textView(
-        "$language · $lineCount 行 · ${text.length} 字符", 12f, p.textFaint,
-    ))
-    root.addView(spacer(6))
 
     // 行号 + 代码横向滚动
     val lineNumbers = TextView(this).apply {
@@ -266,7 +282,7 @@ private fun MainActivity.codeReaderView(raw: String, path: String, scroll: Scrol
     render()
     val codeRow = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
-        background = glass(p, Palette.R_CARD)
+        tag = Palette.PAD_CARD_H
     }
     codeRow.addView(lineNumbers)
     codeRow.addView(HorizontalScrollView(this).apply {
@@ -274,6 +290,9 @@ private fun MainActivity.codeReaderView(raw: String, path: String, scroll: Scrol
         layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         addView(codeText)
     })
-    root.addView(codeRow)
+    root.addView(groupedSection(
+        p, "$language · $lineCount 行 · ${text.length} 字符", R.drawable.ic_code,
+        listOf(codeRow),
+    ))
     return root
 }

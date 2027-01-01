@@ -3,6 +3,7 @@ package com.prism.githubclient.ui
 import android.view.View
 import android.widget.LinearLayout
 import com.prism.githubclient.MainActivity
+import com.prism.githubclient.R
 import com.prism.githubclient.api.RunnerGroup
 import com.prism.githubclient.api.addOrgActionsSelectedRepo
 import com.prism.githubclient.api.addRepoToRunnerGroup
@@ -61,35 +62,31 @@ import com.prism.githubclient.core.ActionsTailLogic
 
 fun MainActivity.orgActionsHubView(org: String): View {
     val (scroll, col) = scrollColumn(p)
-    col.addView(textView(
+    col.addView(pageHeader(
+        p, "组织 Actions",
         "@$org · 以下功能多需组织管理员权限；无权限时各页如实显示失败原因。",
-        14f, p.textDim,
     ))
-    col.addView(spacer(10))
-    val entries = listOf(
-        Triple("组织 Actions 权限", "启用范围/选定仓库/选定清单/workflow 权限/保留期/fork 审批", {
-            push("组织 Actions 权限") { orgActionsPermsView(org) }
-        }),
-        Triple("组织缓存", "总用量、按仓库拆分、存储与保留上限", {
+    col.addView(groupedSection(p, "功能", R.drawable.ic_play, listOf(
+        navRow(
+            p, R.drawable.ic_key, "组织 Actions 权限",
+            "启用范围/选定仓库/选定清单/workflow 权限/保留期/fork 审批",
+        ) { push("组织 Actions 权限") { orgActionsPermsView(org) } },
+        navRow(p, R.drawable.ic_circle, "组织缓存", "总用量、按仓库拆分、存储与保留上限") {
             push("组织缓存") { orgCacheView(org) }
-        }),
-        Triple("组织自托管 Runner", "列表/删除、注册与移除 token、下载包信息", {
-            push("组织 Runner") { orgRunnersView(org) }
-        }),
-        Triple("Runner 组", "新建/编辑/删除、组内 Runner 与可访问仓库", {
-            push("Runner 组") { orgRunnerGroupsView(org) }
-        }),
-        Triple("用量统计", "Actions 分钟与共享存储账单用量（只读）", {
-            push("组织用量") { orgBillingView(org) }
-        }),
-    )
-    for ((title, desc, action) in entries) {
-        col.addView(card(p).apply {
-            addView(textView(title, 16f, p.text, bold = true))
-            addView(textView(desc, 14f, p.textDim))
-            setOnClickListener { action() }
-        })
-    }
+        },
+        navRow(
+            p, R.drawable.ic_play, "组织自托管 Runner",
+            "列表/删除、注册与移除 token、下载包信息",
+        ) { push("组织 Runner") { orgRunnersView(org) } },
+        navRow(
+            p, R.drawable.ic_book, "Runner 组",
+            "新建/编辑/删除、组内 Runner 与可访问仓库",
+        ) { push("Runner 组") { orgRunnerGroupsView(org) } },
+        navRow(
+            p, R.drawable.ic_bar, "用量统计",
+            "Actions 分钟与共享存储账单用量（只读）",
+        ) { push("组织用量") { orgBillingView(org) } },
+    )))
     return scroll
 }
 
@@ -122,12 +119,11 @@ fun MainActivity.orgActionsPermsView(org: String): View {
                         "sha_pinning_required", shaPinning,
                     )
                 } else null
-                inner.addView(card(p).apply {
-                    addView(textView("组织 Actions 启用范围", 16f, p.text, bold = true))
-                    addView(enabledPicker)
-                    addView(allowedPicker)
-                    shaPair?.let { addView(it.first) }
-                    addView(primaryButton("保存启用范围") {
+                val scopeRows = mutableListOf<View>()
+                scopeRows.add(enabledPicker)
+                scopeRows.add(allowedPicker)
+                shaPair?.let { scopeRows.add(it.first) }
+                scopeRows.add(actButtonRow(primaryButton("保存启用范围") {
                         confirm(
                             "保存组织 Actions 权限",
                             "启用范围：${enabledValue()}\nallowed_actions：${allowedValue()}" +
@@ -144,8 +140,10 @@ fun MainActivity.orgActionsPermsView(org: String): View {
                                 "已保存组织 Actions 启用范围"
                             }) { load() }
                         }
-                    })
-                })
+                }))
+                inner.addView(groupedSection(
+                    p, "组织 Actions 启用范围", R.drawable.ic_play, scopeRows,
+                ))
             } catch (e: Exception) {
                 inner.addView(actErrorCard("组织 Actions 权限", e))
             }
@@ -158,20 +156,19 @@ fun MainActivity.orgActionsPermsView(org: String): View {
                     minLines = 2,
                 )
                 val addInput = input(p, "要加入的仓库 ID", mono = true)
-                inner.addView(card(p).apply {
-                    addView(textView("选定启用仓库", 16f, p.text, bold = true))
-                    addView(textView(
-                        "仅启用范围为 selected 时生效。当前 ${selected.size} 个：",
-                        13f, p.textDim,
-                    ))
-                    if (selected.isEmpty()) {
-                        addView(textView("暂无选定仓库", 14f, p.textDim))
-                    }
-                    for (repo in selected) {
-                        addView(textView(
-                            "${repo.fullName}（ID ${repo.id}）", 14f, p.text,
-                        ))
-                        addView(ghostButton("移出选定 ${repo.fullName}") {
+                val selectedRows = mutableListOf<View>()
+                selectedRows.add(actDescRow(
+                    "仅启用范围为 selected 时生效。当前 ${selected.size} 个。",
+                ))
+                if (selected.isEmpty()) {
+                    selectedRows.add(keyValueRow(p, "选定仓库", "暂无"))
+                }
+                for (repo in selected) {
+                    selectedRows.add(navRow(
+                        p, R.drawable.ic_repo, repo.fullName,
+                        "ID ${repo.id} · 移出选定名单",
+                        trailing = "移出", danger = true,
+                    ) {
                             confirm(
                                 "移出选定仓库",
                                 "把 ${repo.fullName} 移出 Actions 选定启用名单？" +
@@ -183,11 +180,13 @@ fun MainActivity.orgActionsPermsView(org: String): View {
                                     "已移出 ${repo.fullName}"
                                 }) { load() }
                             }
-                        })
-                    }
+                    })
+                }
+                selectedRows.add(actPadRow {
                     addView(fieldLabel(p, "整表设置（仓库 ID 列表）"))
                     addView(idsInput)
-                    addView(primaryButton("整表保存选定仓库") {
+                })
+                selectedRows.add(actButtonRow(primaryButton("整表保存选定仓库") {
                         val ids = ActionsTailLogic.parseIdList(idsInput.text.toString())
                         if (ids == null) {
                             status.text = "仓库 ID 列表格式不对：逗号分隔的正整数"
@@ -203,21 +202,27 @@ fun MainActivity.orgActionsPermsView(org: String): View {
                                 "已保存选定启用仓库（${ids.size} 个）"
                             }) { load() }
                         }
-                    })
+                }))
+                selectedRows.add(actPadRow {
                     addView(fieldLabel(p, "加入单个仓库（ID）"))
                     addView(addInput)
-                    addView(ghostButton("加入选定") {
+                })
+                selectedRows.add(navRow(
+                    p, R.drawable.ic_repo, "加入选定", "把上方仓库 ID 加入选定名单",
+                ) {
                         val id = addInput.text.toString().trim().toLongOrNull()
                         if (id == null || id <= 0) {
                             status.text = "仓库 ID 必须是正整数"
-                            return@ghostButton
+                            return@navRow
                         }
                         runBg(status, "正在加入…", {
                             api.addOrgActionsSelectedRepo(org, id)
                             "已加入仓库 ID $id"
                         }) { load() }
-                    })
                 })
+                inner.addView(groupedSection(
+                    p, "选定启用仓库", R.drawable.ic_repo, selectedRows,
+                ))
             } catch (e: Exception) {
                 inner.addView(actErrorCard("选定启用仓库", e))
             }
@@ -258,11 +263,13 @@ fun MainActivity.orgActionsPermsView(org: String): View {
             inner
         }
     }
-    col.addView(textView(
+    col.addView(pageHeader(
+        p, "组织 Actions 权限",
         "@$org · 需要组织管理员权限；保存后自动回读。",
-        14f, p.textDim,
     ))
-    col.addView(ghostButton("刷新组织权限") { load() })
+    col.addView(groupedSection(p, "操作", R.drawable.ic_key, listOf(
+        navRow(p, R.drawable.ic_key, "刷新组织权限", "重新读取全部组织权限") { load() },
+    )))
     col.addView(holder)
     col.addView(status)
     load()
@@ -281,37 +288,38 @@ fun MainActivity.orgCacheView(org: String): View {
             val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             try {
                 val usage = api.orgCacheUsage(org)
-                inner.addView(card(p).apply {
-                    addView(textView("组织缓存总用量", 16f, p.text, bold = true))
-                    addView(textView(
-                        "活跃缓存 ${usage.long("total_active_caches_count") ?: 0} 个 · " +
+                inner.addView(groupedSection(p, "组织缓存总用量", R.drawable.ic_circle, listOf(
+                    keyValueRow(
+                        p, "活跃缓存",
+                        "${usage.long("total_active_caches_count") ?: 0} 个 · " +
                             ActionsTailLogic.fmtBytes(
                                 usage.long("total_active_caches_size_in_bytes") ?: 0,
-                            ) + "（约 5 分钟刷新一次）",
-                        14f, p.text,
-                    ))
-                })
+                            ),
+                    ),
+                    actDescRow("用量约 5 分钟刷新一次。"),
+                )))
             } catch (e: Exception) {
                 inner.addView(actErrorCard("组织缓存用量", e))
             }
             try {
                 val byRepo = api.orgCacheUsageByRepo(org)
-                inner.addView(card(p).apply {
-                    addView(textView("按仓库拆分", 16f, p.text, bold = true))
-                    if (byRepo.isEmpty()) {
-                        addView(textView("暂无仓库缓存用量", 14f, p.textDim))
-                    }
-                    for (row in byRepo) {
-                        addView(textView(
-                            "${row.str("full_name") ?: ""} · " +
+                if (byRepo.isEmpty()) {
+                    inner.addView(groupLabel(p, "按仓库拆分", R.drawable.ic_repo))
+                    inner.addView(emptyState(p, "暂无仓库缓存用量"))
+                } else {
+                    inner.addView(groupedSection(
+                        p, "按仓库拆分（${byRepo.size}）", R.drawable.ic_repo,
+                        byRepo.map { row ->
+                            keyValueRow(
+                                p, row.str("full_name") ?: "",
                                 "${row.long("active_caches_count") ?: 0} 个 · " +
-                                ActionsTailLogic.fmtBytes(
-                                    row.long("active_caches_size_in_bytes") ?: 0,
-                                ),
-                            14f, p.text,
-                        ))
-                    }
-                })
+                                    ActionsTailLogic.fmtBytes(
+                                        row.long("active_caches_size_in_bytes") ?: 0,
+                                    ),
+                            )
+                        },
+                    ))
+                }
             } catch (e: Exception) {
                 inner.addView(actErrorCard("按仓库缓存用量", e))
             }
@@ -323,14 +331,16 @@ fun MainActivity.orgCacheView(org: String): View {
                 setRetention = { days -> api.setOrgCacheRetentionLimit(org, days) },
                 reload = { load() },
             ))
-            inner.addView(textView(
-                "单个缓存的列表与删除在各仓库的 Actions 缓存页操作。",
-                13f, p.textDim,
+            inner.addView(banner(
+                p, "单个缓存的列表与删除在各仓库的 Actions 缓存页操作。",
             ))
             inner
         }
     }
-    col.addView(ghostButton("刷新组织缓存") { load() })
+    col.addView(pageHeader(p, "组织缓存", "@$org · 总用量、按仓库拆分与上限。"))
+    col.addView(groupedSection(p, "操作", R.drawable.ic_circle, listOf(
+        navRow(p, R.drawable.ic_circle, "刷新组织缓存", "重新读取用量与上限") { load() },
+    )))
     col.addView(holder)
     col.addView(status)
     load()
@@ -359,29 +369,32 @@ fun MainActivity.orgRunnerGroupsView(org: String): View {
         async(holder) {
             val groups = api.orgRunnerGroups(org)
             val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            if (groups.isEmpty()) inner.addView(textView("暂无 Runner 组", 15f, p.textDim))
-            for (group in groups) {
-                inner.addView(card(p).apply {
-                    addView(textView(group.name, 16f, p.text, bold = true))
-                    addView(textView(
-                        "可见性 ${group.visibility}" +
-                            (if (group.isDefault) " · 默认组" else "") +
-                            (if (group.allowsPublicRepositories) " · 允许公开仓" else ""),
-                        13f, p.textDim,
-                    ))
-                    setOnClickListener {
-                        push(group.name) { orgRunnerGroupDetailView(org, group) }
-                    }
-                })
+            if (groups.isEmpty()) {
+                inner.addView(emptyState(p, "暂无 Runner 组"))
+            } else {
+                inner.addView(groupedSection(
+                    p, "Runner 组（${groups.size}）", R.drawable.ic_book,
+                    groups.map { group ->
+                        navRow(
+                            p, R.drawable.ic_book, group.name,
+                            "可见性 ${group.visibility}" +
+                                (if (group.isDefault) " · 默认组" else "") +
+                                (if (group.allowsPublicRepositories) " · 允许公开仓" else ""),
+                            trailing = if (group.isDefault) "默认" else null,
+                        ) { push(group.name) { orgRunnerGroupDetailView(org, group) } }
+                    },
+                ))
             }
             inner
         }
     }
-    col.addView(textView(
+    col.addView(pageHeader(
+        p, "Runner 组",
         "@$org · Runner 组控制哪些仓库可使用组内自托管 Runner。需要组织管理员权限。",
-        14f, p.textDim,
     ))
-    col.addView(ghostButton("刷新 Runner 组") { load() })
+    col.addView(groupedSection(p, "操作", R.drawable.ic_book, listOf(
+        navRow(p, R.drawable.ic_book, "刷新 Runner 组", "重新读取 Runner 组列表") { load() },
+    )))
     col.addView(holder)
     // 新建组表单
     val nameInput = input(p, "组名，如 linux-builders", mono = true)
@@ -396,16 +409,18 @@ fun MainActivity.orgRunnerGroupsView(org: String): View {
     val repoIdsInput = input(
         p, "选定仓库 ID 列表（visibility=selected 时，逗号分隔）", mono = true,
     )
-    col.addView(sectionTitle(p, "新建 Runner 组"))
-    col.addView(card(p).apply {
-        addView(fieldLabel(p, "组名"))
-        addView(nameInput)
-        addView(visPicker)
-        addView(publicRow)
-        addView(fieldLabel(p, "选定仓库 ID"))
-        addView(repoIdsInput)
-        addView(spacer(8))
-        addView(primaryButton("新建 Runner 组") {
+    col.addView(groupedSection(p, "新建 Runner 组", R.drawable.ic_book, listOf(
+        actPadRow {
+            addView(fieldLabel(p, "组名"))
+            addView(nameInput)
+        },
+        visPicker,
+        publicRow,
+        actPadRow {
+            addView(fieldLabel(p, "选定仓库 ID"))
+            addView(repoIdsInput)
+        },
+        actButtonRow(primaryButton("新建 Runner 组") {
             val name = nameInput.text.toString().trim()
             if (name.isEmpty()) {
                 status.text = "组名不能为空"
@@ -429,8 +444,8 @@ fun MainActivity.orgRunnerGroupsView(org: String): View {
                     "已新建 Runner 组 ${group.name}"
                 }) { load() }
             }
-        })
-    })
+        }),
+    )))
     col.addView(status)
     load()
     return scroll
@@ -459,17 +474,40 @@ fun MainActivity.orgRunnerGroupDetailView(org: String, group0: RunnerGroup): Vie
                 p, "允许公开仓库使用", "allows_public_repositories",
                 group.allowsPublicRepositories,
             )
-            inner.addView(card(p).apply {
-                addView(textView(
-                    group.name + if (group.isDefault) "（默认组）" else "",
-                    17f, p.text, bold = true,
-                ))
+            inner.addView(heroCard(p).apply {
+                addView(textView(group.name, 17f, p.text, bold = true))
+                addView(spacer(6))
+                addView(LinearLayout(this@orgRunnerGroupDetailView).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    addView(badge(
+                        p, "可见性 ${group.visibility}", p.accentSoft, p.accent,
+                    ).apply {
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.WRAP_CONTENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT,
+                        ).apply { rightMargin = dp(6) }
+                    })
+                    if (group.isDefault) {
+                        addView(badge(p, "默认组", p.successSoft, p.success).apply {
+                            layoutParams = LinearLayout.LayoutParams(
+                                LinearLayout.LayoutParams.WRAP_CONTENT,
+                                LinearLayout.LayoutParams.WRAP_CONTENT,
+                            ).apply { rightMargin = dp(6) }
+                        })
+                    }
+                    if (group.allowsPublicRepositories) {
+                        addView(badge(p, "允许公开仓", p.amberSoft, p.amber))
+                    }
+                })
+            })
+            val settingRows = mutableListOf<View>()
+            settingRows.add(actPadRow {
                 addView(fieldLabel(p, "组名"))
                 addView(nameInput)
-                addView(visPicker)
-                addView(publicRow)
-                addView(spacer(8))
-                addView(primaryButton("保存组设置") {
+            })
+            settingRows.add(visPicker)
+            settingRows.add(publicRow)
+            settingRows.add(actButtonRow(primaryButton("保存组设置") {
                     val name = nameInput.text.toString().trim()
                     if (name.isEmpty()) {
                         status.text = "组名不能为空"
@@ -488,9 +526,12 @@ fun MainActivity.orgRunnerGroupDetailView(org: String, group0: RunnerGroup): Vie
                             "已保存 Runner 组设置"
                         }) { load() }
                     }
-                })
-                if (!group.isDefault) {
-                    addView(dangerButton(p, "删除该 Runner 组") {
+            }))
+            if (!group.isDefault) {
+                settingRows.add(navRow(
+                    p, R.drawable.ic_book, "删除该 Runner 组",
+                    "组内 Runner 将回到默认组", danger = true,
+                ) {
                         confirm(
                             "删除 Runner 组",
                             "删除 Runner 组「${group.name}」？组内 Runner 将回到默认组，" +
@@ -512,9 +553,9 @@ fun MainActivity.orgRunnerGroupDetailView(org: String, group0: RunnerGroup): Vie
                                 }
                             }.start()
                         }
-                    })
-                }
-            })
+                })
+            }
+            inner.addView(groupedSection(p, "组设置", R.drawable.ic_book, settingRows))
             // 组内 Runner
             val runnerIdsInput = input(
                 p, "Runner ID 列表，逗号分隔",
@@ -522,15 +563,16 @@ fun MainActivity.orgRunnerGroupDetailView(org: String, group0: RunnerGroup): Vie
                 minLines = 2,
             )
             val addRunnerInput = input(p, "要加入的 Runner ID", mono = true)
-            inner.addView(card(p).apply {
-                addView(textView("组内 Runner（${runners.size}）", 16f, p.text, bold = true))
-                if (runners.isEmpty()) addView(textView("组内暂无 Runner", 14f, p.textDim))
-                for (runner in runners) {
-                    addView(textView(
-                        "${runner.name}（ID ${runner.id}）· ${runner.os} · ${runner.status}",
-                        14f, p.text,
-                    ))
-                    addView(ghostButton("移出组 ${runner.name}") {
+            val runnerRows = mutableListOf<View>()
+            if (runners.isEmpty()) {
+                runnerRows.add(keyValueRow(p, "组内 Runner", "暂无"))
+            }
+            for (runner in runners) {
+                runnerRows.add(navRow(
+                    p, R.drawable.ic_play, runner.name,
+                    "ID ${runner.id} · ${runner.os} · ${runner.status} · 移出组",
+                    trailing = "移出", danger = true,
+                ) {
                         confirm(
                             "移出 Runner 组",
                             "把 Runner「${runner.name}」移出组「${group.name}」？",
@@ -541,11 +583,13 @@ fun MainActivity.orgRunnerGroupDetailView(org: String, group0: RunnerGroup): Vie
                                 "已移出 ${runner.name}"
                             }) { load() }
                         }
-                    })
-                }
+                })
+            }
+            runnerRows.add(actPadRow {
                 addView(fieldLabel(p, "整表设置（Runner ID 列表）"))
                 addView(runnerIdsInput)
-                addView(primaryButton("整表保存组内 Runner") {
+            })
+            runnerRows.add(actButtonRow(primaryButton("整表保存组内 Runner") {
                     val ids = ActionsTailLogic.parseIdList(runnerIdsInput.text.toString())
                     if (ids == null) {
                         status.text = "Runner ID 列表格式不对：逗号分隔的正整数"
@@ -561,21 +605,27 @@ fun MainActivity.orgRunnerGroupDetailView(org: String, group0: RunnerGroup): Vie
                             "已保存组内 Runner（${ids.size} 个）"
                         }) { load() }
                     }
-                })
+            }))
+            runnerRows.add(actPadRow {
                 addView(fieldLabel(p, "加入单个 Runner（ID）"))
                 addView(addRunnerInput)
-                addView(ghostButton("加入组") {
+            })
+            runnerRows.add(navRow(
+                p, R.drawable.ic_play, "加入组", "把上方 Runner ID 加入此组",
+            ) {
                     val id = addRunnerInput.text.toString().trim().toLongOrNull()
                     if (id == null || id <= 0) {
                         status.text = "Runner ID 必须是正整数"
-                        return@ghostButton
+                        return@navRow
                     }
                     runBg(status, "正在加入…", {
                         api.addRunnerToGroup(org, group.id, id)
                         "已加入 Runner ID $id"
                     }) { load() }
-                })
             })
+            inner.addView(groupedSection(
+                p, "组内 Runner（${runners.size}）", R.drawable.ic_play, runnerRows,
+            ))
             // 组可访问仓库
             val repoIdsInput = input(
                 p, "仓库 ID 列表，逗号分隔",
@@ -583,22 +633,25 @@ fun MainActivity.orgRunnerGroupDetailView(org: String, group0: RunnerGroup): Vie
                 minLines = 2,
             )
             val addRepoInput = input(p, "要加入的仓库 ID", mono = true)
-            inner.addView(card(p).apply {
-                addView(textView("组可访问仓库（${repos.size}）", 16f, p.text, bold = true))
-                addView(textView(
-                    "仅可见性为 selected 时按此名单限制；all 时全部仓库可用。",
-                    13f, p.textDim,
+            val repoRows = mutableListOf<View>()
+            repoRows.add(actDescRow(
+                "仅可见性为 selected 时按此名单限制；all 时全部仓库可用。",
+            ))
+            reposResult.exceptionOrNull()?.let {
+                repoRows.add(actDescRow(
+                    "仓库名单读取失败：${it.message}（整表保存前请先确认名单）",
+                    p.danger,
                 ))
-                reposResult.exceptionOrNull()?.let {
-                    addView(textView(
-                        "仓库名单读取失败：${it.message}（整表保存前请先确认名单）",
-                        13f, p.danger,
-                    ))
-                }
-                if (repos.isEmpty()) addView(textView("暂无选定仓库", 14f, p.textDim))
-                for (repo in repos) {
-                    addView(textView("${repo.fullName}（ID ${repo.id}）", 14f, p.text))
-                    addView(ghostButton("移出可访问 ${repo.fullName}") {
+            }
+            if (repos.isEmpty()) {
+                repoRows.add(keyValueRow(p, "选定仓库", "暂无"))
+            }
+            for (repo in repos) {
+                repoRows.add(navRow(
+                    p, R.drawable.ic_repo, repo.fullName,
+                    "ID ${repo.id} · 移出可访问名单",
+                    trailing = "移出", danger = true,
+                ) {
                         confirm(
                             "移出可访问仓库",
                             "把 ${repo.fullName} 移出组「${group.name}」可访问名单？",
@@ -609,11 +662,13 @@ fun MainActivity.orgRunnerGroupDetailView(org: String, group0: RunnerGroup): Vie
                                 "已移出 ${repo.fullName}"
                             }) { load() }
                         }
-                    })
-                }
+                })
+            }
+            repoRows.add(actPadRow {
                 addView(fieldLabel(p, "整表设置（仓库 ID 列表）"))
                 addView(repoIdsInput)
-                addView(primaryButton("整表保存可访问仓库") {
+            })
+            repoRows.add(actButtonRow(primaryButton("整表保存可访问仓库") {
                     val ids = ActionsTailLogic.parseIdList(repoIdsInput.text.toString())
                     if (ids == null) {
                         status.text = "仓库 ID 列表格式不对：逗号分隔的正整数"
@@ -629,25 +684,36 @@ fun MainActivity.orgRunnerGroupDetailView(org: String, group0: RunnerGroup): Vie
                             "已保存可访问仓库（${ids.size} 个）"
                         }) { load() }
                     }
-                })
+            }))
+            repoRows.add(actPadRow {
                 addView(fieldLabel(p, "加入单个仓库（ID）"))
                 addView(addRepoInput)
-                addView(ghostButton("加入可访问") {
+            })
+            repoRows.add(navRow(
+                p, R.drawable.ic_repo, "加入可访问", "把上方仓库 ID 加入可访问名单",
+            ) {
                     val id = addRepoInput.text.toString().trim().toLongOrNull()
                     if (id == null || id <= 0) {
                         status.text = "仓库 ID 必须是正整数"
-                        return@ghostButton
+                        return@navRow
                     }
                     runBg(status, "正在加入…", {
                         api.addRepoToRunnerGroup(org, group.id, id)
                         "已加入仓库 ID $id"
                     }) { load() }
-                })
             })
+            inner.addView(groupedSection(
+                p, "组可访问仓库（${repos.size}）", R.drawable.ic_repo, repoRows,
+            ))
             inner
         }
     }
-    col.addView(ghostButton("刷新组详情") { load() })
+    col.addView(pageHeader(p, group0.name, "@$org · Runner 组详情"))
+    col.addView(groupedSection(p, "操作", R.drawable.ic_book, listOf(
+        navRow(p, R.drawable.ic_book, "刷新组详情", "重新读取组设置、Runner 与仓库") {
+            load()
+        },
+    )))
     col.addView(holder)
     col.addView(status)
     load()
@@ -665,35 +731,38 @@ fun MainActivity.orgBillingView(org: String): View {
             val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             try {
                 val billing = api.orgBillingActions(org)
-                inner.addView(card(p).apply {
-                    addView(textView("Actions 分钟用量", 16f, p.text, bold = true))
-                    ActionsTailLogic.billingActionsLines(billing).forEach {
-                        addView(textView(it, 14f, p.text))
-                    }
-                })
+                val lines = ActionsTailLogic.billingActionsLines(billing)
+                inner.addView(groupedSection(
+                    p, "Actions 分钟用量", R.drawable.ic_bar,
+                    if (lines.isEmpty()) listOf(keyValueRow(p, "用量", "暂无数据"))
+                    else lines.map { actDescRow(it, p.text) },
+                ))
             } catch (e: Exception) {
                 inner.addView(actErrorCard("Actions 用量", e))
             }
             try {
                 val storage = api.orgBillingSharedStorage(org)
-                inner.addView(card(p).apply {
-                    addView(textView("共享存储用量", 16f, p.text, bold = true))
-                    ActionsTailLogic.billingStorageLines(storage).forEach {
-                        addView(textView(it, 14f, p.text))
-                    }
-                })
+                val lines = ActionsTailLogic.billingStorageLines(storage)
+                inner.addView(groupedSection(
+                    p, "共享存储用量", R.drawable.ic_circle,
+                    if (lines.isEmpty()) listOf(keyValueRow(p, "用量", "暂无数据"))
+                    else lines.map { actDescRow(it, p.text) },
+                ))
             } catch (e: Exception) {
                 inner.addView(actErrorCard("共享存储用量", e))
             }
-            inner.addView(textView(
+            inner.addView(banner(
+                p,
                 "用量为只读统计；付款方式与套餐变更无公开 API，请在网页版设置处理。" +
                     "仓库级用量见各运行/工作流的 timing。",
-                13f, p.textDim,
             ))
             inner
         }
     }
-    col.addView(ghostButton("刷新用量") { load() })
+    col.addView(pageHeader(p, "组织用量", "@$org · Actions 分钟与共享存储（只读）。"))
+    col.addView(groupedSection(p, "操作", R.drawable.ic_bar, listOf(
+        navRow(p, R.drawable.ic_bar, "刷新用量", "重新读取账单用量") { load() },
+    )))
     col.addView(holder)
     load()
     return scroll

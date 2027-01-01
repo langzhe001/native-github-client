@@ -1,5 +1,6 @@
 package com.prism.githubclient.ui
 
+import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -220,7 +221,13 @@ private fun MainActivity.actionsSettingsCard(repo: Repo, status: TextView): View
     rows.add(enabledRow)
     rows.add(writeRow)
     rows.add(approveRow)
-    rows.add(saveBtn)
+    rows.add(LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(16), dp(12), dp(16), dp(12))
+        tag = Palette.PAD_CARD_H
+        (saveBtn.layoutParams as? LinearLayout.LayoutParams)?.bottomMargin = 0
+        addView(saveBtn)
+    })
     return groupedSection(p, "仓库级设置", R.drawable.ic_check, rows)
 }
 
@@ -346,10 +353,31 @@ fun MainActivity.runDetailView(repo: Repo, run: WorkflowRun): View {
         "分支 ${run.branch ?: "未知"} · 事件 ${run.event ?: "未知"} · 运行 ID ${run.id}",
     ))
     col.addView(heroCard(p).apply {
-        addView(textView(
-            stateText(run.status, run.conclusion), 17f,
-            stateColor(run.status, run.conclusion), bold = true,
-        ))
+        addView(LinearLayout(this@runDetailView).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(textView(
+                stateText(run.status, run.conclusion), 17f,
+                stateColor(run.status, run.conclusion), bold = true,
+            ).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f,
+                )
+            })
+            addView(badge(
+                p, stateText(run.status, run.conclusion),
+                when (run.conclusion ?: run.status) {
+                    "success" -> p.successSoft
+                    "failure", "timed_out", "startup_failure", "action_required" ->
+                        p.dangerSoft
+                    "in_progress", "queued", "waiting", "pending", "requested" ->
+                        p.accentSoft
+                    else -> p.surfaceMuted
+                },
+                stateColor(run.status, run.conclusion),
+            ))
+        })
+        addView(spacer(6))
         addView(textView("创建 ${fmtRunTime(run.createdAt)}", 13f, p.textDim))
         addView(textView("上方为列表快照，状态变化请点刷新查看 jobs。", 12f, p.textDim))
     })
@@ -527,17 +555,17 @@ private fun MainActivity.jobLogView(repo: Repo, job: Job): View {
             .replace(Regex("\u001B\\[[0-9;]*[A-Za-z]"), "")
         val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         if (raw.isEmpty()) {
-            inner.addView(textView("日志为空", 15f, p.textDim))
+            inner.addView(emptyState(p, "日志为空"))
         } else {
             if (raw.length > JOB_LOG_MAX_CHARS) {
-                inner.addView(card(p).apply {
-                    addView(textView(
-                        "日志共 ${raw.length} 字符，仅显示前 $JOB_LOG_MAX_CHARS 字符（已截断）。" +
-                            "完整日志请在运行详情下载全部日志 zip。",
-                        13f, p.danger,
-                    ))
-                })
+                inner.addView(banner(
+                    p,
+                    "日志共 ${raw.length} 字符，仅显示前 $JOB_LOG_MAX_CHARS 字符（已截断）。" +
+                        "完整日志请在运行详情下载全部日志 zip。",
+                    BannerKind.WARNING,
+                ))
             }
+            inner.addView(groupLabel(p, "日志内容", R.drawable.ic_note))
             inner.addView(card(p).apply {
                 addView(textView(raw.take(JOB_LOG_MAX_CHARS), 12f, p.text, mono = true))
             })
