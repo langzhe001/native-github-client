@@ -19,8 +19,8 @@ android {
         applicationId "com.prism.githubclient"
         minSdk 31
         targetSdk 34
-        versionCode 47
-        versionName "0.34.3"
+        versionCode 48
+        versionName "0.35.0"
         // 占位符不进包：未注入真实 client_id 时为空串（登录页走降级提示）
         def oauthId = (findProperty('oauthClientId') ?: '').toString()
         if (oauthId == 'REPLACE_ON_MAIN_SIDE') oauthId = ''

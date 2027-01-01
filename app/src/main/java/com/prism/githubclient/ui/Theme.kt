@@ -17,13 +17,15 @@ import android.widget.TextView
 import com.prism.githubclient.core.ThemeSettingsLogic
 
 /**
- * 设计令牌：dsh-Go 设计语言在本客户端的落点（Slice B 收敛，公开 API 只增不改）。
- * - 冷静低饱和「雾蓝玻璃」：浅灰底、白色 20dp 分组卡、雾蓝强调色（柔和档
- *   #5E8CC7/#7AA2E0 为默认气质；鲜明/黑白档仍由用户在主题页自选）；
+ * 设计令牌：DSH Go 设置页截图在本客户端的落点（公开 API 只增不改）。
+ * - 雾蓝柔渐变底（浅 #DFEAFB -> #F3F6FC / 深 #242C3B -> #161A22）、
+ *   白色 24dp 大圆角分组卡、分区小标题、彩色圆形图标片（[Palette.chipColors]）、
+ *   蓝色强调（浅鲜明 #3565D6 / 深 #7AA2E0；柔和/黑白档仍由用户在主题页自选）；
  * - 液态玻璃只用于悬浮层（悬浮底栏/顶栏胶囊/弹窗/悬浮按钮，见 [floatingGlass]），
- *   内容区（页面底/分组卡/列表行）一律实底（见 [glass]/[bgGradient]），保可读性；
- * - 分区标题（小图标+灰色粗字）、行内图标片+标题/副标题+右侧值/箭头、
- *   发丝分隔线左侧缩进对齐文字、大标题页眉、中文文案、无 emoji。
+ *   内容区分组卡/列表行一律实底白卡（见 [glass]），页面底走真实渐变
+ *   （见 [bgGradient]，玻璃「无」时令牌层退化为纯色）；
+ * - 分区小标题（12.5sp 粗体弱色、无图标）、行内彩色图标片+标题/副标题+
+ *   右侧值/箭头、发丝分隔线左侧缩进对齐文字、20sp 页眉、中文文案、无 emoji。
  * 颜色令牌由 core.ThemeSettingsLogic 按用户主题设置推导（模式/纯黑/底栏/
  * 液态玻璃/字体/文本缩放/配色）；字阶/间距/圆角令牌见 [Palette] companion，
  * 新代码引用令牌，不再散写魔法数。
@@ -93,12 +95,42 @@ class Palette(
         ThemeSettingsLogic.Glass.EXTREME -> 18
     }
 
+    /**
+     * 彩色图标片配色（DSH 设置页行图标）：8 组身份色，seed 确定性取模
+     * （navRow 传 iconRes，同一图标恒同色）。浅色粉彩底+饱和前景，
+     * 深色压暗实底+提亮前景；黑白配色档全部中性（surfaceMuted/textDim）。
+     * 返回 (底色, 前景色)。
+     */
+    fun chipColors(seed: Int): Pair<Int, Int> {
+        if (settings.color == ThemeSettingsLogic.ColorStyle.MONO) {
+            return surfaceMuted to textDim
+        }
+        return when (((seed % 8) + 8) % 8) {
+            0 -> if (dark) Color.rgb(46, 60, 95) to Color.rgb(169, 198, 255)
+                 else Color.rgb(220, 232, 255) to Color.rgb(53, 101, 214) // 蓝 #DCE8FF/#3565D6
+            1 -> if (dark) Color.rgb(59, 51, 88) to Color.rgb(196, 181, 253)
+                 else Color.rgb(230, 222, 255) to Color.rgb(107, 79, 196) // 紫 #E6DEFF/#6B4FC4
+            2 -> if (dark) Color.rgb(74, 46, 61) to Color.rgb(249, 168, 201)
+                 else Color.rgb(255, 224, 234) to Color.rgb(194, 67, 123) // 粉 #FFE0EA/#C2437B
+            3 -> if (dark) Color.rgb(74, 52, 40) to Color.rgb(255, 179, 138)
+                 else Color.rgb(255, 227, 214) to Color.rgb(198, 90, 46) // 珊瑚 #FFE3D6/#C65A2E
+            4 -> if (dark) Color.rgb(74, 61, 34) to Color.rgb(245, 214, 123)
+                 else Color.rgb(255, 240, 204) to Color.rgb(154, 107, 18) // 琥珀 #FFF0CC/#9A6B12
+            5 -> if (dark) Color.rgb(39, 68, 53) to Color.rgb(143, 214, 172)
+                 else Color.rgb(217, 240, 225) to Color.rgb(46, 125, 82) // 绿 #D9F0E1/#2E7D52
+            6 -> if (dark) Color.rgb(35, 66, 62) to Color.rgb(126, 221, 210)
+                 else Color.rgb(211, 242, 238) to Color.rgb(23, 126, 115) // 青绿 #D3F2EE/#177E73
+            else -> if (dark) Color.rgb(38, 64, 79) to Color.rgb(142, 208, 245)
+                 else Color.rgb(214, 238, 255) to Color.rgb(31, 111, 168) // 青 #D6EEFF/#1F6FA8
+        }
+    }
+
     companion object {
         // 圆角（dp）
-        const val R_CARD = 20
-        const val R_ROW = 14
+        const val R_CARD = 24
+        const val R_ROW = 16
         const val R_INPUT = 12
-        const val R_CHIP = 9
+        const val R_CHIP = 12
         const val R_BAR = 32
         const val R_BUTTON = 999
         const val R_PILL = 999
@@ -107,27 +139,28 @@ class Palette(
         const val PAD_CARD_H = 16
         const val PAD_CARD_TOP = 14
         const val PAD_CARD_BOTTOM = 13
-        const val GAP_CARD = 12
+        const val GAP_CARD = 14
         const val SPACE_XS = 4
         const val SPACE_S = 8
         const val SPACE_M = 12
         const val SPACE_L = 16
         const val SPACE_XL = 24
         // 行与触摸目标（dp）
-        const val ROW_MIN_H = 54
+        const val ROW_MIN_H = 56
         const val TOUCH_MIN_H = 48
-        const val ICON_CHIP = 32
-        const val ICON = 19
+        const val ICON_CHIP = 36
+        const val ICON = 20
         const val ICON_GAP = 12
         // 字阶（sp，实际渲染再乘用户文本缩放）
         const val T_DISPLAY = 28f
         const val T_TITLE = 20f
         const val T_HEADLINE = 16f
-        const val T_BODY = 15f
+        const val T_BODY = 15.5f
         const val T_BODY_SMALL = 13.5f
         const val T_CAPTION = 13f
         const val T_LABEL = 14f
         const val T_BADGE = 11f
+        const val T_MINI_TITLE = 12.5f
     }
 }
 
@@ -177,7 +210,8 @@ fun Context.rounded(color: Int, radiusDp: Int = Palette.R_ROW, stroke: Int? = nu
     }
 
 /**
- * 内容卡面：实底冷静配色（玻璃只用悬浮层，内容区保可读性）。
+ * 内容卡面：实底白卡（深色石板面）24dp 大圆角 + divider 发丝描边
+ * （玻璃只用悬浮层，内容区保可读性）。
  * 玻璃档位不改变内容卡，只影响底栏/顶栏/弹窗等悬浮层。
  * 名字保留兼容全站调用；新代码可用 [contentCardBg] 表意。
  */
@@ -212,12 +246,13 @@ fun Context.floatingGlass(p: Palette, radiusDp: Int = Palette.R_BAR): GradientDr
 }
 
 /**
- * 页面底：内容区实底纯色（不再铺蓝渐变洗全屏，雾蓝只留在悬浮玻璃层与强调色）。
- * 名字保留兼容调用方；bgTop/bgBottom 令牌仍在 Palette 上供悬浮层取色。
+ * 页面底：雾蓝柔渐变 bgTop -> bgBottom（浅 #DFEAFB -> #F3F6FC，
+ * 深 #242C3B -> #161A22）。玻璃「无」/纯黑时令牌层 bgTop == bgBottom，
+ * 自然退化为纯色，无需此处分支。
  */
 fun Context.bgGradient(p: Palette): GradientDrawable = GradientDrawable(
     GradientDrawable.Orientation.TOP_BOTTOM,
-    intArrayOf(p.bg, p.bg),
+    intArrayOf(p.bgTop, p.bgBottom),
 )
 
 /** 行按压态背景：常态透明、按压/聚焦雾灰，圆角与所在分组卡对齐裁剪。 */
@@ -307,7 +342,7 @@ fun Context.badge(p: Palette, label: String, bg: Int = p.surfaceMuted, fg: Int =
     }
 
 /**
- * 分组列表行：图标片 + 标题 + 副标题 + 右侧值 + 箭头（FlClash 行形态）。
+ * 分组列表行：彩色图标片 + 标题（15.5sp）+ 副标题 + 右侧值 + 弱色箭头（DSH 行形态）。
  * tag 记分隔线左缩进（对齐文字起始），供 groupCard 用。
  */
 fun Context.navRow(
@@ -335,14 +370,16 @@ fun Context.navRow(
         }
     }
     if (iconRes != null) {
+        // 彩色图标片：按 iconRes 确定性取身份色；危险行覆盖为 dangerSoft/danger。
+        val (chipBg, chipFg) = if (danger) p.dangerSoft to p.danger else p.chipColors(iconRes)
         row.addView(LinearLayout(this).apply {
             gravity = Gravity.CENTER
-            background = rounded(if (danger) p.dangerSoft else p.iconChipBg, Palette.R_CHIP)
+            background = rounded(chipBg, Palette.R_CHIP)
             layoutParams = LinearLayout.LayoutParams(dp(Palette.ICON_CHIP), dp(Palette.ICON_CHIP))
                 .apply { rightMargin = dp(Palette.ICON_GAP) }
             addView(ImageView(this@navRow).apply {
                 setImageResource(iconRes)
-                setColorFilter(if (danger) p.danger else p.accent)
+                setColorFilter(chipFg)
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 layoutParams = LinearLayout.LayoutParams(dp(Palette.ICON), dp(Palette.ICON))
             })
@@ -352,7 +389,7 @@ fun Context.navRow(
         orientation = LinearLayout.VERTICAL
         layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         addView(textView(
-            title, Palette.T_HEADLINE, if (danger) p.danger else p.text, maxLines = 2,
+            title, Palette.T_BODY, if (danger) p.danger else p.text, maxLines = 2,
         ))
         if (!subtitle.isNullOrBlank()) {
             addView(textView(subtitle, Palette.T_CAPTION, p.textFaint, maxLines = 2))
@@ -396,21 +433,14 @@ fun Context.groupCard(p: Palette, rows: List<View>): LinearLayout {
     return box
 }
 
-/** 分区标题：小图标 + 灰色粗字（分组卡上方）。 */
+/**
+ * 分区小标题：12.5sp 粗体弱色（分组白卡上方，DSH 设置页形态）。
+ * iconRes 参数保留兼容调用方，但不再渲染图标。
+ */
+@Suppress("UNUSED_PARAMETER")
 fun Context.groupLabel(p: Palette, text: String, iconRes: Int? = null): View =
-    LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
-        setPadding(dp(6), dp(18), dp(6), dp(8))
-        if (iconRes != null) {
-            addView(ImageView(this@groupLabel).apply {
-                setImageResource(iconRes)
-                setColorFilter(p.textFaint)
-                layoutParams = LinearLayout.LayoutParams(dp(16), dp(16))
-                    .apply { rightMargin = dp(6) }
-            })
-        }
-        addView(textView(text, Palette.T_LABEL, p.textDim, bold = true))
+    textView(text, Palette.T_MINI_TITLE, p.textFaint, bold = true).apply {
+        setPadding(dp(8), dp(22), dp(8), dp(8))
     }
 
 /** 空状态：居中柔和文案。 */
@@ -511,7 +541,8 @@ fun Context.groupedSection(
 }
 
 /**
- * 分段控件：雾灰轨道 + 选中项实底胶囊。容器持久、点击只重建自身子项
+ * 分段控件：surfaceMuted 胶囊轨道 + 选中项白胶囊（深色 accentSoft）粗体字。
+ * 容器持久、点击只重建自身子项
  * （removeAllViews 先行），杜绝持久视图重复 addView 的崩溃类。
  */
 fun Context.segmentedControl(
@@ -533,7 +564,9 @@ fun Context.segmentedControl(
                 label, Palette.T_LABEL, if (on) p.text else p.textDim,
                 bold = on, gravity = Gravity.CENTER, maxLines = 1,
             ).apply {
-                background = if (on) rounded(p.surface, Palette.R_PILL, p.divider) else null
+                background = if (on) {
+                    rounded(if (p.dark) p.accentSoft else p.surface, Palette.R_PILL, p.divider)
+                } else null
                 elevation = if (on) dp(1).toFloat() else 0f
                 setPadding(dp(10), dp(8), dp(10), dp(8))
                 isClickable = true
@@ -556,10 +589,11 @@ fun Context.segmentedControl(
     return track
 }
 
-/** 主视觉卡：强调柔底实底大圆角，页首总览用（内容区不玻璃）。 */
+/** 主视觉卡：白色实底面（深色石板面）24dp 大圆角 + divider 发丝描边，页首总览用。 */
 fun Context.heroCard(p: Palette): LinearLayout = LinearLayout(this).apply {
     orientation = LinearLayout.VERTICAL
-    background = rounded(p.accentSoft, Palette.R_CARD, p.divider)
+    background = rounded(p.surface, Palette.R_CARD, p.divider)
+    elevation = dp(p.cardElevationDp).toFloat()
     clipToOutline = true
     setPadding(dp(18), dp(16), dp(18), dp(16))
     layoutParams = LinearLayout.LayoutParams(

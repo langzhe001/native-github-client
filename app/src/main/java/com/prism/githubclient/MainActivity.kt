@@ -112,7 +112,6 @@ import com.prism.githubclient.ui.groupCard
 import com.prism.githubclient.ui.groupLabel
 import com.prism.githubclient.ui.languageColor
 import com.prism.githubclient.ui.navRow
-import com.prism.githubclient.ui.pageHeader
 import com.prism.githubclient.ui.groupedSection
 import com.prism.githubclient.ui.heroCard
 import com.prism.githubclient.ui.floatingGlass
@@ -490,38 +489,70 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             background = bgGradient(p)
         }
-        // 顶栏
-        val bar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(8), dp(10), dp(16), dp(6))
-        }
-        if (navStack.size > 1) {
-            val back = LinearLayout(this).apply {
-                gravity = Gravity.CENTER
-                background = rounded(p.surface, Palette.R_PILL, p.divider)
-                elevation = 0f
-                layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply { rightMargin = dp(12) }
-                setOnClickListener { onBackPressed() }
-                addView(ImageView(this@MainActivity).apply {
-                    setImageResource(R.drawable.ic_back)
-                    setColorFilter(p.text)
-                    layoutParams = LinearLayout.LayoutParams(dp(20), dp(20))
-                })
-            }
-            bar.addView(back)
-        }
-        bar.addView(textView(title, if (navStack.size == 1) 28f else 17f, p.text,
-            bold = true).apply {
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        })
+        // 顶栏（DSH Go 设置页标准）：根页 28 大标题左 + 刷新胶囊右；
+        // 子页 40 圆返回钮（白面发丝边）+ 17 粗标题真居中 + 刷新胶囊右。
         // 手动刷新（v0.27.0）：重建当前页（缓存先行+保滚动），不丢位置
-        bar.addView(textView("刷新", 13.5f, p.accent, bold = true).apply {
+        val refreshCapsule = textView("刷新", 13.5f, p.accent, bold = true).apply {
             background = floatingGlass(p, Palette.R_PILL)
             setPadding(dp(13), dp(7), dp(13), dp(7))
             isClickable = true
+            isFocusable = true
+            contentDescription = "刷新"
             setOnClickListener { refreshCurrentPage() }
-        })
+        }
+        val bar: View = if (navStack.size == 1) {
+            LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(16), dp(12), dp(16), dp(8))
+                addView(textView(title, 28f, p.text, bold = true, maxLines = 1).apply {
+                    layoutParams = LinearLayout.LayoutParams(
+                        0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f,
+                    )
+                })
+                addView(refreshCapsule)
+            }
+        } else {
+            // FrameLayout 绝对居中：标题不随返回钮/刷新胶囊宽度偏移；
+            // 左右对称留白防长标题压住两侧控件
+            android.widget.FrameLayout(this).apply {
+                setPadding(dp(16), dp(10), dp(16), dp(8))
+                addView(textView(
+                    title, 17f, p.text, bold = true,
+                    gravity = Gravity.CENTER, maxLines = 1,
+                ).apply {
+                    layoutParams = android.widget.FrameLayout.LayoutParams(
+                        android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                        android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+                        Gravity.CENTER,
+                    ).apply { leftMargin = dp(68); rightMargin = dp(68) }
+                })
+                addView(LinearLayout(this@MainActivity).apply {
+                    gravity = Gravity.CENTER
+                    background = rounded(p.surface, Palette.R_PILL, p.divider)
+                    elevation = 0f
+                    isClickable = true
+                    isFocusable = true
+                    contentDescription = "返回"
+                    layoutParams = android.widget.FrameLayout.LayoutParams(
+                        dp(40), dp(40), Gravity.START or Gravity.CENTER_VERTICAL,
+                    )
+                    setOnClickListener { onBackPressed() }
+                    addView(ImageView(this@MainActivity).apply {
+                        setImageResource(R.drawable.ic_back)
+                        setColorFilter(p.text)
+                        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                        layoutParams = LinearLayout.LayoutParams(dp(20), dp(20))
+                    })
+                })
+                refreshCapsule.layoutParams = android.widget.FrameLayout.LayoutParams(
+                    android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+                    android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+                    Gravity.END or Gravity.CENTER_VERTICAL,
+                )
+                addView(refreshCapsule)
+            }
+        }
         column.addView(bar)
         val content = entry.view ?: return
         (content.parent as? android.view.ViewGroup)?.removeView(content)
@@ -561,7 +592,7 @@ class MainActivity : Activity() {
         val floating = p.settings.bar == ThemeSettingsLogic.BarStyle.FLOATING
         val wrap = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            if (floating) setPadding(dp(18), dp(6), dp(18), dp(16))
+            if (floating) setPadding(dp(20), dp(6), dp(20), dp(14))
         }
         if (!floating) {
             wrap.addView(View(this).apply {
@@ -574,7 +605,7 @@ class MainActivity : Activity() {
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             // 悬浮层统一 floatingGlass（深色高光/描边已在令牌层调好）
-            background = if (floating) floatingGlass(p, Palette.R_BAR) else rounded(p.barBg, 0)
+            background = if (floating) floatingGlass(p, 32) else rounded(p.barBg, 0)
             elevation = dp(p.barElevationDp).toFloat()
             setPadding(dp(6), dp(6), dp(6), dp(6))
         }
@@ -591,7 +622,7 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                setPadding(0, dp(6), 0, dp(4))
+                setPadding(0, dp(7), 0, dp(5))
                 if (selected && floating) background = rounded(p.barSelected, Palette.R_PILL)
                 setOnClickListener {
                     if (tab != idx) {
@@ -603,7 +634,7 @@ class MainActivity : Activity() {
             // 图标盒定宽居中：竖直 LinearLayout 默认子宽 MATCH_PARENT，
             // 不显式定宽会让图标文本靠左、选中胶囊显偏（v0.9.1 修）
             val iconBox = android.widget.FrameLayout(this).apply {
-                layoutParams = LinearLayout.LayoutParams(dp(40), dp(22)).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(44), dp(24)).apply {
                     gravity = Gravity.CENTER_HORIZONTAL
                 }
             }
@@ -611,7 +642,7 @@ class MainActivity : Activity() {
                 setImageResource(icon)
                 setColorFilter(if (selected) p.accent else p.textFaint)
                 layoutParams = android.widget.FrameLayout.LayoutParams(
-                    dp(22), dp(22), Gravity.CENTER,
+                    dp(24), dp(24), Gravity.CENTER,
                 )
             })
             if (idx == 2 && unreadCount > 0) {
@@ -1055,40 +1086,95 @@ class MainActivity : Activity() {
         setOnClickListener { push(repo.fullName) { repoDetailView(repo) } }
     }
 
-    /** 分组卡内仓库行（v0.34.0 首页/搜索单卡多行骨架，替代一仓一卡堆叠）。 */
+    /** 彩色头像片：chipColors(seed) 底色 + 首字母前景色（DSH Go 账号卡形态）。 */
+    private fun avatarChip(
+        login: String?, sizeDp: Int, radiusDp: Int, textSp: Float, rightMarginDp: Int = 0,
+    ): TextView {
+        val (chipBg, chipFg) = p.chipColors((login ?: "GitHub").hashCode())
+        return textView(
+            login?.firstOrNull()?.uppercase() ?: "G", textSp, chipFg,
+            bold = true, gravity = Gravity.CENTER, maxLines = 1,
+        ).apply {
+            background = rounded(chipBg, radiusDp)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            layoutParams = LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp))
+                .apply { rightMargin = dp(rightMarginDp) }
+        }
+    }
+
+    /** 彩色图标片：chipColors(seed) 底色 + 图标前景色。 */
+    private fun iconChip(
+        iconRes: Int, seed: Int, sizeDp: Int, radiusDp: Int, iconDp: Int,
+        rightMarginDp: Int = 0,
+    ): LinearLayout {
+        val (chipBg, chipFg) = p.chipColors(seed)
+        return LinearLayout(this).apply {
+            gravity = Gravity.CENTER
+            background = rounded(chipBg, radiusDp)
+            layoutParams = LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp))
+                .apply { rightMargin = dp(rightMarginDp) }
+            addView(ImageView(this@MainActivity).apply {
+                setImageResource(iconRes)
+                setColorFilter(chipFg)
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                layoutParams = LinearLayout.LayoutParams(dp(iconDp), dp(iconDp))
+            })
+        }
+    }
+
+    /**
+     * 分组卡内仓库行（DSH Go 行形态）：40 彩色图标片 + 名称/描述/元信息列 + 箭头。
+     * tag = 16+40+12，分隔线缩进对齐文字起始。
+     */
     internal fun repoRow(repo: Repo): View = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
         background = rowPressedBg(p)
         isClickable = true
         isFocusable = true
+        contentDescription = repo.fullName
         setPadding(dp(16), dp(12), dp(14), dp(12))
-        tag = Palette.PAD_CARD_H
-        val nameRow = LinearLayout(this@MainActivity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        nameRow.addView(textView(repo.owner + "/", Palette.T_BODY, p.textFaint, maxLines = 1))
-        nameRow.addView(textView(repo.name, Palette.T_BODY, p.text, bold = true, maxLines = 1).apply {
+        tag = 16 + 40 + 12
+        addView(iconChip(R.drawable.ic_repo, repo.fullName.hashCode(), 40, 13, 20, rightMarginDp = 12))
+        addView(LinearLayout(this@MainActivity).apply {
+            orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        })
-        nameRow.addView(badge(
-            p, if (repo.private) "私有" else "公开",
-            if (repo.private) p.amberSoft else p.surfaceMuted,
-            if (repo.private) p.amber else p.textDim,
-        ))
-        addView(nameRow)
-        if (!repo.description.isNullOrBlank()) {
-            addView(textView(repo.description, Palette.T_CAPTION, p.textDim, maxLines = 2).apply {
-                setPadding(0, dp(3), 0, 0)
+            val nameRow = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            nameRow.addView(textView(repo.owner + "/", Palette.T_BODY, p.textFaint, maxLines = 1))
+            nameRow.addView(textView(repo.name, Palette.T_BODY, p.text, bold = true, maxLines = 1).apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             })
-        }
-        val meta = mutableListOf<String>()
-        if (!repo.language.isNullOrBlank()) meta.add(repo.language)
-        meta.add("★ ${repo.stars}")
-        meta.add("⑂ ${repo.forks}")
-        relativeTime(repo.updatedAt).takeIf { it.isNotEmpty() }?.let { meta.add(it) }
-        addView(textView(meta.joinToString("  ·  "), Palette.T_CAPTION, p.textFaint, maxLines = 1).apply {
-            setPadding(0, dp(5), 0, 0)
+            nameRow.addView(badge(
+                p, if (repo.private) "私有" else "公开",
+                if (repo.private) p.amberSoft else p.surfaceMuted,
+                if (repo.private) p.amber else p.textDim,
+            ).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { leftMargin = dp(6) }
+            })
+            addView(nameRow)
+            if (!repo.description.isNullOrBlank()) {
+                addView(textView(repo.description, Palette.T_CAPTION, p.textDim, maxLines = 2).apply {
+                    setPadding(0, dp(3), 0, 0)
+                })
+            }
+            val meta = mutableListOf<String>()
+            if (!repo.language.isNullOrBlank()) meta.add(repo.language)
+            meta.add("★ ${repo.stars}")
+            meta.add("⑂ ${repo.forks}")
+            relativeTime(repo.updatedAt).takeIf { it.isNotEmpty() }?.let { meta.add(it) }
+            addView(textView(meta.joinToString("  ·  "), Palette.T_CAPTION, p.textFaint, maxLines = 1).apply {
+                setPadding(0, dp(5), 0, 0)
+            })
+        })
+        addView(textView("›", 20f, p.textFaint).apply {
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            setPadding(dp(8), 0, 0, 0)
         })
         setOnClickListener { push(repo.fullName) { repoDetailView(repo) } }
     }
@@ -1333,62 +1419,101 @@ class MainActivity : Activity() {
                 }
             }
             val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            // 页首总览 hero（强调柔底实底，非玻璃）
+            // 账号 hero（白卡）：48 彩色头像片 + 名称/副题 + 已连接 + 箭头，点进「我的」
             inner.addView(heroCard(p).apply {
+                isClickable = true
+                isFocusable = true
+                contentDescription = me?.let { "@${it.login}，已连接" } ?: "GitHub，已连接"
+                setOnClickListener { switchTab(4) }
                 val top = LinearLayout(this@MainActivity).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
                 }
-                top.addView(textView(
-                    (me?.login?.firstOrNull()?.uppercase() ?: "G"), 16f, p.onAccent, bold = true,
-                    gravity = Gravity.CENTER,
-                ).apply {
-                    background = rounded(p.accent, Palette.R_PILL)
-                    layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply { rightMargin = dp(12) }
-                })
+                top.addView(avatarChip(me?.login, 48, 16, 19f, rightMarginDp = 13))
                 top.addView(LinearLayout(this@MainActivity).apply {
                     orientation = LinearLayout.VERTICAL
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                    addView(textView(me?.let { "@${it.login}" } ?: "GitHub", 18f, p.text, bold = true))
+                    addView(textView(me?.let { "@${it.login}" } ?: "GitHub", 17f, p.text, bold = true, maxLines = 1))
                     addView(textView(
                         if (tokenKind == "device") "设备码登录 · 全量权限" else "PAT 登录",
-                        13f, p.textDim,
+                        13f, p.textDim, maxLines = 1,
                     ))
                 })
                 top.addView(badge(p, "已连接", p.successSoft, p.success))
+                top.addView(textView("›", 20f, p.textFaint).apply {
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                    setPadding(dp(6), 0, 0, 0)
+                })
                 addView(top)
             })
-            // 指标小卡行
-            val metrics = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            fun metric(value: String, label: String, last: Boolean = false, onClick: (() -> Unit)? = null): View =
-                card(p).apply {
+            // 指标：一张白分组卡三列，发丝竖分隔（值 22 粗非衬线 + 标签 12 灰）
+            fun metric(value: String, label: String, onClick: (() -> Unit)? = null): View =
+                LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER_HORIZONTAL
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                        .apply { if (!last) rightMargin = dp(8) }
-                    setPadding(dp(13), dp(11), dp(13), dp(10))
-                    addView(textView(value, 20f, p.text, bold = true, serif = true))
-                    addView(textView(label, 12f, p.textFaint))
-                    if (onClick != null) setOnClickListener { onClick() }
+                    setPadding(dp(4), dp(2), dp(4), dp(2))
+                    addView(textView(value, 22f, p.text, bold = true, gravity = Gravity.CENTER, maxLines = 1))
+                    addView(textView(label, 12f, p.textFaint, gravity = Gravity.CENTER, maxLines = 1).apply {
+                        setPadding(0, dp(2), 0, 0)
+                    })
+                    if (onClick != null) {
+                        isClickable = true
+                        isFocusable = true
+                        contentDescription = "$label $value"
+                        setOnClickListener { onClick() }
+                    }
                 }
-            metrics.addView(metric("${page.items.size}", "本页仓库 · 健康看板") {
-                push("健康看板") { healthBoardView() }
+            fun metricDivider(): View = View(this).apply {
+                setBackgroundColor(p.divider)
+                layoutParams = LinearLayout.LayoutParams(hairlinePx(), dp(36))
+                    .apply { gravity = Gravity.CENTER_VERTICAL }
+            }
+            inner.addView(card(p).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = rounded(p.surface, 24, p.divider)
+                setPadding(dp(6), dp(14), dp(6), dp(14))
+                addView(metric("${page.items.size}", "本页仓库") {
+                    push("健康看板") { healthBoardView() }
+                })
+                addView(metricDivider())
+                addView(metric("$unread", "未读通知") { switchTab(2) })
+                addView(metricDivider())
+                addView(metric("${page.items.count { it.private }}", "私有仓库"))
             })
-            metrics.addView(metric("$unread", "未读通知") { switchTab(2) })
-            metrics.addView(metric("${page.items.count { it.private }}", "私有仓库", last = true))
-            inner.addView(metrics)
-            // 快捷入口宫格
-            inner.addView(groupedSection(p, "快捷入口", R.drawable.ic_play, listOf(
-                navRow(p, R.drawable.ic_book, "新建仓库", "从模板或空白创建") {
+            // 快捷入口：小标题 + 白卡四宫格（48 彩色图标片 + 12 标签）
+            inner.addView(groupLabel(p, "快捷入口"))
+            fun shortcut(iconRes: Int, label: String, desc: String, onClick: () -> Unit): View =
+                LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER_HORIZONTAL
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    isClickable = true
+                    isFocusable = true
+                    contentDescription = "$label，$desc"
+                    addView(iconChip(iconRes, label.hashCode(), 48, 16, 23))
+                    addView(textView(label, 12f, p.textDim, gravity = Gravity.CENTER, maxLines = 1).apply {
+                        setPadding(0, dp(7), 0, 0)
+                    })
+                    setOnClickListener { onClick() }
+                }
+            inner.addView(card(p).apply {
+                orientation = LinearLayout.HORIZONTAL
+                background = rounded(p.surface, 24, p.divider)
+                setPadding(dp(10), dp(16), dp(10), dp(14))
+                addView(shortcut(R.drawable.ic_book, "新建仓库", "从模板或空白创建") {
                     push("新建仓库") { createRepoView() }
-                },
-                navRow(p, R.drawable.ic_search, "搜索", "仓库 · 用户 · 代码 · Issue") { switchTab(1) },
-                navRow(p, R.drawable.ic_key, "软件签名", "生成签名并推送到仓库") {
+                })
+                addView(shortcut(R.drawable.ic_search, "搜索", "仓库 · 用户 · 代码 · Issue") { switchTab(1) })
+                addView(shortcut(R.drawable.ic_key, "软件签名", "生成签名并推送到仓库") {
                     push("软件签名") { signingHomeView() }
-                },
-                navRow(p, R.drawable.ic_download, "下载管理", "Release / 产物 / 归档") {
+                })
+                addView(shortcut(R.drawable.ic_download, "下载管理", "Release / 产物 / 归档") {
                     push("下载管理") { downloadsView() }
-                },
-            )))
-            inner.addView(groupLabel(p, "我的仓库", R.drawable.ic_repo))
+                })
+            })
+            inner.addView(groupLabel(p, "我的仓库"))
             if (page.items.isEmpty()) {
                 inner.addView(emptyState(p, "暂无仓库，点上方新建仓库开始"))
             } else {
@@ -1428,9 +1553,9 @@ class MainActivity : Activity() {
         val (scroll, col) = scrollColumn(p)
         val input = EditText(this).apply {
             hint = "搜索公开仓库，如 kotlin android"
-            setTextColor(p.text); setHintTextColor(p.textDim)
-            background = glass(p, Palette.R_INPUT)
-            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setTextColor(p.text); setHintTextColor(p.textFaint)
+            background = rounded(p.surface, 16, p.divider)
+            setPadding(dp(14), dp(14), dp(14), dp(14))
         }
         col.addView(input)
         col.addView(spacer(8))
@@ -1443,7 +1568,7 @@ class MainActivity : Activity() {
                 val page = api.searchRepos(q)
                 val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
                 if (page.items.isEmpty()) inner.addView(emptyState(p, "无结果"))
-                page.items.forEach { inner.addView(repoCard(it)) }
+                else inner.addView(groupCard(p, page.items.map { repoRow(it) }))
                 inner
             }
         })
@@ -1458,17 +1583,35 @@ class MainActivity : Activity() {
         async(holder) {
             val me = api.me()
             val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            // 账号 hero（白卡）：52 彩色头像片 + @login 19 粗 + 名称/登录方式行
             inner.addView(heroCard(p).apply {
-                addView(textView("@${me.login}", 20f, p.text, bold = true))
-                if (!me.name.isNullOrBlank()) addView(textView(me.name, 15f, p.textDim))
-                addView(textView("登录方式：${if (tokenKind == "device") "设备码（全量权限）" else "PAT"}", 14f, p.textDim))
-                addView(textView("外连：仅 GitHub 官方域名 + 下载窄例外", 14f, p.textDim))
+                val top = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                top.addView(avatarChip(me.login, 52, 16, 21f, rightMarginDp = 14))
+                top.addView(LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    addView(textView("@${me.login}", 19f, p.text, bold = true, maxLines = 1))
+                    if (!me.name.isNullOrBlank()) {
+                        addView(textView(me.name, 14f, p.textDim, maxLines = 1).apply {
+                            setPadding(0, dp(2), 0, 0)
+                        })
+                    }
+                    addView(textView(
+                        "登录方式：${if (tokenKind == "device") "设备码（全量权限）" else "PAT"}",
+                        13f, p.textFaint, maxLines = 1,
+                    ).apply { setPadding(0, dp(2), 0, 0) })
+                    addView(textView("外连：仅 GitHub 官方域名 + 下载窄例外", 13f, p.textFaint, maxLines = 1))
+                })
+                addView(top)
             })
             inner.addView(myStatusCard())
             inner.addView(pinnedCard(me.login))
             inner.addView(contributionCard(me.login))
-            inner.addView(pageHeader(p, "设置与工具", "主题、签名、运维与账号"))
-            inner.addView(groupCard(p, listOf(
+            // 设置与工具按 DSH Go 分组：外观 / 工具 / 账号与数据 / 数据，小标题 + 分组卡
+            inner.addView(groupedSection(p, "外观", null, listOf(
                 navRow(
                     p, R.drawable.ic_theme, "主题",
                     "模式 · 纯黑 · 底栏 · 液态玻璃 · 字体 · 配色",
@@ -1480,25 +1623,8 @@ class MainActivity : Activity() {
             inner.addView(textView(
                 "权限只留联网 · 无遥测 · 无自填代理",
                 13f, p.textFaint,
-            ).apply { setPadding(dp(6), 0, dp(6), dp(8)) })
-            inner.addView(card(p).apply {
-                addView(textView("页面缓存", 16f, p.text, bold = true))
-                val (count, bytes) = api.cache?.stats() ?: (0 to 0L)
-                addView(textView(
-                    "已缓存 $count 页 · ${"%.1f".format(bytes / 1024.0 / 1024.0)} MB（加密存本机，打开先出缓存再刷新）",
-                    14f, p.textDim,
-                ))
-                addView(spacer(8))
-                addView(ghostButton("清除缓存") {
-                    confirm("清除缓存", "删除本机全部页面缓存？下次打开将重新加载。", "清除") {
-                        Thread {
-                            api.cache?.clear()
-                            runOnUiThread { refreshCurrentPage() }
-                        }.start()
-                    }
-                })
-            })
-            inner.addView(groupCard(p, listOf(
+            ).apply { setPadding(dp(6), 0, dp(6), dp(2)) })
+            inner.addView(groupedSection(p, "工具", null, listOf(
                 navRow(p, R.drawable.ic_key, "软件签名", "生成签名并推送到仓库") {
                     push("软件签名") { signingHomeView() }
                 },
@@ -1537,6 +1663,8 @@ class MainActivity : Activity() {
                 navRow(p, R.drawable.ic_code, "代码编辑器", "多标签 · 本地/仓库文件 · 高亮补全") {
                     push("编辑器") { editorView() }
                 },
+            )))
+            inner.addView(groupedSection(p, "账号与数据", null, listOf(
                 navRow(
                     p, R.drawable.ic_key, "数据与密钥",
                     com.prism.githubclient.core.MasterKeyLogic.statusText(
@@ -1544,9 +1672,6 @@ class MainActivity : Activity() {
                     ) + " · 导出/导入",
                 ) {
                     push("数据与密钥") { dataKeyView() }
-                },
-                navRow(p, R.drawable.ic_book, "我的 Projects", "项目看板") {
-                    push("我的 Projects") { myProjectsView() }
                 },
                 navRow(
                     p, R.drawable.ic_person, "账号管理",
@@ -1562,6 +1687,9 @@ class MainActivity : Activity() {
                 navRow(p, R.drawable.ic_book, "我的组织", "组织与团队") {
                     push("我的组织") { orgsView() }
                 },
+                navRow(p, R.drawable.ic_book, "我的 Projects", "项目看板") {
+                    push("我的 Projects") { myProjectsView() }
+                },
                 navRow(p, R.drawable.ic_play, "Codespaces", "实例启停 · Codespaces Secrets") {
                     push("Codespaces") { codespacesHubView() }
                 },
@@ -1573,6 +1701,49 @@ class MainActivity : Activity() {
                     "封锁 · 邮箱 · 密钥 · 邀请 · Packages · 账单 · Lists · 趋势",
                 ) {
                     push("用户与社交") { userSocialHubView(me.login) }
+                },
+            )))
+            // 数据：页面缓存行式布局 + ghost 清除胶囊（确认/清缓存逻辑不变）
+            val (cacheCount, cacheBytes) = api.cache?.stats() ?: (0 to 0L)
+            inner.addView(groupedSection(p, "数据", null, listOf(
+                LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    minimumHeight = dp(Palette.ROW_MIN_H)
+                    setPadding(dp(16), dp(12), dp(14), dp(12))
+                    tag = Palette.PAD_CARD_H
+                    addView(LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        layoutParams = LinearLayout.LayoutParams(
+                            0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f,
+                        )
+                        addView(textView("页面缓存", Palette.T_HEADLINE, p.text, maxLines = 1))
+                        addView(textView(
+                            "已缓存 $cacheCount 页 · " +
+                                "${"%.1f".format(cacheBytes / 1024.0 / 1024.0)} MB" +
+                                "（加密存本机，打开先出缓存再刷新）",
+                            Palette.T_CAPTION, p.textFaint, maxLines = 2,
+                        ).apply { setPadding(0, dp(2), 0, 0) })
+                    })
+                    addView(textView("清除缓存", 13.5f, p.text, gravity = Gravity.CENTER, maxLines = 1).apply {
+                        background = rounded(p.surface, Palette.R_PILL, p.divider)
+                        setPadding(dp(13), dp(7), dp(13), dp(7))
+                        isClickable = true
+                        isFocusable = true
+                        contentDescription = "清除缓存"
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.WRAP_CONTENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT,
+                        ).apply { leftMargin = dp(12) }
+                        setOnClickListener {
+                            confirm("清除缓存", "删除本机全部页面缓存？下次打开将重新加载。", "清除") {
+                                Thread {
+                                    api.cache?.clear()
+                                    runOnUiThread { refreshCurrentPage() }
+                                }.start()
+                            }
+                        }
+                    })
                 },
             )))
             inner.addView(ghostButton("退出当前账号 @${me.login}") {

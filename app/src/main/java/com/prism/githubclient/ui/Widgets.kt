@@ -21,8 +21,8 @@ import android.widget.Toast
  */
 
 fun Context.sectionTitle(p: Palette, text: String): TextView =
-    textView(text, Palette.T_HEADLINE, p.text, bold = true).apply {
-        setPadding(dp(6), dp(20), dp(6), dp(8))
+    textView(text, 12.5f, p.textFaint, bold = true).apply {
+        setPadding(dp(8), dp(22), dp(8), dp(8))
     }
 
 fun Context.fieldLabel(p: Palette, text: String): TextView =
@@ -41,8 +41,8 @@ fun Context.input(
     setText(initial)
     setTextColor(p.text)
     setHintTextColor(p.textFaint)
-    background = rounded(p.surfaceMuted, Palette.R_INPUT, p.divider)
-    setPadding(dp(14), dp(11), dp(14), dp(11))
+    background = rounded(p.surface, Palette.R_INPUT, p.divider)
+    setPadding(dp(16), dp(12), dp(16), dp(12))
     textSize = Palette.T_BODY * ThemeRuntime.settings.textScale
     typeface = themeTypeface(false, mono, false)
     this.minLines = minLines
@@ -104,15 +104,30 @@ fun Context.switchRow(p: Palette, label: String, desc: String?, initial: Boolean
     val sw = Switch(this).apply {
         isChecked = initial
         jumpDrawablesToCurrentState() // 初始状态不启动画，防后台线程 Animator 崩溃
-        thumbTintList = android.content.res.ColorStateList.valueOf(p.accent)
-        trackTintList = android.content.res.ColorStateList.valueOf(p.accentSoft)
+        // 蓝色胶囊开关：开=accent 轨道+白拇指，关=muted（深色 divider 近似）轨道
+        val checkedState = intArrayOf(android.R.attr.state_checked)
+        val uncheckedState = intArrayOf(-android.R.attr.state_checked)
+        trackTintList = android.content.res.ColorStateList(
+            arrayOf(checkedState, uncheckedState),
+            intArrayOf(p.accent, if (p.dark) p.divider else p.surfaceMuted),
+        )
+        thumbTintList = android.content.res.ColorStateList(
+            arrayOf(checkedState, uncheckedState),
+            intArrayOf(
+                0xFFFFFFFF.toInt(),
+                if (p.dark) 0xFFE6E9F0.toInt() else 0xFFFFFFFF.toInt(),
+            ),
+        )
         contentDescription = label
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT,
+        ).apply { leftMargin = dp(12) }
     }
     val row = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        minimumHeight = dp(Palette.ROW_MIN_H)
-        setPadding(dp(16), dp(8), dp(14), dp(8))
+        minimumHeight = dp(56)
+        setPadding(dp(16), dp(10), dp(16), dp(10))
         background = rowPressedBg(p)
         isClickable = true
         isFocusable = true
@@ -122,9 +137,11 @@ fun Context.switchRow(p: Palette, label: String, desc: String?, initial: Boolean
         val texts = LinearLayout(this@switchRow).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            addView(textView(label, Palette.T_BODY, p.text, maxLines = 2))
+            addView(textView(label, 15.5f, p.text, maxLines = 2))
             if (!desc.isNullOrBlank()) {
-                addView(textView(desc, Palette.T_CAPTION, p.textDim, maxLines = 2))
+                addView(textView(desc, 12.5f, p.textFaint, maxLines = 2).apply {
+                    setPadding(0, dp(2), 0, 0)
+                })
             }
         }
         addView(texts)
@@ -184,7 +201,7 @@ fun Context.banner(p: Palette, text: String, kind: BannerKind = BannerKind.INFO)
     }
     return textView(text, Palette.T_BODY_SMALL, fg).apply {
         background = rounded(bg, Palette.R_ROW)
-        setPadding(dp(14), dp(11), dp(14), dp(11))
+        setPadding(dp(16), dp(12), dp(16), dp(12))
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { bottomMargin = dp(Palette.GAP_CARD) }
@@ -198,8 +215,8 @@ fun Context.keyValueRow(
 ): View = LinearLayout(this).apply {
     orientation = LinearLayout.HORIZONTAL
     gravity = Gravity.CENTER_VERTICAL
-    minimumHeight = dp(Palette.TOUCH_MIN_H)
-    setPadding(dp(16), dp(8), dp(14), dp(8))
+    minimumHeight = dp(56)
+    setPadding(dp(16), dp(10), dp(16), dp(10))
     tag = Palette.PAD_CARD_H
     addView(textView(label, Palette.T_BODY, p.textDim, maxLines = 2).apply {
         layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)

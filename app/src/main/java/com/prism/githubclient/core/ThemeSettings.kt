@@ -3,8 +3,10 @@ package com.prism.githubclient.core
 /**
  * 主题设置纯逻辑（v0.23.0）：模式/纯黑/底栏/液态玻璃/字体/文本缩放/配色，
  * 以及由设置推导的全站设计令牌（ARGB Int，不依赖 Android，可 JVM 单测）。
- * 视觉规格借鉴 FlClash 截图布局（clean-room，不抄代码）：
- * 浅灰底 #F2F2F7、白色大圆角分组卡、发丝分隔线、悬浮胶囊底栏、蓝色对勾。
+ * 视觉规格对齐 DSH Go 设置页截图（clean-room，不抄代码）：
+ * 雾蓝柔渐变底（#DFEAFB -> #F3F6FC）、白色 24dp 大圆角分组卡、
+ * 分区小标题、彩色圆形图标片、蓝色强调（鲜明 #3565D6）；深色为雾蓝石板
+ * （#242C3B -> #161A22，卡面 #272D3A），纯黑档保持纯黑底。
  */
 object ThemeSettingsLogic {
 
@@ -138,9 +140,11 @@ object ThemeSettingsLogic {
         }
 
         val accent = when (s.color) {
-            ColorStyle.VIVID -> if (dark) rgb(10, 132, 255) else rgb(0, 122, 255)
-            ColorStyle.SOFT -> if (dark) rgb(122, 162, 224) else rgb(94, 140, 199)
-            ColorStyle.MONO -> if (dark) rgb(245, 245, 247) else rgb(28, 28, 28)
+            // DSH 蓝：浅色鲜明 #3565D6 / 柔和 #4B67B4 / 黑白墨色 #1E232E；
+            // 深色提亮保对比：鲜明 #7AA2E0 / 柔和 #97B1F0 / 黑白取正文色 #E6E9F0。
+            ColorStyle.VIVID -> if (dark) rgb(122, 162, 224) else rgb(53, 101, 214)
+            ColorStyle.SOFT -> if (dark) rgb(151, 177, 240) else rgb(75, 103, 180)
+            ColorStyle.MONO -> if (dark) rgb(230, 233, 240) else rgb(32, 32, 32)
         }
         val onAccent = if (s.color == ColorStyle.MONO && dark) rgb(0, 0, 0) else rgb(255, 255, 255)
 
@@ -148,91 +152,88 @@ object ThemeSettingsLogic {
             val surfaceBase = rgb(255, 255, 255)
             Tokens(
                 dark = false, pureBlack = false,
-                bg = rgb(242, 242, 247), // #F2F2F7
-                bgTop = when (s.glass) {
-                    Glass.NONE -> rgb(242, 242, 247)
-                    Glass.STANDARD -> rgb(237, 243, 250)
-                    Glass.EXTREME -> rgb(230, 239, 250)
-                },
-                bgBottom = when (s.glass) {
-                    Glass.NONE -> rgb(242, 242, 247)
-                    Glass.STANDARD -> rgb(218, 228, 240)
-                    Glass.EXTREME -> rgb(202, 219, 238)
-                },
-                surface = withAlpha(surfaceBase, cardAlpha),
-                surfaceMuted = rgb(242, 242, 247),
-                text = rgb(28, 28, 28),
-                textDim = rgb(99, 99, 102),
-                textFaint = rgb(142, 142, 147),
+                bg = rgb(233, 239, 249), // #E9EFF9
+                // 雾蓝柔渐变 #DFEAFB -> #F3F6FC；玻璃「无」时退化为纯色 bg
+                // （bgTop == bgBottom == bg，单测锁定）。
+                bgTop = if (s.glass == Glass.NONE) rgb(233, 239, 249) else rgb(223, 234, 251),
+                bgBottom = if (s.glass == Glass.NONE) rgb(233, 239, 249) else rgb(243, 246, 252),
+                surface = withAlpha(surfaceBase, cardAlpha), // #FFFFFF 分组白卡
+                surfaceMuted = rgb(231, 237, 247), // #E7EDF7
+                text = rgb(30, 35, 46), // #1E232E 墨色
+                textDim = rgb(79, 85, 98), // #4F5562
+                textFaint = rgb(124, 132, 150), // #7C8496
                 accent = accent,
-                accentSoft = withAlpha(accent, if (s.color == ColorStyle.MONO) 22 else 30),
+                // 实底柔蓝 #DEE8FF（黑白档中性 #E7EBF4），不再用强调色 alpha 叠底。
+                accentSoft = if (s.color == ColorStyle.MONO) rgb(231, 235, 244) else rgb(222, 232, 255),
                 onAccent = onAccent,
-                danger = rgb(215, 40, 40),
-                dangerSoft = rgb(253, 236, 236),
-                border = argb(38, 60, 60, 67),
-                divider = rgb(229, 229, 234),
-                success = rgb(36, 138, 72),
-                successSoft = rgb(232, 245, 238),
-                amber = rgb(160, 110, 20),
-                amberSoft = rgb(250, 243, 226),
+                danger = rgb(194, 67, 59), // #C2433B
+                dangerSoft = rgb(255, 226, 224), // #FFE2E0
+                border = argb(38, 30, 35, 46), // 墨色 #1E232E 低 alpha
+                divider = rgb(225, 231, 242), // #E1E7F2
+                success = rgb(46, 125, 82), // #2E7D52
+                successSoft = rgb(217, 240, 225), // #D9F0E1
+                amber = rgb(147, 97, 35), // #936123
+                amberSoft = rgb(249, 233, 206), // #F9E9CE
+                // 悬浮玻璃/底栏：白底按玻璃档 alpha；选中态与图标片实底柔蓝 #DEE8FF。
                 glass = withAlpha(surfaceBase, barAlpha),
                 glassStroke = argb(strokeAlpha, 255, 255, 255),
-                glassSelected = rgb(233, 233, 238),
+                glassSelected = rgb(222, 232, 255), // #DEE8FF
                 glassCardTop = withAlpha(surfaceBase, minOf(255, cardAlpha + 34)),
                 glassCardBottom = withAlpha(
-                    if (s.glass == Glass.NONE) surfaceBase else rgb(238, 244, 250), cardAlpha,
+                    if (s.glass == Glass.NONE) surfaceBase else rgb(243, 246, 252), cardAlpha,
                 ),
                 barBg = withAlpha(surfaceBase, barAlpha),
-                barSelected = rgb(233, 233, 238),
-                iconChipBg = withAlpha(accent, if (s.color == ColorStyle.MONO) 18 else 26),
+                barSelected = rgb(222, 232, 255), // #DEE8FF
+                iconChipBg = rgb(222, 232, 255), // #DEE8FF（彩色片走 Palette.chipColors）
             )
         } else {
-            val bgBase = if (pure) rgb(0, 0, 0) else rgb(28, 28, 28)
-            val surfaceBase = if (pure) rgb(22, 22, 24) else rgb(44, 44, 46)
-            val mutedBase = if (pure) rgb(28, 28, 28) else rgb(58, 58, 60)
+            val bgBase = if (pure) rgb(0, 0, 0) else rgb(29, 34, 44) // #1D222C
+            val surfaceBase = if (pure) rgb(28, 31, 38) else rgb(39, 45, 58) // #1C1F26 / #272D3A
+            val mutedBase = if (pure) rgb(38, 43, 54) else rgb(49, 57, 73) // #262B36 / #313949
             Tokens(
                 dark = true, pureBlack = pure,
                 bg = bgBase,
+                // 雾蓝石板渐变 #242C3B -> #161A22；玻璃「无」退化纯色 bg，纯黑恒黑。
                 bgTop = when {
                     pure -> rgb(0, 0, 0)
                     s.glass == Glass.NONE -> bgBase
-                    s.glass == Glass.STANDARD -> rgb(42, 50, 62)
-                    else -> rgb(48, 58, 74)
+                    else -> rgb(36, 44, 59) // #242C3B
                 },
                 bgBottom = when {
                     pure -> rgb(0, 0, 0)
                     s.glass == Glass.NONE -> bgBase
-                    else -> rgb(18, 22, 28)
+                    else -> rgb(22, 26, 34) // #161A22
                 },
                 surface = withAlpha(surfaceBase, cardAlpha),
                 surfaceMuted = mutedBase,
-                text = rgb(245, 245, 247),
-                textDim = rgb(174, 174, 178),
-                textFaint = rgb(142, 142, 147),
+                text = rgb(230, 233, 240), // #E6E9F0
+                textDim = rgb(182, 187, 197), // #B6BBC5
+                textFaint = rgb(154, 158, 169), // #9A9EA9
                 accent = accent,
-                accentSoft = withAlpha(accent, 52),
+                accentSoft = rgb(46, 60, 95), // #2E3C5F 实底
                 onAccent = onAccent,
                 danger = rgb(255, 105, 97),
                 dangerSoft = rgb(66, 38, 38),
                 border = argb(52, 255, 255, 255),
-                divider = if (pure) rgb(38, 38, 40) else rgb(56, 56, 58),
+                divider = if (pure) rgb(42, 48, 60) else rgb(57, 65, 82), // #2A303C / #394152
                 success = rgb(110, 205, 145),
                 successSoft = rgb(34, 56, 44),
                 amber = rgb(224, 186, 110),
                 amberSoft = rgb(60, 50, 30),
+                // 深色玻璃 alpha/描边沿用 v0.34 调校（232/208、白描边 36/58），只换色。
                 glass = withAlpha(surfaceBase, barAlpha),
                 glassStroke = argb(strokeAlpha, 255, 255, 255),
-                glassSelected = if (pure) rgb(36, 38, 44) else rgb(62, 68, 80),
+                glassSelected = rgb(46, 60, 95), // #2E3C5F
                 // 顶部高光：与底同 alpha 的微提亮石板色，渐变无硬边（旧 rgb(84,94,108) 不透明）
                 glassCardTop = withAlpha(
                     if (s.glass == Glass.NONE) surfaceBase
-                    else if (pure) rgb(34, 36, 42) else rgb(58, 64, 76),
+                    else if (pure) rgb(38, 43, 54) else rgb(49, 57, 73),
                     barAlpha,
                 ),
                 glassCardBottom = withAlpha(surfaceBase, cardAlpha),
-                barBg = withAlpha(if (pure) rgb(18, 18, 20) else surfaceBase, barAlpha),
-                barSelected = if (pure) rgb(36, 38, 44) else rgb(62, 68, 80),
-                iconChipBg = withAlpha(accent, 44),
+                barBg = withAlpha(if (pure) rgb(20, 23, 29) else surfaceBase, barAlpha),
+                barSelected = rgb(46, 60, 95), // #2E3C5F
+                iconChipBg = rgb(46, 60, 95), // #2E3C5F（彩色片走 Palette.chipColors）
             )
         }
     }
