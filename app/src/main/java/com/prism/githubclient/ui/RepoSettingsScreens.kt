@@ -176,7 +176,7 @@ private fun MainActivity.buildSettingsForm(repo: Repo, initial: RepoSettings): V
                 branchHolder.removeAllViews()
                 async(branchHolder) {
                     val branches = api.listBranches(repo.owner, current.name)
-                    val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                    val inner = LinearLayout(branchHolder.context).apply { orientation = LinearLayout.VERTICAL }
                     if (branches.isEmpty()) {
                         inner.addView(settingsTextRow("暂无分支（空仓库？）", p.textDim))
                     }
