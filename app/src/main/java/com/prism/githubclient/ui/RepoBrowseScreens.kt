@@ -780,10 +780,10 @@ fun MainActivity.repoInsightsView(repo: Repo): View {
             addView(fieldLabel(p, "版本（ref）"))
             addView(refInput)
         },
-        navRow(p, R.drawable.ic_download, "下载 ZIP", "进下载中心流式下载，支持暂停与断点续传") {
+        navRow(p, R.drawable.ic_download, "下载 ZIP", downloadEntrySubtitle()) {
             download("zip")
         },
-        navRow(p, R.drawable.ic_download, "下载 TAR.GZ", "进下载中心流式下载，支持暂停与断点续传") {
+        navRow(p, R.drawable.ic_download, "下载 TAR.GZ", downloadEntrySubtitle()) {
             download("tar")
         },
     )))

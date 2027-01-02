@@ -330,6 +330,55 @@ fun Context.confirmTyped(title: String, message: String, expected: String, confi
     dialog.show()
 }
 
+/**
+ * 单选弹层（v0.38.0）：同 confirm 底部弹层骨架，选项行带说明，
+ * 当前项蓝色对勾；点选即回调并关闭。
+ */
+fun Context.choiceSheet(
+    title: String,
+    options: List<Pair<String, String>>,
+    selected: Int,
+    onPick: (Int) -> Unit,
+) {
+    val p = palette()
+    lateinit var dialog: Dialog
+    val content = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        addView(textView(title, Palette.T_HEADLINE, p.text, bold = true))
+        addView(spacer(Palette.SPACE_M))
+        options.forEachIndexed { index, (label, desc) ->
+            addView(LinearLayout(this@choiceSheet).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                minimumHeight = dp(Palette.ROW_MIN_H)
+                setPadding(dp(4), dp(9), dp(4), dp(9))
+                isClickable = true
+                isFocusable = true
+                contentDescription = "$label，$desc"
+                setOnClickListener {
+                    dialog.dismiss()
+                    onPick(index)
+                }
+                addView(LinearLayout(this@choiceSheet).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f,
+                    )
+                    addView(textView(label, Palette.T_BODY, p.text, maxLines = 1))
+                    addView(textView(desc, Palette.T_CAPTION, p.textFaint, maxLines = 2))
+                })
+                if (index == selected) {
+                    addView(textView("✓", 18f, p.accent, bold = true))
+                }
+            })
+        }
+        addView(spacer(Palette.SPACE_M))
+        addView(outlineButton(p, "取消") { dialog.dismiss() })
+    }
+    dialog = sheetDialog(p, content)
+    dialog.show()
+}
+
 fun Context.toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
 
 /**

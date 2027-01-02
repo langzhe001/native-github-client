@@ -103,7 +103,7 @@ fun MainActivity.enhancedFileView(repo: Repo, path: String): View {
         navRow(p, R.drawable.ic_person, "Blame 逐行归属", "每行最后修改者与提交") {
             push("Blame") { blameView(repo, path) }
         },
-        navRow(p, R.drawable.ic_download, "下载文件", "进下载中心流式下载") {
+        navRow(p, R.drawable.ic_download, "下载文件", downloadEntrySubtitle()) {
             enqueueDownload(
                 DownloadRecord(
                     id = "", kind = DownloadKind.REPO_FILE,

@@ -99,6 +99,11 @@ import com.prism.githubclient.ui.blameView
 import com.prism.githubclient.ui.myStatusCard
 import com.prism.githubclient.core.DownloadKind
 import com.prism.githubclient.core.DownloadRecord
+import com.prism.githubclient.core.DownloadMethod
+import com.prism.githubclient.core.DownloadMethodLogic
+import com.prism.githubclient.api.downloadSource
+import com.prism.githubclient.ui.DownloadMethodStore
+import com.prism.githubclient.ui.choiceSheet
 import com.prism.githubclient.download.DownloadManager
 import android.Manifest
 import android.content.pm.PackageManager
@@ -350,8 +355,24 @@ class MainActivity : Activity() {
         handleRadarIntent(intent)
     }
 
-    /** 全站下载统一入口：加入下载中心并打开下载管理看进度。 */
+    /** 当前下载方式（设置持久化，默认外部浏览器）。 */
+    internal fun downloadMethod(): DownloadMethod = DownloadMethodStore.load(this)
+
+    /** 下载入口副标题随当前方式走。 */
+    internal fun downloadEntrySubtitle(): String =
+        DownloadMethodLogic.entrySubtitle(downloadMethod())
+
+    /**
+     * 全站下载统一入口（v0.38.0 按设置分发）：
+     * 外部浏览器 = 点击时现取官方签名链接跳系统浏览器，不建下载记录；
+     * 内部下载器 = 原下载中心全链（进度/暂停/续传/通知/安装）。
+     * 离线包走 OfflineManager 直连下载中心，不受此设置影响（整包离线语义）。
+     */
     internal fun enqueueDownload(draft: DownloadRecord) {
+        if (downloadMethod() == DownloadMethod.EXTERNAL_BROWSER) {
+            openExternalDownload(draft)
+            return
+        }
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
@@ -361,6 +382,30 @@ class MainActivity : Activity() {
         }
         DownloadManager.enqueue(draft)
         push("下载管理") { downloadsView() }
+    }
+
+    /** 外部模式：后台现取签名链接（不落盘/不进日志），主线程跳浏览器。 */
+    private fun openExternalDownload(draft: DownloadRecord) {
+        toast("正在获取下载链接…")
+        Thread {
+            val url = runCatching {
+                val source = api.downloadSource(draft)
+                val location = api.http.resolveDownloadRedirect(source.url, source.accept)
+                DownloadMethodLogic.externalUrl(draft, location)
+            }.getOrNull()
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (url == null) {
+                    toast("获取下载链接失败，可在「我的」切换内部下载器重试")
+                    return@runOnUiThread
+                }
+                runCatching {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                }.onFailure {
+                    toast("无可用浏览器，可在「我的」切换内部下载器")
+                }
+            }
+        }.start()
     }
 
     override fun onDestroy() {
@@ -1663,6 +1708,23 @@ class MainActivity : Activity() {
                     },
                 ) {
                     push("下载管理") { downloadsView() }
+                },
+                navRow(
+                    p, R.drawable.ic_download, "下载方式",
+                    "Release / 产物 / 日志 / 源码 / 文件下载走哪条路",
+                    trailing = downloadMethod().label,
+                ) {
+                    val current = downloadMethod()
+                    choiceSheet(
+                        "下载方式",
+                        DownloadMethod.entries.map { it.label to it.subtitle },
+                        DownloadMethod.entries.indexOf(current),
+                    ) { index ->
+                        val picked = DownloadMethod.entries[index]
+                        DownloadMethodStore.save(this@MainActivity, picked)
+                        toast("下载方式已切换为${picked.label}")
+                        renderTop()
+                    }
                 },
                 navRow(p, R.drawable.ic_code, "代码编辑器", "多标签 · 本地/仓库文件 · 高亮补全") {
                     push("编辑器") { editorView() }

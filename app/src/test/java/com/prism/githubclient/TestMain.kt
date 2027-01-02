@@ -11,6 +11,8 @@ import com.prism.githubclient.core.Whitelist
 import com.prism.githubclient.core.WorkflowForm
 import com.prism.githubclient.core.WorkflowGen
 import com.prism.githubclient.core.DownloadKind
+import com.prism.githubclient.core.DownloadMethod
+import com.prism.githubclient.core.DownloadMethodLogic
 import com.prism.githubclient.core.DownloadLogic
 import com.prism.githubclient.core.DownloadRecord
 import com.prism.githubclient.core.DownloadStatus
@@ -3129,6 +3131,47 @@ private fun testPart5() {
 }
 
 private fun testPart6() {
+    // ---- v0.38.0 下载方式：默认外部 / 存储解析 / 外部链接组装与白名单 ----
+    run {
+        val L = DownloadMethodLogic
+        check("dlmethod default external", L.DEFAULT == DownloadMethod.EXTERNAL_BROWSER)
+        check("dlmethod stored null default", L.fromStored(null) == DownloadMethod.EXTERNAL_BROWSER)
+        check("dlmethod stored blank default", L.fromStored("") == DownloadMethod.EXTERNAL_BROWSER)
+        check("dlmethod stored garbage default", L.fromStored("EXTERNAL") == DownloadMethod.EXTERNAL_BROWSER)
+        check("dlmethod stored internal", L.fromStored("INTERNAL") == DownloadMethod.INTERNAL)
+        check("dlmethod stored external", L.fromStored("EXTERNAL_BROWSER") == DownloadMethod.EXTERNAL_BROWSER)
+        check("dlmethod roundtrip", DownloadMethod.entries.all { L.fromStored(L.toStored(it)) == it })
+        check("dlmethod subtitle external", L.entrySubtitle(DownloadMethod.EXTERNAL_BROWSER).contains("外部浏览器"))
+        check("dlmethod subtitle internal", L.entrySubtitle(DownloadMethod.INTERNAL).contains("下载中心"))
+        fun rec(kind: DownloadKind, aux1: String = "", aux2: String = "") = DownloadRecord(
+            id = "", kind = kind, owner = "octo", repo = "demo",
+            refId = 7, aux1 = aux1, aux2 = aux2, fileName = "f.zip",
+        )
+        val signed = "https://objects.githubusercontent.com/github-production-release-asset/1/abc?sig=x"
+        check("dlmethod signed asset ok",
+            L.externalUrl(rec(DownloadKind.RELEASE_ASSET), signed) == signed)
+        check("dlmethod signed artifact azure ok",
+            L.externalUrl(rec(DownloadKind.ARTIFACT),
+                "https://productionresultssa1.blob.core.windows.net/actions-results/x?sig=y") != null)
+        check("dlmethod evil location reject",
+            L.externalUrl(rec(DownloadKind.RELEASE_ASSET), "https://evil.com/x.apk") == null)
+        check("dlmethod http location reject",
+            L.externalUrl(rec(DownloadKind.RELEASE_ASSET), "http://objects.githubusercontent.com/x") == null)
+        check("dlmethod no redirect asset null",
+            L.externalUrl(rec(DownloadKind.RELEASE_ASSET), null) == null)
+        check("dlmethod no redirect archive null",
+            L.externalUrl(rec(DownloadKind.ARCHIVE, "zip", "main"), null) == null)
+        check("dlmethod repo file web fallback",
+            L.externalUrl(rec(DownloadKind.REPO_FILE, "docs/a b.md", "main"), null) ==
+                "https://github.com/octo/demo/raw/main/docs/a%20b.md")
+        check("dlmethod repo file branch slash kept",
+            L.webFallbackUrl(rec(DownloadKind.REPO_FILE, "x.kt", "feat/a")) ==
+                "https://github.com/octo/demo/raw/feat/a/x.kt")
+        check("dlmethod repo file blank path null",
+            L.webFallbackUrl(rec(DownloadKind.REPO_FILE, "", "main")) == null)
+        check("dlmethod signed beats fallback",
+            L.externalUrl(rec(DownloadKind.REPO_FILE, "x.kt", "main"), signed) == signed)
+    }
     // ---- v0.25.0 返回体验：保留判定 / 滚动恢复 / 无变化判定 ----
     run {
         val N = com.prism.githubclient.core.NavState

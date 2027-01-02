@@ -537,7 +537,7 @@ fun MainActivity.runTailView(repo: Repo, run: WorkflowRun): View {
             if (jobs.isEmpty()) inner.addView(emptyState(p, "该尝试暂无 job"))
             for (job in jobs) inner.addView(actJobCard(repo, job))
             inner.addView(groupedSection(p, "日志", R.drawable.ic_download, listOf(
-                navRow(p, R.drawable.ic_download, "下载该尝试日志 zip", "进下载中心流式下载") {
+                navRow(p, R.drawable.ic_download, "下载该尝试日志 zip", downloadEntrySubtitle()) {
                 enqueueDownload(DownloadRecord(
                     id = "", kind = DownloadKind.RUN_LOGS,
                     owner = repo.owner, repo = repo.name, refId = run.id,

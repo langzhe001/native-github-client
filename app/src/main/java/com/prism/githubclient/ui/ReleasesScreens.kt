@@ -372,7 +372,7 @@ fun MainActivity.releaseDetailView(repo: Repo, release: Release): View {
                 p, "大小 / 下载次数",
                 "${fmtAssetSize(asset.size)} · 下载 ${asset.downloadCount}",
             ))
-            rows.add(navRow(p, R.drawable.ic_download, "下载", "进下载中心流式下载") {
+            rows.add(navRow(p, R.drawable.ic_download, "下载", downloadEntrySubtitle()) {
                     enqueueDownload(DownloadRecord(
                         id = "", kind = DownloadKind.RELEASE_ASSET,
                         owner = repo.owner, repo = repo.name, refId = asset.id,

@@ -225,6 +225,72 @@ open class GithubHttp(
      * （每跳重发，落点服务器决定 206/200/416，判定在 DownloadLogic）。
      * 不做限流退避重试：失败由下载管理器标记，用户重试/续传。
      */
+    /**
+     * 外部浏览器下载专用（v0.38.0）：带鉴权请求官方 API 下载地址，
+     * 只取首跳重定向落点（签名链接）就断开，不下载正文。
+     * 返回落点 URL；无重定向（200 直出，如仓库文件 raw）返回 null；
+     * 落点降级/不在白名单抛错。签名链接不落日志（Redact）。
+     */
+    fun resolveDownloadRedirect(url: String, accept: String): String? {
+        if (authRefresher != null && isApiHost(url)) {
+            runCatching { authRefresher?.invoke(false, null) }
+        }
+        return resolveDownloadRedirectOnce(url, accept, authRetried = false)
+    }
+
+    private fun resolveDownloadRedirectOnce(
+        url: String, accept: String, authRetried: Boolean,
+    ): String? {
+        val check = Whitelist.check(url)
+        if (check.verdict == Whitelist.Verdict.REJECT) {
+            throw BlockedHostException(check.host, check.reason)
+        }
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            instanceFollowRedirects = false
+            connectTimeout = 15_000
+            readTimeout = 30_000
+            setRequestProperty("Accept", accept)
+            setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+            setRequestProperty("User-Agent", "PrismGitHubClient/0.10.0")
+            if (check.verdict == Whitelist.Verdict.OFFICIAL &&
+                mayAttachTokenHere(url, check.host)
+            ) {
+                provideToken()?.let { setRequestProperty("Authorization", "Bearer $it") }
+            }
+        }
+        try {
+            val status = conn.responseCode
+            if (status in 301..308 && status != 304) {
+                val location = conn.getHeaderField("Location")
+                    ?: throw IOException("下载重定向缺少落点")
+                val next = URL(URL(url), location).toString()
+                if (!next.startsWith("https://")) throw IOException("重定向降级拒绝")
+                val ctx = Whitelist.check(url).host == "api.github.com"
+                val nextCheck = Whitelist.check(next, ctx)
+                if (nextCheck.verdict == Whitelist.Verdict.REJECT) {
+                    throw BlockedHostException(nextCheck.host, "重定向落点不在白名单")
+                }
+                log("下载外跳 $status -> ${Redact.url(next)}")
+                return next
+            }
+            if (status == 401 && !authRetried && authRefresher != null && isApiHost(url)) {
+                val refreshed = runCatching {
+                    authRefresher?.invoke(true, lastUsedToken)
+                }.getOrDefault(false) ?: false
+                if (refreshed) {
+                    conn.disconnect()
+                    return resolveDownloadRedirectOnce(url, accept, authRetried = true)
+                }
+            }
+            if (status >= 400) throw ApiException(status, "获取下载链接失败（HTTP $status）")
+            log("下载外跳无重定向 $status ${Redact.url(url)}")
+            return null
+        } finally {
+            conn.disconnect()
+        }
+    }
+
     fun openDownload(url: String, accept: String, rangeStart: Long = 0): DownloadStream {
         if (authRefresher != null && isApiHost(url)) {
             runCatching { authRefresher?.invoke(false, null) }

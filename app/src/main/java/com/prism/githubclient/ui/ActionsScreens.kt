@@ -400,7 +400,7 @@ fun MainActivity.runDetailView(repo: Repo, run: WorkflowRun): View {
                 }) { reload() }
             }
         },
-        navRow(p, R.drawable.ic_download, "下载全部日志 zip", "进下载中心流式下载") {
+        navRow(p, R.drawable.ic_download, "下载全部日志 zip", downloadEntrySubtitle()) {
             enqueueDownload(DownloadRecord(
                 id = "", kind = DownloadKind.RUN_LOGS,
                 owner = repo.owner, repo = repo.name, refId = run.id,
@@ -524,7 +524,7 @@ private fun MainActivity.artifactRows(
                 }
             }
             if (!artifact.expired) {
-                rows.add(navRow(p, R.drawable.ic_download, "下载 zip", "进下载中心流式下载") {
+                rows.add(navRow(p, R.drawable.ic_download, "下载 zip", downloadEntrySubtitle()) {
                     enqueueDownload(DownloadRecord(
                         id = "", kind = DownloadKind.ARTIFACT,
                         owner = repo.owner, repo = repo.name, refId = artifact.id,

@@ -13,10 +13,33 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import com.prism.githubclient.MainActivity
 import com.prism.githubclient.R
+import android.content.Context
 import com.prism.githubclient.core.DownloadLogic
+import com.prism.githubclient.core.DownloadMethod
+import com.prism.githubclient.core.DownloadMethodLogic
 import com.prism.githubclient.core.DownloadRecord
 import com.prism.githubclient.core.DownloadStatus
 import com.prism.githubclient.download.DownloadManager
+
+/** 下载方式设置持久化（v0.38.0，SharedPreferences，重启保留；读取永不外抛）。 */
+object DownloadMethodStore {
+    private const val PREFS = "download_settings"
+    private const val KEY = "method"
+
+    fun load(ctx: Context): DownloadMethod = runCatching {
+        val raw = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY, null)
+        DownloadMethodLogic.fromStored(raw)
+    }.getOrDefault(DownloadMethodLogic.DEFAULT)
+
+    fun save(ctx: Context, method: DownloadMethod) {
+        runCatching {
+            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putString(KEY, DownloadMethodLogic.toStored(method))
+                .apply()
+        }
+    }
+}
 
 /**
  * 下载中心（v0.10.0）：列表实时刷新进度/速度，暂停/继续/取消/删除/重试，
